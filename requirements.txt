@@ -1,0 +1,6 @@
+duckdb==2.0.1
+aiohttp
+selectolax
+pandas
+pyarrow
+tldextract

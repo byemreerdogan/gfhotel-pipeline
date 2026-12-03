@@ -1,0 +1,56 @@
+"""Adım 2 (nazik sürüm) — Common Crawl URL dizin dosyalarını BÜTÜN olarak indir (dosya başına tek istek),
+yerelde otel sitelerinin sayfalarını süz, dosyayı sil.
+Kullanım: python pipeline/index_shard.py SHARD NSHARDS CRAWLS(virgüllü)
+Girdi: state/domains.parquet, state/done_hosts.txt.gz (zaten okunmuş siteler atlanır)   Çıktı: out/idx_SHARD.parquet
+"""
+import sys, time, gzip, os, subprocess, urllib.request
+import duckdb
+
+shard, nshards, crawls = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3].split(",")
+BASE = "https://data.commoncrawl.org/"
+UA = "GFHotelFinder/0.2 (open dataset for coeliac travellers)"
+PRI = (r"(colazion|breakfast|desayun|esmorzar|petit-d|fruhst|frühst|ontbijt|pequeno-almo|cafe-da-manha|kahvalt|"
+       r"ristorant|restaurant|dining|gastronom|servizi|services|serveis|servicios|leistung|faq|domande|preguntas|"
+       r"food|cucina|menu|allerg|celiac|coeliac|zoeliak|zöliak|gluten|glutine|amenit|facilit|ausstattung)")
+
+def get(url, dest=None):
+    """curl ile, Common Crawl'ın önerdiği gibi 1 sn aralıklı yeniden deneme."""
+    cmd = ["curl", "-sS", "-f", "-A", UA, "--retry", "200", "--retry-all-errors", "--retry-delay", "2",
+           "--retry-max-time", "1800", "-o", dest or "-", url]
+    r = subprocess.run(cmd, capture_output=dest is None, timeout=2400)
+    if r.returncode != 0: raise RuntimeError(f"curl failed {r.returncode} {url}")
+    return r.stdout
+
+os.makedirs('out', exist_ok=True)
+con = duckdb.connect()
+con.execute("""CREATE TABLE doms AS SELECT host, reg_domain FROM 'state/domains.parquet'
+  WHERE kind <> 'platform' AND host NOT IN (SELECT column0 FROM read_csv('state/done_hosts.txt.gz', header=false, columns={'column0':'VARCHAR'}))""")
+print("hosts to look for:", con.execute("SELECT count(*) FROM doms").fetchall()[0][0], flush=True)
+con.execute("CREATE TABLE res (crawl VARCHAR, url VARCHAR, host VARCHAR, fetch_time TIMESTAMP, warc_filename VARCHAR, off BIGINT, len BIGINT)")
+t = time.time()
+for c in crawls:
+    paths = sorted(p for p in gzip.decompress(get(f"{BASE}crawl-data/{c}/cc-index-table.paths.gz")).decode().split()
+                   if "/subset=warc/" in p)
+    mine = [p for i, p in enumerate(paths) if i % nshards == shard]
+    for k, p in enumerate(mine):
+        local = "/tmp/idx.parquet"
+        for attempt in range(3):
+            try:
+                get(BASE + p, local)
+                con.execute(f"""INSERT INTO res
+                  SELECT '{c}', i.url, d.host, i.fetch_time, i.warc_filename, i.warc_record_offset, i.warc_record_length
+                  FROM read_parquet('{local}') i
+                  JOIN doms d ON i.url_host_registered_domain = d.reg_domain
+                             AND (i.url_host_name = d.host OR i.url_host_name = 'www.' || d.host)
+                  WHERE i.fetch_status = 200 AND i.content_mime_detected LIKE '%html%'
+                    AND (regexp_matches(lower(i.url), '{PRI}') OR regexp_matches(i.url, '^https?://[^/]+/?([a-z]{{2}}/?)?$'))""")
+                break
+            except Exception as e:
+                print("retry", p[-50:], str(e)[:150], flush=True); time.sleep(30 * (attempt + 1))
+        else:
+            print("FAILED", p, flush=True)
+        if os.path.exists(local): os.remove(local)
+        n = con.execute("SELECT count(*) FROM res").fetchall()[0][0]
+        print(f"{c} {k+1}/{len(mine)} rows={n} {time.time()-t:.0f}s", flush=True)
+con.execute(f"COPY res TO 'out/idx_{shard}.parquet' (FORMAT parquet)")
+print("done", con.execute("SELECT count(*), count(DISTINCT host) FROM res").fetchall()[0], f"{time.time()-t:.0f}s")
