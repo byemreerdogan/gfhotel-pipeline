@@ -15,9 +15,12 @@ async def main():
     async with aiohttp.ClientSession(headers={"User-Agent": crawl_deep.UA, "Accept-Language": "en;q=0.9,*;q=0.5"},
                                      connector=aiohttp.TCPConnector(limit=conc + 20, limit_per_host=3)) as s:
         async def safe(h):
-            u = "http://" + h
-            try: r = await asyncio.wait_for(crawl_deep.site(s, u, maxp, sem), timeout=300)
-            except Exception as e: r = dict(website=u, final_url=u, status=type(e).__name__, pages=0, hits=[])
+            r = None
+            # önce http://alan, açılmazsa https://www.alan ve http://www.alan dene (yasak 401/403'te tekrar denenmez)
+            for u in ("http://" + h, "https://www." + h, "http://www." + h):
+                try: r = await asyncio.wait_for(crawl_deep.site(s, u, maxp, sem), timeout=300)
+                except Exception as e: r = dict(website=u, final_url=u, status=type(e).__name__, pages=0, hits=[])
+                if r["pages"] > 0 or str(r["status"]) in ("401", "403"): break
             r["host"] = h
             return r
         done = ok = hit = 0
