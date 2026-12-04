@@ -4,7 +4,8 @@ on:
   workflow_dispatch:
     inputs:
       input_file: { description: "Depodaki şifreli girdi (jsonl.gz.age)", default: "validate/input_sample.jsonl.gz.age" }
-      models: { description: "Virgülle iki model adı; 'auto' = mevcut modellerden seç", default: "auto" }
+      models: { description: "Virgülle model adları, isteğe bağlı makine sayısıyla (model:3); 'auto' = mevcut modellerden iki tane seç", default: "auto" }
+      resume_runs: { description: "Önceki doğrulama koşularının numaraları (virgülle); bitmiş satırlar atlanır", default: "" }
       batch: { description: "İstek başına aday sayısı", default: "30" }
       budget_min: { description: "Makine başına süre (dk)", default: "330" }
 permissions:
@@ -12,11 +13,12 @@ permissions:
 concurrency: { group: validate, cancel-in-progress: false }
 env:
   AGE_RECIPIENT: age1g76m28pwsjp5xmsnnyj3hkvhxu3y2tr3v23ma3g82ztksx7try3sn273wp
+  INPUT_RECIPIENT: age1782zp6juna96rv3cluxt5m66mtmsgaghhstnf86786lecld7vqyq253m2a
 
 jobs:
   probe:
     runs-on: ubuntu-latest
-    outputs: { models: "${{ steps.p.outputs.models }}" }
+    outputs: { models: "${{ steps.p.outputs.models }}", matrix: "${{ steps.p.outputs.matrix }}" }
     steps:
       - id: p
         env: { GEMINI_API_KEY: "${{ secrets.GEMINI_API_KEY }}", WANT: "${{ inputs.models }}" }
@@ -41,8 +43,11 @@ jobs:
                   urllib.request.urlopen(req, timeout=60); return True
               except Exception as e:
                   print(m, "->", e); return False
+          nshard = {}
           if want != "auto":
-              pick = [m.strip() for m in want.split(",") if m.strip()]
+              pick = []
+              for m in [m.strip() for m in want.split(",") if m.strip()]:
+                  name, _, n = m.partition(":"); pick.append(name); nshard[name] = int(n or 1)
           else:
               def ver(n):
                   v = re.search(r"(\d+(?:\.\d+)?)", n); return float(v.group(1)) if v else 0
@@ -55,7 +60,8 @@ jobs:
                   if len(pick) == 2: break
                   if ok(m): pick.append(m)
           print("picked:", pick)
-          open(os.environ["GITHUB_OUTPUT"], "a").write(f"models={json.dumps(pick)}\n")
+          matrix = [{"model": m, "shard": k, "shards": nshard.get(m, 1)} for m in pick for k in range(nshard.get(m, 1))]
+          open(os.environ["GITHUB_OUTPUT"], "a").write(f"models={json.dumps(pick)}\nmatrix={json.dumps({'include': matrix})}\n")
           EOF
 
   label:
@@ -64,7 +70,7 @@ jobs:
     timeout-minutes: 350
     strategy:
       fail-fast: false
-      matrix: { model: "${{ fromJson(needs.probe.outputs.models) }}" }
+      matrix: ${{ fromJson(needs.probe.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get install -y -qq age && pip install requests
@@ -72,17 +78,27 @@ jobs:
         env: { INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}" }
         run: |
           mkdir -p out; umask 077; printf '%s\n' "$INPUT_AGE_KEY" > /tmp/in.key
-          age -d -i /tmp/in.key "${{ inputs.input_file }}" | gunzip > out/input.jsonl; rm /tmp/in.key; wc -l out/input.jsonl
+          age -d -i /tmp/in.key "${{ inputs.input_file }}" | gunzip > out/input.jsonl; wc -l out/input.jsonl
+          touch out/labels.jsonl
+          if [ -n "${{ inputs.resume_runs }}" ]; then
+            git fetch -q origin data:refs/remotes/origin/data
+            for r in $(echo "${{ inputs.resume_runs }}" | tr ',' ' '); do
+              for f in $(git ls-tree -r --name-only origin/data "validate/$r/" | grep "labels_${{ matrix.model }}\(_[0-9]*\)\?\.jsonl\.gz\.age$"); do
+                git show "origin/data:$f" | age -d -i /tmp/in.key | gunzip >> out/labels.jsonl || echo "cannot read $f"
+              done
+            done
+          fi
+          rm /tmp/in.key; wc -l out/labels.jsonl
       - env: { GEMINI_API_KEY: "${{ secrets.GEMINI_API_KEY }}" }
-        run: python pipeline/validate.py out/input.jsonl out/labels.jsonl ${{ matrix.model }} ${{ inputs.batch }} ${{ inputs.budget_min }}
+        run: python pipeline/validate.py out/input.jsonl out/labels.jsonl ${{ matrix.model }} ${{ inputs.batch }} ${{ inputs.budget_min }} ${{ matrix.shard }} ${{ matrix.shards }}
       - name: encrypt labels
         if: always()
         run: |
           mkdir -p enc; touch out/labels.jsonl; wc -l out/labels.jsonl
-          gzip -c out/labels.jsonl | age -r $AGE_RECIPIENT -o enc/labels_${{ matrix.model }}.jsonl.gz.age
+          gzip -c out/labels.jsonl | age -r $AGE_RECIPIENT -r $INPUT_RECIPIENT -o enc/labels_${{ matrix.model }}_${{ matrix.shard }}.jsonl.gz.age
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "labels-${{ matrix.model }}", path: enc/, retention-days: 5 }
+        with: { name: "labels-${{ matrix.model }}-${{ matrix.shard }}", path: enc/, retention-days: 5 }
 
   collect:
     needs: label
