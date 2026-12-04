@@ -9,7 +9,19 @@ import json, os, re, sys, time, hashlib
 import requests
 
 API = "https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent"
-KEY = os.environ["GEMINI_API_KEY"]
+KEY = os.environ.get("GEMINI_API_KEY", "")
+MISTRAL_API = "https://api.mistral.ai/v1/chat/completions"
+MISTRAL_KEY = os.environ.get("MISTRAL_API_KEY", "")
+_last_mistral = [0.0]
+
+
+def _lower(t):
+    """Gemini şemasını JSON Schema'ya çevir (OBJECT -> object ...)."""
+    if isinstance(t, dict):
+        return {k: (v.lower() if k == "type" else _lower(v)) for k, v in t.items()}
+    if isinstance(t, list):
+        return [_lower(x) for x in t]
+    return t
 
 INSTRUCTIONS = """You verify a database of hotels for travellers with coeliac disease.
 For each item you get a hotel (name, place, website) and 1-3 text snippets found on web pages of that hotel's own website
@@ -92,8 +104,40 @@ def parse_array(txt):
     return json.loads(m.group(0) if m else txt)
 
 
+def call_mistral(model, items):
+    schema = {"type": "object", "properties": {"results": _lower(SCHEMA)}, "required": ["results"]}
+    body = {"model": model, "temperature": 0,
+            "messages": [{"role": "system", "content": INSTRUCTIONS + "\nReturn an object {\"results\": [...]}."},
+                         {"role": "user", "content": items}],
+            "response_format": {"type": "json_schema", "json_schema": {"name": "labels", "schema": schema, "strict": True}}}
+    for attempt in range(12):
+        wait = 1.2 - (time.time() - _last_mistral[0])
+        if wait > 0: time.sleep(wait)
+        _last_mistral[0] = time.time()
+        try:
+            resp = requests.post(MISTRAL_API, headers={"Authorization": f"Bearer {MISTRAL_KEY}"}, json=body, timeout=300)
+        except requests.RequestException as e:
+            print("net error", e, flush=True); time.sleep(10 * (attempt + 1)); continue
+        if resp.status_code == 200:
+            j = resp.json()
+            try:
+                txt = j["choices"][0]["message"]["content"]
+                x = json.loads(txt)
+                return (x.get("results") if isinstance(x, dict) else x), {"totalTokenCount": j.get("usage", {}).get("total_tokens", 0)}
+            except Exception as e:
+                print("parse error", e, str(j)[:300], flush=True); return None, {}
+        if resp.status_code in (429, 500, 502, 503, 504):
+            if resp.status_code == 429 and "month" in resp.text.lower():
+                print("MONTHLY QUOTA", resp.text[:300], flush=True); return "DAILY", {}
+            print(resp.status_code, resp.text[:200], flush=True); time.sleep(min(10 * (attempt + 1), 90)); continue
+        print("HTTP", resp.status_code, resp.text[:500], flush=True); return None, {}
+    return None, {}
+
+
 def call(model, batch):
     items = "\n\n".join(item_text(i, r) for i, r in batch)
+    if re.match(r"(mistral|magistral|ministral|open-mistral)", model):
+        return call_mistral(model, items)
     if model.startswith("gemma"):
         body = {"contents": [{"role": "user", "parts": [{"text": INSTRUCTIONS + GEMMA_FORMAT + "\n\nITEMS:\n\n" + items}]}],
                 "generationConfig": {"temperature": 0}}

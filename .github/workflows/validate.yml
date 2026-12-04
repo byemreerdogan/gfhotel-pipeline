@@ -89,7 +89,7 @@ jobs:
             done
           fi
           rm /tmp/in.key; wc -l out/labels.jsonl
-      - env: { GEMINI_API_KEY: "${{ secrets.GEMINI_API_KEY }}" }
+      - env: { GEMINI_API_KEY: "${{ secrets.GEMINI_API_KEY }}", MISTRAL_API_KEY: "${{ secrets.MISTRAL_API_KEY }}" }
         run: python pipeline/validate.py out/input.jsonl out/labels.jsonl ${{ matrix.model }} ${{ inputs.batch }} ${{ inputs.budget_min }} ${{ matrix.shard }} ${{ matrix.shards }}
       - name: encrypt labels
         if: always()
