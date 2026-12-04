@@ -1,0 +1,101 @@
+name: validate-gluten-free
+# Aday metinlerini iki farklı Gemini modeline okutur (ücretsiz katman). Girdi şifreli (INPUT_AGE_KEY), çıktı şifreli (AGE_RECIPIENT).
+on:
+  workflow_dispatch:
+    inputs:
+      input_file: { description: "Depodaki şifreli girdi (jsonl.gz.age)", default: "validate/input_sample.jsonl.gz.age" }
+      models: { description: "Virgülle iki model adı; 'auto' = mevcut modellerden seç", default: "auto" }
+      batch: { description: "İstek başına aday sayısı", default: "30" }
+      budget_min: { description: "Makine başına süre (dk)", default: "330" }
+permissions:
+  contents: write
+concurrency: { group: validate, cancel-in-progress: false }
+env:
+  AGE_RECIPIENT: age1g76m28pwsjp5xmsnnyj3hkvhxu3y2tr3v23ma3g82ztksx7try3sn273wp
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    outputs: { models: "${{ steps.p.outputs.models }}" }
+    steps:
+      - id: p
+        env: { GEMINI_API_KEY: "${{ secrets.GEMINI_API_KEY }}", WANT: "${{ inputs.models }}" }
+        run: |
+          python3 - <<'EOF'
+          import json, os, re, urllib.request
+          key = os.environ["GEMINI_API_KEY"]; want = os.environ["WANT"]
+          def get(u):
+              return json.load(urllib.request.urlopen(u, timeout=60))
+          names, tok = [], ""
+          while True:
+              j = get(f"https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key={key}" + (f"&pageToken={tok}" if tok else ""))
+              names += [m["name"].split("/")[1] for m in j.get("models", []) if "generateContent" in m.get("supportedGenerationMethods", [])]
+              tok = j.get("nextPageToken")
+              if not tok: break
+          print("available:", ", ".join(names))
+          def ok(m):
+              body = json.dumps({"contents": [{"parts": [{"text": "Reply with the word ok"}]}]}).encode()
+              req = urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent?key={key}",
+                                           data=body, headers={"Content-Type": "application/json"})
+              try:
+                  urllib.request.urlopen(req, timeout=60); return True
+              except Exception as e:
+                  print(m, "->", e); return False
+          if want != "auto":
+              pick = [m.strip() for m in want.split(",") if m.strip()]
+          else:
+              def ver(n):
+                  v = re.search(r"(\d+(?:\.\d+)?)", n); return float(v.group(1)) if v else 0
+              stable = [n for n in names if re.match(r"gemini-[\d.]+-flash", n) and not re.search(r"preview|exp|image|tts|live|audio|thinking", n)]
+              lite = sorted([n for n in stable if "lite" in n], key=ver, reverse=True)
+              flash = sorted([n for n in stable if "lite" not in n], key=ver, reverse=True)
+              cands = lite[:2] + flash[:2]
+              pick = []
+              for m in cands:
+                  if len(pick) == 2: break
+                  if ok(m): pick.append(m)
+          print("picked:", pick)
+          open(os.environ["GITHUB_OUTPUT"], "a").write(f"models={json.dumps(pick)}\n")
+          EOF
+
+  label:
+    needs: probe
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix: { model: "${{ fromJson(needs.probe.outputs.models) }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get install -y -qq age && pip install requests
+      - name: decrypt input
+        env: { INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}" }
+        run: |
+          mkdir -p out; umask 077; printf '%s\n' "$INPUT_AGE_KEY" > /tmp/in.key
+          age -d -i /tmp/in.key "${{ inputs.input_file }}" | gunzip > out/input.jsonl; rm /tmp/in.key; wc -l out/input.jsonl
+      - env: { GEMINI_API_KEY: "${{ secrets.GEMINI_API_KEY }}" }
+        run: python pipeline/validate.py out/input.jsonl out/labels.jsonl ${{ matrix.model }} ${{ inputs.batch }} ${{ inputs.budget_min }}
+      - name: encrypt labels
+        if: always()
+        run: |
+          mkdir -p enc; touch out/labels.jsonl; wc -l out/labels.jsonl
+          gzip -c out/labels.jsonl | age -r $AGE_RECIPIENT -o enc/labels_${{ matrix.model }}.jsonl.gz.age
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "labels-${{ matrix.model }}", path: enc/, retention-days: 5 }
+
+  collect:
+    needs: label
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with: { pattern: "labels-*", path: enc, merge-multiple: true }
+      - name: commit encrypted labels to data branch
+        run: |
+          git config user.name "gf-bot"; git config user.email "gf-bot@users.noreply.github.com"
+          git fetch origin data:refs/remotes/origin/data && git worktree add /tmp/data origin/data && (cd /tmp/data && git checkout -B data)
+          D=/tmp/data/validate/${{ github.run_id }}; mkdir -p $D; cp enc/* $D/ 2>/dev/null || true; ls -la $D
+          cd /tmp/data && git add -A validate && git commit -m "validate ${{ github.run_id }}" && git push origin data
