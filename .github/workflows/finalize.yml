@@ -1,0 +1,93 @@
+name: finalize-night
+# Gece bekçisi: doğrulama koşularını izler, yarım kalan Mistral koşusunu devam ettirir, hepsi bitince
+# etiketleri birleştirip site dosyalarını üretir (şifreli olarak data dalına final/ altına yazar).
+on:
+  schedule:
+    - cron: "*/30 22,23,0,1,2,3,4,5 * * *"
+  workflow_dispatch:
+    inputs:
+      force: { description: "DONE olsa da yeniden üret", default: "false" }
+permissions:
+  contents: write
+  actions: write
+concurrency: { group: finalize, cancel-in-progress: false }
+env:
+  AGE_RECIPIENT: age1g76m28pwsjp5xmsnnyj3hkvhxu3y2tr3v23ma3g82ztksx7try3sn273wp
+  INPUT_RECIPIENT: age1782zp6juna96rv3cluxt5m66mtmsgaghhstnf86786lecld7vqyq253m2a
+  SINCE: "2026-12-04T18:20:00Z"
+  GH_TOKEN: ${{ github.token }}
+  REPO: ${{ github.repository }}
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get install -y -qq age && pip install -q pandas pyarrow pycountry python-slugify unidecode requests
+      - name: data branch
+        run: |
+          git fetch -q origin data:refs/remotes/origin/data
+          git worktree add /tmp/data origin/data && (cd /tmp/data && git checkout -q -B data)
+          if [ -f /tmp/data/final/DONE ] && [ "${{ inputs.force }}" != "true" ]; then echo "already done"; echo "SKIP=1" >> $GITHUB_ENV; fi
+      - name: wait for running jobs
+        if: env.SKIP != '1'
+        run: |
+          RUNS=$(for w in validate.yml localllm.yml; do gh api "repos/$REPO/actions/workflows/$w/runs?per_page=30" --jq ".workflow_runs[]|select(.created_at > \"$SINCE\")|\"\(.id) \(.status) \(.conclusion)\""; done)
+          echo "$RUNS"
+          if echo "$RUNS" | grep -qE " (queued|in_progress|waiting|pending|requested)"; then echo "still running"; echo "SKIP=1" >> $GITHUB_ENV; fi
+          echo "$RUNS" | awk '{print $1}' > /tmp/runs.txt
+      - name: decrypt bundle + labels
+        if: env.SKIP != '1'
+        env: { INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}" }
+        run: |
+          umask 077; printf '%s\n' "$INPUT_AGE_KEY" > /tmp/in.key
+          mkdir -p /tmp/b /tmp/l
+          age -d -i /tmp/in.key finalize/bundle.tar.gz.age | tar xz -C /tmp/b
+          age -d -i /tmp/in.key validate/input_mistral.jsonl.gz.age | gunzip > /tmp/input_mistral.jsonl
+          for r in $(cat /tmp/runs.txt); do
+            for f in $(ls /tmp/data/validate/$r/labels_*.jsonl.gz.age 2>/dev/null); do
+              age -d -i /tmp/in.key "$f" | gunzip > /tmp/l/$(basename $f .jsonl.gz.age)_$r.jsonl || echo "cannot read $f"
+            done
+          done
+          rm /tmp/in.key; wc -l /tmp/l/* | tail -30
+      - name: resume Mistral if incomplete
+        if: env.SKIP != '1'
+        run: |
+          python3 - <<'EOF'
+          import json, glob, os, subprocess
+          need = {json.loads(l)["uid"] for l in open("/tmp/input_mistral.jsonl")}
+          runs = open("/tmp/runs.txt").read().split()
+          for m in ("mistral-small-latest", "mistral-medium-latest"):
+              got = set()
+              for f in glob.glob(f"/tmp/l/labels_{m}_*.jsonl"):
+                  got |= {json.loads(l)["uid"] for l in open(f)}
+              cov = len(got & need) / len(need)
+              print(m, f"coverage {cov:.3f}")
+              tries = len(glob.glob(f"/tmp/data/final/retry_{m}_*"))
+              if cov < 0.97 and tries < 3:
+                  vruns = subprocess.run(["gh", "api", f"repos/{os.environ['REPO']}/actions/workflows/validate.yml/runs?per_page=30",
+                                          "--jq", f'.workflow_runs[]|select(.created_at > "{os.environ["SINCE"]}")|.id'],
+                                         capture_output=True, text=True).stdout.split()
+                  subprocess.run(["gh", "api", "-X", "POST", f"repos/{os.environ['REPO']}/actions/workflows/validate.yml/dispatches",
+                                  "-f", "ref=main", "-f", "inputs[input_file]=validate/input_mistral.jsonl.gz.age",
+                                  "-f", f"inputs[models]={m}", "-f", "inputs[batch]=20", "-f", "inputs[budget_min]=330",
+                                  "-f", f"inputs[resume_runs]={','.join(vruns)}"], check=True)
+                  os.makedirs("/tmp/data/final", exist_ok=True)
+                  open(f"/tmp/data/final/retry_{m}_{tries}", "w").write(f"coverage {cov:.3f}\n")
+                  open(os.environ["GITHUB_ENV"], "a").write("RETRIED=1\n")
+          EOF
+      - name: build site data
+        if: env.SKIP != '1' && env.RETRIED != '1'
+        run: |
+          python pipeline/finalize.py /tmp/b /tmp/l | tee /tmp/finalize.log | tail -60
+          TS=$(date -u +%Y%m%dT%H%MZ); mkdir -p /tmp/data/final
+          tar czf - -C /tmp/b site combined_new.jsonl | age -r $AGE_RECIPIENT -r $INPUT_RECIPIENT -o /tmp/data/final/site_$TS.tar.gz.age
+          cp /tmp/b/site/summary.json /tmp/data/final/summary_$TS.json
+          echo "site_$TS.tar.gz.age" > /tmp/data/final/DONE
+      - name: commit
+        if: always() && env.SKIP != '1'
+        run: |
+          cd /tmp/data && git config user.name "gf-bot" && git config user.email "gf-bot@users.noreply.github.com"
+          git add -A final 2>/dev/null || true
+          git commit -qm "finalize ${{ github.run_id }}" && for i in 1 2 3; do git pull -q --rebase origin data && git push -q origin data && break; sleep 5; done || echo "nothing to commit"
