@@ -44,11 +44,8 @@ jobs:
       - uses: actions/checkout@v4
       - run: sudo apt-get install -y -qq age && pip install -q requests && nproc && free -g
       - name: llama.cpp + model
-        env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          URL=$(gh api repos/ggml-org/llama.cpp/releases/latest --jq '.assets[]|select(.name|test("bin-ubuntu-x64\\.(zip|tar\\.gz)$"))|.browser_download_url' | head -1)
-          echo "$URL"; mkdir -p /tmp/ll && cd /tmp/ll && curl -sL "$URL" -o pkg
-          (unzip -q pkg || tar xzf pkg) ; BIN=$(dirname $(find /tmp/ll -name llama-server -type f | head -1)); echo "BIN=$BIN" >> $GITHUB_ENV
+          docker pull -q ghcr.io/ggml-org/llama.cpp:server
           curl -sL "https://huggingface.co/${{ matrix.repo }}/resolve/main/${{ matrix.file }}" -o /tmp/model.gguf; ls -la /tmp/model.gguf
       - name: decrypt input
         env: { INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}" }
@@ -58,10 +55,10 @@ jobs:
       - name: label
         run: |
           P=${{ inputs.parallel }}
-          LD_LIBRARY_PATH=$BIN $BIN/llama-server -m /tmp/model.gguf -t $(nproc) -c $((P*3072)) --parallel $P --jinja --host 127.0.0.1 --port 8080 > /tmp/server.log 2>&1 &
-          for i in $(seq 1 120); do curl -s 127.0.0.1:8080/health | grep -q ok && break; sleep 2; done; tail -5 /tmp/server.log
+          docker run -d --name ll -p 8080:8080 -v /tmp:/models ghcr.io/ggml-org/llama.cpp:server -m /models/model.gguf -t $(nproc) -c $((P*3072)) --parallel $P --jinja --host 0.0.0.0 --port 8080
+          for i in $(seq 1 150); do curl -s 127.0.0.1:8080/health | grep -q ok && break; sleep 2; done; docker logs ll 2>&1 | tail -5
           python pipeline/validate_local.py out/input.jsonl out/labels.jsonl local-${{ matrix.name }} $P ${{ inputs.budget_min }} ${{ matrix.shard }} ${{ inputs.shards }}
-          grep -E "prompt eval time|eval time" /tmp/server.log | tail -4 || true
+          docker logs ll 2>&1 | grep -E "prompt eval time|eval time" | tail -4 || true
       - name: encrypt labels
         if: always()
         run: |
