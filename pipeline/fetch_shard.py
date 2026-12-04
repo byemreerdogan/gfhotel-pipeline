@@ -12,6 +12,7 @@ from crawl import NEG, snippets
 
 part, nparts, PER_SITE, BUDGET, CONC = (int(x) for x in sys.argv[1:6])
 PER_HOTEL = int(os.environ.get("PER_HOTEL", "4"))
+PDF_PER_SITE = int(os.environ.get("PDF_PER_SITE", "3"))
 BASE = "https://data.commoncrawl.org/"
 UA = "GFHotelFinder/0.2 (open dataset for coeliac travellers)"
 PRI = (r"(colazion|breakfast|desayun|esmorzar|petit-d|fruhst|frühst|ontbijt|pequeno-almo|cafe-da-manha|kahvalt|"
@@ -32,13 +33,14 @@ con = duckdb.connect()
 # Zincir oteller: her otelin kendi sayfa anahtarı (yolundaki en uzun parça) ayrı bir "site" gibi ele alınır.
 con.execute("CREATE TABLE ch AS SELECT DISTINCT host, key FROM 'state/chain_keys.parquet'")
 rows = con.execute(f"""
-WITH idx AS (SELECT * FROM (SELECT *, row_number() OVER (PARTITION BY url ORDER BY fetch_time DESC) AS r FROM 'out/idx_*.parquet') WHERE r = 1),
-sc AS (SELECT *, CASE WHEN regexp_matches(lower(url), '{PRI0}') THEN 0 WHEN regexp_matches(lower(url), '{PRI}') THEN 1 ELSE 2 END AS score FROM idx),
-k AS (SELECT sc.*, sc.host AS key, {PER_SITE} AS lim FROM sc WHERE sc.host NOT IN (SELECT host FROM ch)
+WITH idx AS (SELECT * FROM (SELECT *, row_number() OVER (PARTITION BY url ORDER BY fetch_time DESC) AS r FROM read_parquet('out/idx_*.parquet', union_by_name=true)) WHERE r = 1),
+sc0 AS (SELECT *, coalesce(mime, 'text/html') = 'application/pdf' AS is_pdf FROM idx),
+sc AS (SELECT *, CASE WHEN regexp_matches(lower(url), '{PRI0}') THEN 0 WHEN regexp_matches(lower(url), '{PRI}') THEN 1 ELSE 2 END AS score FROM sc0),
+k AS (SELECT sc.*, sc.host AS key, CASE WHEN is_pdf THEN {PDF_PER_SITE} ELSE {PER_SITE} END AS lim FROM sc WHERE sc.host NOT IN (SELECT host FROM ch)
       UNION ALL
       SELECT sc.*, ch.key AS key, {PER_HOTEL} AS lim FROM sc JOIN ch ON sc.host = ch.host AND contains(lower(sc.url), '/' || ch.key))
 SELECT host, key, url, warc_filename, off, len, crawl FROM (
-  SELECT *, row_number() OVER (PARTITION BY host, key ORDER BY score, length(url)) AS rk FROM k)
+  SELECT *, row_number() OVER (PARTITION BY host, key, is_pdf ORDER BY score, length(url)) AS rk FROM k)
 WHERE rk <= lim AND hash(host || key) % {nparts} = {part}
 ORDER BY host, key""").fetchall()
 sites = {}
@@ -52,15 +54,26 @@ stats = {"ok": 0, "fail": 0, "slow": 0}
 import collections
 reasons = collections.Counter()
 
+def pdf_text(b):
+    try:
+        import io, pypdf
+        rd = pypdf.PdfReader(io.BytesIO(b))
+        return " ".join((pg.extract_text() or "") for pg in rd.pages[:12])
+    except Exception:
+        reasons["pdf_unreadable"] += 1
+        return ""
+
 def body_of(raw):
     data = gzip.decompress(raw)
     p = data.split(b"\r\n\r\n", 2)
     if len(p) < 3: return ""
+    if p[2][:5] == b"%PDF-": return ("PDF", p[2])
     m = re.search(rb"charset=([\w\-]+)", p[1], re.I)
     try: return p[2].decode(m.group(1).decode() if m else "utf-8", "ignore")
     except LookupError: return p[2].decode("utf-8", "ignore")
 
 def text_of(html):
+    if isinstance(html, tuple): return pdf_text(html[1])
     tr = HP(html)
     for n in tr.css("script,style,noscript"): n.decompose()
     return tr.body.text(separator=" ") if tr.body else ""

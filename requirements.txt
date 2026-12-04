@@ -4,3 +4,4 @@ selectolax
 pandas
 pyarrow
 tldextract
+pypdf==5.4.0
