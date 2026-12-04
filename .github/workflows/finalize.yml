@@ -2,6 +2,9 @@ name: finalize-night
 # Gece bekçisi: doğrulama koşularını izler, yarım kalan Mistral koşusunu devam ettirir, hepsi bitince
 # etiketleri birleştirip site dosyalarını üretir (şifreli olarak data dalına final/ altına yazar).
 on:
+  workflow_run:
+    workflows: [validate-gluten-free, validate-local-llm]
+    types: [completed]
   schedule:
     - cron: "*/30 22,23,0,1,2,3,4,5 * * *"
   workflow_dispatch:
