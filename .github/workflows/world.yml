@@ -4,13 +4,15 @@ name: world-gluten-free-hotels
 on:
   workflow_dispatch:
     inputs:
-      crawls: { description: "Common Crawl arşivleri (boş = en yeni 9 arşiv, CC-MAIN-2026-47 hariç)", default: "" }
+      crawls: { description: "Common Crawl arşivleri (boş = en yeni 9 arşiv, CC-MAIN-2026-47 hariç; 'all' = en yeni 10)", default: "" }
       machines: { description: "Paralel makine sayısı (her aşama için)", default: "20" }
-      per_site: { description: "Arşivden site başına en fazla sayfa", default: "5" }
-      fetch_budget_min: { description: "Arşiv çekme süresi (dk, makine başına)", default: "300" }
+      per_site: { description: "Arşivden site başına en fazla sayfa", default: "10" }
+      fetch_budget_min: { description: "Arşiv çekme süresi (dk, makine başına)", default: "325" }
       live_max_pages: { description: "Canlı taramada site başına en fazla sayfa", default: "12" }
       live_budget_min: { description: "Canlı tarama süresi (dk, makine başına)", default: "320" }
       skip_archive: { description: "Arşiv aşamalarını atla (sadece canlı tarama)", default: "false" }
+      skip_done: { description: "Daha önce okunmuş siteleri atla (false = hepsini yeniden oku)", default: "true" }
+      live_source: { description: "auto = okunmamış siteler, rescan = state/live_rescan.txt", default: "auto" }
 permissions:
   contents: write
 concurrency: { group: world, cancel-in-progress: false }
@@ -26,11 +28,11 @@ jobs:
     steps:
       - id: c
         run: |
-          if [ -n "${{ inputs.crawls }}" ]; then C="${{ inputs.crawls }}"; else
+          if [ -n "${{ inputs.crawls }}" ] && [ "${{ inputs.crawls }}" != "all" ]; then C="${{ inputs.crawls }}"; else
             C=$(curl -s --retry 30 --retry-all-errors --max-time 600 https://index.commoncrawl.org/collinfo.json | python3 -c "
           import json,sys
-          ids=[c['id'] for c in json.load(sys.stdin) if c['id']!='CC-MAIN-2026-47']
-          print(','.join(ids[:9]))"); fi
+          ids=[c['id'] for c in json.load(sys.stdin)]
+          print(','.join(ids[:10] if '${{ inputs.crawls }}'=='all' else [i for i in ids if i!='CC-MAIN-2026-47'][:9]))"); fi
           echo "crawls=$C" >> $GITHUB_OUTPUT
           echo "matrix=$(python3 -c "print(list(range(int('${{ inputs.machines }}'))))")" >> $GITHUB_OUTPUT
           echo "Crawls: $C"
@@ -48,7 +50,8 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12", cache: pip }
       - run: pip install -r requirements.txt
-      - run: python pipeline/index_shard.py ${{ matrix.shard }} ${{ inputs.machines }} "${{ needs.setup.outputs.crawls }}"
+      - env: { SKIP_DONE: "${{ inputs.skip_done == 'true' && '1' || '0' }}" }
+        run: python pipeline/index_shard.py ${{ matrix.shard }} ${{ inputs.machines }} "${{ needs.setup.outputs.crawls }}"
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "idx-${{ matrix.shard }}", path: "out/idx_*.parquet", retention-days: 5 }
@@ -68,7 +71,7 @@ jobs:
       - run: pip install -r requirements.txt && sudo apt-get install -y -qq age
       - uses: actions/download-artifact@v4
         with: { pattern: "idx-*", path: out, merge-multiple: true }
-      - run: zcat state/done_hosts.txt.gz > out/done_hosts.txt && wc -l out/done_hosts.txt
+      - run: if [ "${{ inputs.skip_done }}" = "true" ]; then zcat state/done_hosts.txt.gz > out/done_hosts.txt; else touch out/done_hosts.txt; fi; wc -l out/done_hosts.txt
       - run: python pipeline/fetch_shard.py ${{ matrix.part }} ${{ inputs.machines }} ${{ inputs.per_site }} ${{ inputs.fetch_budget_min }} 16
       - name: encrypt results
         if: always()
@@ -94,7 +97,9 @@ jobs:
         with: { pattern: "enc-hits-*", path: enc, merge-multiple: true }
       - id: p
         run: |
-          mkdir -p out enc; zcat state/done_hosts.txt.gz > out/done.txt; cat enc/read_*.txt >> out/done.txt 2>/dev/null || true
+          mkdir -p out enc
+          if [ "${{ inputs.live_source }}" = "rescan" ]; then cp state/live_rescan.txt out/live_todo.txt; echo "todo=$(wc -l < out/live_todo.txt)" >> $GITHUB_OUTPUT; wc -l out/live_todo.txt; exit 0; fi
+          zcat state/done_hosts.txt.gz > out/done.txt; cat enc/read_*.txt >> out/done.txt 2>/dev/null || true
           python3 -c "
           import duckdb
           duckdb.sql(\"\"\"COPY (SELECT host FROM 'state/domains.parquet' WHERE kind='independent'

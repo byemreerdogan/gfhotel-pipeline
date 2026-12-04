@@ -11,26 +11,41 @@ sys.path.insert(0, "pipeline")
 from crawl import NEG, snippets
 
 part, nparts, PER_SITE, BUDGET, CONC = (int(x) for x in sys.argv[1:6])
+PER_HOTEL = int(os.environ.get("PER_HOTEL", "4"))
 BASE = "https://data.commoncrawl.org/"
 UA = "GFHotelFinder/0.2 (open dataset for coeliac travellers)"
 PRI = (r"(colazion|breakfast|desayun|esmorzar|petit-d|fruhst|frühst|ontbijt|pequeno-almo|cafe-da-manha|kahvalt|"
        r"ristorant|restaurant|dining|gastronom|servizi|services|serveis|servicios|leistung|faq|domande|preguntas|"
-       r"food|cucina|menu|allerg|celiac|coeliac|zoeliak|zöliak|gluten|glutine|amenit|facilit|ausstattung)")
+       r"food|cucina|menu|allerg|celiac|coeliac|zoeliak|zöliak|gluten|glutine|amenit|facilit|ausstattung|"
+       r"about|info|meal|board|pension|diet|eat|bar|cafe|cuisine|kulinar|essen|speise|polic|service|pranzo|cena|dinner|lunch|"
+       r"brunch|buffet|kitchen|kuchni|sniadan|śniadan|reggeli|doru[cč]ak|sn[ií]dan|mic-dejun|zavtrak|restoran|prinogo|"
+       r"%e6%9c%9d%e9%a3%9f|%e6%97%a9%e9%a4%90|%e9%a4%90|%ec%a1%b0%ec%8b%9d|%d0%b7%d0%b0%d0%b2%d1%82%d1%80%d0%b0%d0%ba|"
+       r"朝食|早餐|餐厅|餐廳|조식|завтрак|ресторан|πρωιν|εστιατ)")
+PRI0 = (r"(colazion|breakfast|desayun|esmorzar|petit-d|fruhst|frühst|ontbijt|pequeno-almo|cafe-da-manha|kahvalt|"
+        r"ristorant|restaurant|dining|gastronom|food|cucina|menu|allerg|celiac|coeliac|zoeliak|zöliak|gluten|glutine|"
+        r"meal|diet|cuisine|kulinar|speise|buffet|kitchen|sniadan|śniadan|reggeli|doru[cč]ak|sn[ií]dan|mic-dejun|zavtrak|restoran|"
+        r"%e6%9c%9d%e9%a3%9f|%e6%97%a9%e9%a4%90|%ec%a1%b0%ec%8b%9d|朝食|早餐|餐厅|餐廳|조식|завтрак|ресторан|πρωιν|εστιατ)")
 t0 = time.time()
 done = set(open("out/done_hosts.txt").read().split()) if os.path.exists("out/done_hosts.txt") else set()
 
 con = duckdb.connect()
+# Zincir oteller: her otelin kendi sayfa anahtarı (yolundaki en uzun parça) ayrı bir "site" gibi ele alınır.
+con.execute("CREATE TABLE ch AS SELECT DISTINCT host, key FROM 'state/chain_keys.parquet'")
 rows = con.execute(f"""
-SELECT host, url, warc_filename, off, len, crawl FROM (
-  SELECT *, row_number() OVER (PARTITION BY host ORDER BY score, length(url)) AS rk FROM (
-    SELECT *, CASE WHEN regexp_matches(lower(url), '{PRI}') THEN 0 ELSE 1 END AS score FROM (
-      SELECT *, row_number() OVER (PARTITION BY url ORDER BY fetch_time DESC) AS r FROM 'out/idx_*.parquet') WHERE r = 1))
-WHERE rk <= {PER_SITE} AND hash(host) % {nparts} = {part}
-ORDER BY host""").fetchall()
+WITH idx AS (SELECT * FROM (SELECT *, row_number() OVER (PARTITION BY url ORDER BY fetch_time DESC) AS r FROM 'out/idx_*.parquet') WHERE r = 1),
+sc AS (SELECT *, CASE WHEN regexp_matches(lower(url), '{PRI0}') THEN 0 WHEN regexp_matches(lower(url), '{PRI}') THEN 1 ELSE 2 END AS score FROM idx),
+k AS (SELECT sc.*, sc.host AS key, {PER_SITE} AS lim FROM sc WHERE sc.host NOT IN (SELECT host FROM ch)
+      UNION ALL
+      SELECT sc.*, ch.key AS key, {PER_HOTEL} AS lim FROM sc JOIN ch ON sc.host = ch.host AND contains(lower(sc.url), '/' || ch.key))
+SELECT host, key, url, warc_filename, off, len, crawl FROM (
+  SELECT *, row_number() OVER (PARTITION BY host, key ORDER BY score, length(url)) AS rk FROM k)
+WHERE rk <= lim AND hash(host || key) % {nparts} = {part}
+ORDER BY host, key""").fetchall()
 sites = {}
-for h, *rest in rows:
-    if h not in done: sites.setdefault(h, []).append(rest)
-print(f"part {part}: sites={len(sites)} (skipped done={len(done)}) pages={sum(map(len, sites.values()))}", flush=True)
+for h, key, *rest in rows:
+    if h not in done: sites.setdefault((h, key), []).append(rest)
+print(f"part {part}: sites={len(sites)} (chain hotel pages={sum(1 for h, k in sites if h != k)}, skipped done={len(done)}) "
+      f"pages={sum(map(len, sites.values()))}", flush=True)
 
 pause_until = 0.0
 stats = {"ok": 0, "fail": 0, "slow": 0}
@@ -74,12 +89,13 @@ async def fetch(s, url, wf, off, ln, sem):
         stats["fail"] += 1
         return None
 
-async def do_site(s, host, pages, sem, out):
+async def do_site(s, site_key, pages, sem, out):
+    host, key = site_key
     texts = await asyncio.gather(*(fetch(s, u, wf, off, ln, sem) for u, wf, off, ln, c in pages))
     hits = []
     for (u, wf, off, ln, c), tx in zip(pages, texts):
         if tx: hits += [{"url": u, "crawl": c, "snippet": x, "negated": bool(NEG.search(x))} for x in snippets(tx)]
-    rec = {"host": host, "pages": sum(1 for x in texts if x is not None), "failed": sum(1 for x in texts if x is None),
+    rec = {"host": host, **({"key": key} if key != host else {}), "pages": sum(1 for x in texts if x is not None), "failed": sum(1 for x in texts if x is None),
            "hits": hits[:8]}
     out.write(json.dumps(rec, ensure_ascii=False) + "\n"); out.flush()
 

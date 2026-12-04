@@ -11,7 +11,11 @@ BASE = "https://data.commoncrawl.org/"
 UA = "GFHotelFinder/0.2 (open dataset for coeliac travellers)"
 PRI = (r"(colazion|breakfast|desayun|esmorzar|petit-d|fruhst|frühst|ontbijt|pequeno-almo|cafe-da-manha|kahvalt|"
        r"ristorant|restaurant|dining|gastronom|servizi|services|serveis|servicios|leistung|faq|domande|preguntas|"
-       r"food|cucina|menu|allerg|celiac|coeliac|zoeliak|zöliak|gluten|glutine|amenit|facilit|ausstattung)")
+       r"food|cucina|menu|allerg|celiac|coeliac|zoeliak|zöliak|gluten|glutine|amenit|facilit|ausstattung|"
+       r"about|info|meal|board|pension|diet|eat|bar|cafe|cuisine|kulinar|essen|speise|polic|service|pranzo|cena|dinner|lunch|"
+       r"brunch|buffet|kitchen|kuchni|sniadan|śniadan|reggeli|doru[cč]ak|sn[ií]dan|mic-dejun|zavtrak|restoran|prinogo|"
+       r"%e6%9c%9d%e9%a3%9f|%e6%97%a9%e9%a4%90|%e9%a4%90|%ec%a1%b0%ec%8b%9d|%d0%b7%d0%b0%d0%b2%d1%82%d1%80%d0%b0%d0%ba|"
+       r"朝食|早餐|餐厅|餐廳|조식|завтрак|ресторан|πρωιν|εστιατ)")
 
 def get(url, dest=None):
     """curl ile, Common Crawl'ın önerdiği gibi 1 sn aralıklı yeniden deneme."""
@@ -24,7 +28,7 @@ def get(url, dest=None):
 os.makedirs('out', exist_ok=True)
 con = duckdb.connect()
 con.execute("""CREATE TABLE doms AS SELECT host, reg_domain FROM 'state/domains.parquet'
-  WHERE kind <> 'platform' AND host NOT IN (SELECT column0 FROM read_csv('state/done_hosts.txt.gz', header=false, columns={'column0':'VARCHAR'}))""")
+  WHERE kind <> 'platform' AND (os_skip_done = 0 OR host NOT IN (SELECT column0 FROM read_csv('state/done_hosts.txt.gz', header=false, columns={'column0':'VARCHAR'})))""".replace("os_skip_done", os.environ.get("SKIP_DONE", "1")))
 print("hosts to look for:", con.execute("SELECT count(*) FROM doms").fetchall()[0][0], flush=True)
 con.execute("CREATE TABLE res (crawl VARCHAR, url VARCHAR, host VARCHAR, fetch_time TIMESTAMP, warc_filename VARCHAR, off BIGINT, len BIGINT)")
 t = time.time()

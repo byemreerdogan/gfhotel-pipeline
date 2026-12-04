@@ -5,7 +5,16 @@ from selectolax.lexbor import LexborHTMLParser as HTMLParser
 
 KW = re.compile(r"(gluten[\s\-‐]?free|glutenfree|glutenfrei|senza\s+glutine|sin\s+gluten|sense\s+gluten|sans\s+gluten|"
                 r"sem\s+gl[uú]ten|glutensiz|glutenvrij|glutenfri|gluteeniton|bez\s+lepku|bezglutenow|без\s+глютена|"
-                r"c[o]?eliac|celiac[io]|celiach|cel[ií]ac[oa]s?|z[öo]liak|coeliaki|keliak|çölyak|\bAIC\b|spiga\s+barrata)", re.I)
+                r"c[o]?eliac|celiac[io]|celiach|cel[ií]ac[oa]s?|z[öo]liak|coeliaki|keliak|çölyak|\bAIC\b|spiga\s+barrata|"
+                # v2: daha fazla dil
+                r"libre\s+de\s+gluten|sin\s+t\.?a\.?c\.?c|ohne\s+gluten|isento\s+de\s+gl[uú]ten|sen\s+glute|glutenik\s+gabe|"
+                r"c(?:œ|oe)liaqu|c[ée]liaqu|c[øo]liaki|celiaki|celiakij|celijakij|cöliák|coeliak|"
+                r"glut[ée]n\s?mentes|bez\s+glutena|brez\s+glutena|f[aă]r[aă]\s+gluten|bezlepkov|gluteenivaba|bez\s+glut[eē]na|"
+                r"be\s+glitimo|gl[uú]tenlaus|glutenvry|bebas\s+gluten|tanpa\s+gluten|kh[oô]ng\s+(?:ch[ứu]a\s+)?gluten|"
+                r"χωρίς\s+γλουτένη|γλουτένη|κοιλιοκ|безглютен|без\s+глютену|без\s+глутен|безглутен|целиак|целіак|"
+                r"ללא\s*גלוטן|צליאק|خال[يٍ]?\s+من\s+(?:ال)?[غج]لوتين|بدون\s+(?:ال)?[غج]لوتين|بدون\s+گلوتن|"
+                r"グルテンフリー|グルテン不使用|グルテンを含まない|セリアック|无麸质|無麩質|不含麸质|不含麩質|免麩質|去麩質|无谷蛋白|乳糜泻|"
+                r"글루텐\s?프리|무글루텐|글루텐이\s?없는|셀리악|ปราศจากกลูเตน|ไม่มีกลูเตน|กลูเตนฟรี|ग्लूटेन[\s\-]?(?:मुक्त|फ्री))", re.I)
 NEG = re.compile(r"(non\s+(?:offriamo|disponiamo|garantiamo|possiamo\s+garantire)|we\s+(?:do\s+not|don't|cannot)\s+(?:offer|guarantee|cater)|no\s+(?:podemos|ofrecemos))", re.I)
 SUB = re.compile(r"(colazion|breakfast|desayun|esmorzar|ristorant|restaurant|dining|servizi|services|serveis|servicios|faq|food|cucina|menu|allerg)", re.I)
 UA = "Mozilla/5.0 (compatible; GFHotelFinder/0.1; research for coeliac travellers)"
