@@ -32,7 +32,18 @@ Rules:
   "FACE", "DZG", "SMAP"), else "".
 - cross_contamination: "precautions_stated" (separate preparation, dedicated toaster/kitchen, certified),
   "warning_stated" (cannot guarantee no traces), or "not_mentioned".
-- confidence: 1-5 for your overall judgement of gf_offered + belongs_to_property.
+Common traps (answer belongs_to_property="no" or gf_offered="unclear", and pick the matching evidence_type):
+- The page is about ANOTHER named property (different hotel name or town than the hotel given), e.g. a sister hotel of a group.
+- Listing / aggregator / tourism board / tour operator / ski-area pages that describe many places or say "most hotels can..."
+  -> nearby_or_other_place.
+- Restaurant guides, "best restaurants in town", distances like "4 miles", "5 km away", "walking distance" -> nearby_or_other_place.
+- Blog articles with generic advice or recipes, not stating what this property serves -> template_or_seo.
+- Placeholder or theme text (e.g. "Lorem ipsum", "Please ask your server for additional Gluten free options" next to
+  placeholder text), SEO keyword lists, auto-generated booking-site style blurbs ("Dining Experience The on-site restaurant
+  serves ... See details") -> template_or_seo, gf_offered="unclear".
+- Dietary labels shown only on drinks, or a "gluten-free" filter tag with no dish -> gf_offered="unclear".
+- confidence: 1-5 for your overall judgement of gf_offered + belongs_to_property. Use 5 only when the snippet clearly states
+  the property's own gluten-free offer.
 - quote: the shortest exact phrase (max 25 words, original language) that supports your decision, copied from a snippet.
 Return one result per item, same ids, as a JSON array."""
 
