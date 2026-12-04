@@ -1,0 +1,92 @@
+name: validate-local-llm
+# Açık ağırlıklı modeli (GGUF) GitHub makinesinde llama.cpp ile çalıştırıp adayları etiketler. API yok, kota yok.
+on:
+  workflow_dispatch:
+    inputs:
+      input_file: { description: "Şifreli girdi", default: "validate/input_sample.jsonl.gz.age" }
+      models: { description: "ad=hf_repo/dosya.gguf, virgülle", default: "qwen3.5-9b=unsloth/Qwen3.5-9B-GGUF/Qwen3.5-9B-Q4_K_M.gguf" }
+      shards: { description: "Model başına makine sayısı", default: "5" }
+      parallel: { description: "Sunucu paralel slot", default: "4" }
+      budget_min: { description: "Makine başına süre (dk)", default: "330" }
+permissions:
+  contents: write
+env:
+  AGE_RECIPIENT: age1g76m28pwsjp5xmsnnyj3hkvhxu3y2tr3v23ma3g82ztksx7try3sn273wp
+  INPUT_RECIPIENT: age1782zp6juna96rv3cluxt5m66mtmsgaghhstnf86786lecld7vqyq253m2a
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    outputs: { matrix: "${{ steps.m.outputs.matrix }}" }
+    steps:
+      - id: m
+        env: { MODELS: "${{ inputs.models }}", SHARDS: "${{ inputs.shards }}" }
+        run: |
+          python3 - <<'EOF'
+          import json, os
+          inc = []
+          for spec in [s.strip() for s in os.environ["MODELS"].split(",") if s.strip()]:
+              name, path = spec.split("=", 1)
+              repo, f = path.rsplit("/", 1)
+              for k in range(int(os.environ["SHARDS"])):
+                  inc.append({"name": name, "repo": repo, "file": f, "shard": k})
+          open(os.environ["GITHUB_OUTPUT"], "a").write("matrix=" + json.dumps({"include": inc}) + "\n")
+          EOF
+
+  label:
+    needs: setup
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.setup.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get install -y -qq age && pip install -q requests && nproc && free -g
+      - name: llama.cpp + model
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          URL=$(gh api repos/ggml-org/llama.cpp/releases/latest --jq '.assets[]|select(.name|test("bin-ubuntu-x64\\.(zip|tar\\.gz)$"))|.browser_download_url' | head -1)
+          echo "$URL"; mkdir -p /tmp/ll && cd /tmp/ll && curl -sL "$URL" -o pkg
+          (unzip -q pkg || tar xzf pkg) ; BIN=$(dirname $(find /tmp/ll -name llama-server -type f | head -1)); echo "BIN=$BIN" >> $GITHUB_ENV
+          curl -sL "https://huggingface.co/${{ matrix.repo }}/resolve/main/${{ matrix.file }}" -o /tmp/model.gguf; ls -la /tmp/model.gguf
+      - name: decrypt input
+        env: { INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}" }
+        run: |
+          mkdir -p out; umask 077; printf '%s\n' "$INPUT_AGE_KEY" > /tmp/in.key
+          age -d -i /tmp/in.key "${{ inputs.input_file }}" | gunzip > out/input.jsonl; rm /tmp/in.key; wc -l out/input.jsonl; touch out/labels.jsonl
+      - name: label
+        run: |
+          P=${{ inputs.parallel }}
+          LD_LIBRARY_PATH=$BIN $BIN/llama-server -m /tmp/model.gguf -t $(nproc) -c $((P*3072)) --parallel $P --jinja --host 127.0.0.1 --port 8080 > /tmp/server.log 2>&1 &
+          for i in $(seq 1 120); do curl -s 127.0.0.1:8080/health | grep -q ok && break; sleep 2; done; tail -5 /tmp/server.log
+          python pipeline/validate_local.py out/input.jsonl out/labels.jsonl local-${{ matrix.name }} $P ${{ inputs.budget_min }} ${{ matrix.shard }} ${{ inputs.shards }}
+          grep -E "prompt eval time|eval time" /tmp/server.log | tail -4 || true
+      - name: encrypt labels
+        if: always()
+        run: |
+          mkdir -p enc; touch out/labels.jsonl; wc -l out/labels.jsonl
+          gzip -c out/labels.jsonl | age -r $AGE_RECIPIENT -r $INPUT_RECIPIENT -o enc/labels_local-${{ matrix.name }}_${{ matrix.shard }}.jsonl.gz.age
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "labels-${{ matrix.name }}-${{ matrix.shard }}", path: enc/, retention-days: 5 }
+
+  collect:
+    needs: label
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with: { pattern: "labels-*", path: enc, merge-multiple: true }
+      - name: commit encrypted labels to data branch
+        run: |
+          git config user.name "gf-bot"; git config user.email "gf-bot@users.noreply.github.com"
+          for i in 1 2 3 4 5; do
+            rm -rf /tmp/data; git worktree prune
+            git fetch origin data:refs/remotes/origin/data && git worktree add /tmp/data origin/data && (cd /tmp/data && git checkout -B data)
+            D=/tmp/data/validate/${{ github.run_id }}; mkdir -p $D; cp enc/* $D/ 2>/dev/null || true
+            (cd /tmp/data && git add -A validate && git commit -qm "local validate ${{ github.run_id }}" && git push origin data) && break
+            sleep 10
+          done
