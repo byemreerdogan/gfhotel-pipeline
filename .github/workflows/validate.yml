@@ -10,7 +10,7 @@ on:
       budget_min: { description: "Makine başına süre (dk)", default: "330" }
 permissions:
   contents: write
-concurrency: { group: validate, cancel-in-progress: false }
+concurrency: { group: "validate-${{ inputs.input_file }}", cancel-in-progress: false }
 env:
   AGE_RECIPIENT: age1g76m28pwsjp5xmsnnyj3hkvhxu3y2tr3v23ma3g82ztksx7try3sn273wp
   INPUT_RECIPIENT: age1782zp6juna96rv3cluxt5m66mtmsgaghhstnf86786lecld7vqyq253m2a
