@@ -79,12 +79,30 @@ def item_text(i, r):
     return "\n".join(lines)
 
 
+GEMMA_FORMAT = """
+Output format: ONLY a JSON array, no prose, no markdown fences. Each element:
+{"id": "...", "gf_offered": "yes|no|unclear", "belongs_to_property": "yes|no|unclear", "evidence_type": "...",
+ "scope": [...], "certification": "", "cross_contamination": "precautions_stated|warning_stated|not_mentioned",
+ "confidence": 1-5, "quote": "..."}"""
+
+
+def parse_array(txt):
+    txt = txt.strip()
+    m = re.search(r"\[.*\]", txt, re.S)
+    return json.loads(m.group(0) if m else txt)
+
+
 def call(model, batch):
-    body = {
-        "systemInstruction": {"parts": [{"text": INSTRUCTIONS}]},
-        "contents": [{"role": "user", "parts": [{"text": "\n\n".join(item_text(i, r) for i, r in batch)}]}],
-        "generationConfig": {"temperature": 0, "responseMimeType": "application/json", "responseSchema": SCHEMA},
-    }
+    items = "\n\n".join(item_text(i, r) for i, r in batch)
+    if model.startswith("gemma"):
+        body = {"contents": [{"role": "user", "parts": [{"text": INSTRUCTIONS + GEMMA_FORMAT + "\n\nITEMS:\n\n" + items}]}],
+                "generationConfig": {"temperature": 0}}
+    else:
+        body = {
+            "systemInstruction": {"parts": [{"text": INSTRUCTIONS}]},
+            "contents": [{"role": "user", "parts": [{"text": items}]}],
+            "generationConfig": {"temperature": 0, "responseMimeType": "application/json", "responseSchema": SCHEMA},
+        }
     for attempt in range(12):
         try:
             resp = requests.post(API.format(m=model), params={"key": KEY}, json=body, timeout=180)
@@ -93,8 +111,9 @@ def call(model, batch):
         if resp.status_code == 200:
             j = resp.json()
             try:
-                txt = j["candidates"][0]["content"]["parts"][0]["text"]
-                return json.loads(txt), j.get("usageMetadata", {})
+                parts = j["candidates"][0]["content"]["parts"]
+                txt = "".join(p.get("text", "") for p in parts if not p.get("thought"))
+                return parse_array(txt), j.get("usageMetadata", {})
             except Exception as e:
                 print("parse error", e, str(j)[:300], flush=True); return None, {}
         if resp.status_code in (429, 500, 503, 504):
