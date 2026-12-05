@@ -57,7 +57,7 @@ old = {x["uid"]: x for x in rd(f"{B}/combined.jsonl")}
 # Claude incelemesi (5 Aralık): needs_check + riskli listed satırları elle okundu -> {uid: listed|guest_review|rejected|needs_check}
 overrides = json.load(open(f"{B}/review_overrides.json")) if os.path.exists(f"{B}/review_overrides.json") else {}
 print("review overrides:", len(overrides))
-STRONG = {"txt_distance", "txt_spam_template", "url_event_catering", "txt_third_party", "name_is_place_or_junk", "txt_cannot"}
+STRONG = {"txt_distance", "txt_spam_template", "url_event_catering", "txt_third_party", "name_is_place_or_junk", "txt_cannot", "txt_placeholder"}
 risk = json.load(open(f"{B}/risk_all.json"))
 new_rows = {}
 for p in ("val_full.jsonl", "val_extra.jsonl"):
