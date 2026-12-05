@@ -144,6 +144,7 @@ jobs:
           age -d -i /tmp/in.key verify/input.jsonl.gz.age | gunzip > /tmp/w/input.jsonl
           age -d -i /tmp/in.key verify/context.tar.gz.age | tar xz -C /tmp/w/ctx
           age -d -i /tmp/in.key verify/base_site.tar.gz.age | tar xz -C /tmp/w/base
+          [ -f verify/claude_keep.json.age ] && age -d -i /tmp/in.key verify/claude_keep.json.age > /tmp/w/claude_keep.json
           rm /tmp/in.key
           COV=$(python3 -c "
           import json
@@ -152,7 +153,7 @@ jobs:
           print(f'{min(c):.4f}'); import sys; print('coverage m1=%.4f m2=%.4f of %d'%(c[0],c[1],len(need)), file=sys.stderr)")
           echo "min coverage $COV"; echo "$COV" > verify/coverage
           if python3 -c "import sys; sys.exit(0 if float('$COV')>=0.99 else 1)" || [ "${{ inputs.force_final }}" = "true" ]; then
-            cd $GITHUB_WORKSPACE && python pipeline/verify2.py final /tmp/w/base/site /tmp/w/ctx/ham /tmp/w/l1.jsonl /tmp/w/l2.jsonl /tmp/w/out
+            cd $GITHUB_WORKSPACE && python pipeline/verify2.py final /tmp/w/base/site /tmp/w/ctx/ham /tmp/w/l1.jsonl /tmp/w/l2.jsonl /tmp/w/out /tmp/w/claude_keep.json
             cp /tmp/w/ctx/tablo.csv /tmp/w/ctx/bulunamayan.csv /tmp/w/out/ 2>/dev/null || true
             TS=$(date -u +%Y%m%dT%H%MZ); cd /tmp/data
             tar czf - -C /tmp/w/out . | age -r $AGE_RECIPIENT -r $INPUT_RECIPIENT -o final/site_verified_$TS.tar.gz.age

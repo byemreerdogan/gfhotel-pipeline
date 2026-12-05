@@ -50,6 +50,9 @@ if cmd == "prep":
     print("prep rows:", n, "of", len(H))
 elif cmd == "final":
     S, H, L1, L2, O = sys.argv[2], ham(sys.argv[3]), labels(sys.argv[4]), labels(sys.argv[5]), sys.argv[6]
+    # Claude'un elle okuyup onayladıkları (bağlamı olan, kural/model yüzünden düşenler): {id: {"by": "claude", "reason": ...}}
+    CK = json.load(open(sys.argv[7])) if len(sys.argv) > 7 and os.path.exists(sys.argv[7]) else {}
+    print("claude keep:", len(CK))
     hotels = json.load(open(f"{S}/hotels.json"))
     keep, dec, st = [], [], collections.Counter()
     for h in hotels:
@@ -69,6 +72,8 @@ elif cmd == "final":
             elif not l1 or not l2: why = "unlabelled"
             elif ok(l1) or ok(l2): why = "models_disagree"
             else: why = "model_not_confirmed"
+        if why and hid in CK and r and r.get("found") and r.get("contexts"):
+            model, prev = "claude", why; why = ""
         if why:
             st[why.split(":")[0]] += 1
             dec.append({"id": hid, "name": h.get("name"), "city": h.get("city"), "country": h.get("country"),
@@ -78,6 +83,12 @@ elif cmd == "final":
             continue
         st["keep_" + ("assoc" if assoc else model)] += 1
         l = L1.get(hid)
+        if model == "claude":
+            l = None
+            ls = [x for x in (L1.get(hid), L2.get(hid)) if x]
+            if any(x.get("evidence_type") == "guest_review" for x in ls) and h.get("badge") == "official": h["badge"] = "guest_review"
+            if prev.startswith("negative") or any(x.get("cross_contamination") == "warning_stated" for x in ls):
+                h["cross_contamination"] = "warning_stated"
         c = r["contexts"][0]
         h["evidence_url"] = r.get("page") or h.get("evidence_url")
         h["context"] = {"before": c["before"], "match": c["match"], "after": c["after"]}
