@@ -1,0 +1,166 @@
+name: verify-strict
+# Katı son doğrulama: context-table bitince başlar. İki Gemini modeli 3 cümlelik bağlamı ayrı ayrı okur;
+# kota biterse kalan satırlar zamanlanmış koşularda (kota yenilenince) devam eder. İkisi de bitince site verisi üretilir.
+on:
+  workflow_run:
+    workflows: [context-table]
+    types: [completed]
+  schedule:
+    - cron: "20 8,9,10,11,13,15 * * *"
+  workflow_dispatch:
+    inputs:
+      context_run: { description: "Yeni girdi için context-table koşu numarası (boş = mevcut girdiyle devam)", default: "" }
+      force_final: { description: "Kapsama eksik olsa da site verisini üret", default: "false" }
+permissions:
+  contents: write
+  actions: read
+concurrency: { group: verify2, cancel-in-progress: false }
+env:
+  AGE_RECIPIENT: age1g76m28pwsjp5xmsnnyj3hkvhxu3y2tr3v23ma3g82ztksx7try3sn273wp
+  INPUT_RECIPIENT: age1782zp6juna96rv3cluxt5m66mtmsgaghhstnf86786lecld7vqyq253m2a
+  SINCE: "2026-12-04T17:40:00Z"
+  GH_TOKEN: ${{ github.token }}
+  REPO: ${{ github.repository }}
+  M1: gemini-3.1-flash-lite
+  M2: gemini-3.5-flash-lite
+
+jobs:
+  prep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs: { go: "${{ steps.s.outputs.go }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - id: s
+        run: |
+          RUN=""
+          if [ "${{ github.event_name }}" = "workflow_run" ]; then
+            [ "${{ github.event.workflow_run.conclusion }}" = "success" ] && RUN="${{ github.event.workflow_run.id }}"
+          elif [ "${{ github.event_name }}" = "workflow_dispatch" ]; then RUN="${{ inputs.context_run }}"; fi
+          git fetch -q origin data:refs/remotes/origin/data
+          if [ -z "$RUN" ]; then
+            if git cat-file -e origin/data:verify/input.jsonl.gz.age 2>/dev/null && ! git cat-file -e origin/data:verify/DONE 2>/dev/null; then echo "go=1" >> $GITHUB_OUTPUT
+            elif [ "${{ inputs.force_final }}" = "true" ]; then echo "go=1" >> $GITHUB_OUTPUT
+            else echo "go=0" >> $GITHUB_OUTPUT; fi
+          else echo "go=1" >> $GITHUB_OUTPUT; echo "RUN=$RUN" >> $GITHUB_ENV; fi
+      - name: fresh input from context-table run
+        if: env.RUN != ''
+        env: { INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}" }
+        run: |
+          sudo apt-get install -y -qq age && pip install -q pandas pyarrow pycountry python-slugify unidecode requests reverse_geocoder
+          gh run download $RUN -R $REPO -n context_table -D /tmp/ct
+          git worktree add /tmp/data origin/data && (cd /tmp/data && git checkout -q -B data)
+          umask 077; printf '%s\n' "$INPUT_AGE_KEY" > /tmp/in.key
+          mkdir -p /tmp/ctx /tmp/b /tmp/l /tmp/v
+          age -d -i /tmp/in.key /tmp/ct/*.age | tar xz -C /tmp/ctx
+          age -d -i /tmp/in.key finalize/bundle.tar.gz.age | tar xz -C /tmp/b
+          [ -f finalize/review_overrides.json.age ] && age -d -i /tmp/in.key finalize/review_overrides.json.age > /tmp/b/review_overrides.json
+          RUNS=$(for w in validate.yml localllm.yml; do gh api "repos/$REPO/actions/workflows/$w/runs?per_page=30" --jq ".workflow_runs[]|select(.created_at > \"$SINCE\")|.id"; done)
+          for r in $RUNS; do for f in $(ls /tmp/data/validate/$r/labels_*.jsonl.gz.age 2>/dev/null); do
+            age -d -i /tmp/in.key "$f" | gunzip > /tmp/l/$(basename $f .jsonl.gz.age)_$r.jsonl || true; done; done
+          rm /tmp/in.key
+          python pipeline/finalize.py /tmp/b /tmp/l | tail -5
+          python pipeline/verify2.py prep /tmp/ctx/ham /tmp/v/input.jsonl
+          cd /tmp/data && rm -rf verify && mkdir verify
+          gzip -c /tmp/v/input.jsonl | age -r $INPUT_RECIPIENT -o verify/input.jsonl.gz.age
+          tar czf - -C /tmp/b site | age -r $INPUT_RECIPIENT -o verify/base_site.tar.gz.age
+          tar czf - -C /tmp/ctx . | age -r $INPUT_RECIPIENT -r $AGE_RECIPIENT -o verify/context.tar.gz.age
+          echo "$RUN" > verify/context_run
+          git config user.name "gf-bot" && git config user.email "gf-bot@users.noreply.github.com"
+          git add -A verify && git commit -qm "verify input from context run $RUN" && for i in 1 2 3; do git pull -q --rebase origin data && git push -q origin data && break; sleep 5; done
+
+  label:
+    needs: prep
+    if: needs.prep.outputs.go == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { m: 1, shard: 0 }
+          - { m: 1, shard: 1 }
+          - { m: 2, shard: 0 }
+          - { m: 2, shard: 1 }
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get install -y -qq age && pip install -q requests
+      - name: label
+        env:
+          GEMINI_API_KEY: "${{ secrets.GEMINI_API_KEY }}"
+          INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}"
+          SPLIT_RETRY: "1"
+          EXTRA_INSTRUCTIONS: |
+
+            Format note: each snippet is the sentence that contains the mention, marked [[like this]], together with the
+            sentence before and the sentence after it, copied from the page given. Use that context. If the context shows the
+            offer belongs to a nearby restaurant, another hotel or town, a past event, a review of another place, a news or blog
+            article, or a list of general tips, then belongs_to_property is "no".
+            Be maximally strict, because a coeliac traveller will rely on your answer: give gf_offered="yes" with confidence 4
+            or 5 only if the property itself clearly says it offers gluten-free food to its guests (breakfast, restaurant,
+            room service, products, or on request). If anything is doubtful, answer "unclear".
+        run: |
+          MODEL=$([ "${{ matrix.m }}" = "1" ] && echo $M1 || echo $M2)
+          git fetch -q origin data:refs/remotes/origin/data
+          umask 077; printf '%s\n' "$INPUT_AGE_KEY" > /tmp/in.key; mkdir -p out
+          git show origin/data:verify/input.jsonl.gz.age | age -d -i /tmp/in.key | gunzip > out/input.jsonl
+          touch out/labels.jsonl
+          if git cat-file -e origin/data:verify/labels_m${{ matrix.m }}.jsonl.gz.age 2>/dev/null; then
+            git show origin/data:verify/labels_m${{ matrix.m }}.jsonl.gz.age | age -d -i /tmp/in.key | gunzip > out/labels.jsonl; fi
+          rm /tmp/in.key; wc -l out/*.jsonl
+          cp out/labels.jsonl out/old.jsonl
+          timeout 190m python pipeline/validate.py out/input.jsonl out/labels.jsonl $MODEL 100 180 ${{ matrix.shard }} 2 || true
+          tail -n +$(( $(wc -l < out/old.jsonl) + 1 )) out/labels.jsonl | gzip | age -r $INPUT_RECIPIENT -o new_m${{ matrix.m }}_${{ matrix.shard }}.jsonl.gz.age
+      - uses: actions/upload-artifact@v4
+        with: { name: "new_m${{ matrix.m }}_${{ matrix.shard }}", path: "new_m${{ matrix.m }}_${{ matrix.shard }}.jsonl.gz.age", retention-days: 3 }
+
+  final:
+    needs: [prep, label]
+    if: always() && needs.prep.outputs.go == '1'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get install -y -qq age
+      - uses: actions/download-artifact@v4
+        with: { pattern: "new_m*", path: /tmp/new, merge-multiple: true }
+      - name: merge labels, build site if complete
+        env: { INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}" }
+        run: |
+          git fetch -q origin data:refs/remotes/origin/data
+          git worktree add /tmp/data origin/data && cd /tmp/data && git checkout -q -B data
+          umask 077; printf '%s\n' "$INPUT_AGE_KEY" > /tmp/in.key; mkdir -p /tmp/w/ctx /tmp/w/base
+          for m in 1 2; do
+            : > /tmp/w/l$m.jsonl
+            [ -f verify/labels_m$m.jsonl.gz.age ] && age -d -i /tmp/in.key verify/labels_m$m.jsonl.gz.age | gunzip >> /tmp/w/l$m.jsonl
+            for f in /tmp/new/new_m${m}_*.age; do [ -f "$f" ] && age -d -i /tmp/in.key "$f" | gunzip >> /tmp/w/l$m.jsonl || true; done
+            python3 -c "
+          import json,sys; d={}
+          for l in open('/tmp/w/l$m.jsonl'):
+              l=l.strip()
+              if l: x=json.loads(l); d[x['uid']]=x
+          open('/tmp/w/l$m.jsonl','w').write(''.join(json.dumps(x,ensure_ascii=False)+'\n' for x in d.values()))"
+            gzip -c /tmp/w/l$m.jsonl | age -r $INPUT_RECIPIENT -o verify/labels_m$m.jsonl.gz.age
+          done
+          age -d -i /tmp/in.key verify/input.jsonl.gz.age | gunzip > /tmp/w/input.jsonl
+          age -d -i /tmp/in.key verify/context.tar.gz.age | tar xz -C /tmp/w/ctx
+          age -d -i /tmp/in.key verify/base_site.tar.gz.age | tar xz -C /tmp/w/base
+          rm /tmp/in.key
+          COV=$(python3 -c "
+          import json
+          need={json.loads(l)['uid'] for l in open('/tmp/w/input.jsonl')}
+          c=[len(need & {json.loads(l)['uid'] for l in open(f'/tmp/w/l{m}.jsonl')})/max(len(need),1) for m in (1,2)]
+          print(f'{min(c):.4f}'); import sys; print('coverage m1=%.4f m2=%.4f of %d'%(c[0],c[1],len(need)), file=sys.stderr)")
+          echo "min coverage $COV"; echo "$COV" > verify/coverage
+          if python3 -c "import sys; sys.exit(0 if float('$COV')>=0.99 else 1)" || [ "${{ inputs.force_final }}" = "true" ]; then
+            cd $GITHUB_WORKSPACE && python pipeline/verify2.py final /tmp/w/base/site /tmp/w/ctx/ham /tmp/w/l1.jsonl /tmp/w/l2.jsonl /tmp/w/out
+            cp /tmp/w/ctx/tablo.csv /tmp/w/ctx/bulunamayan.csv /tmp/w/out/ 2>/dev/null || true
+            TS=$(date -u +%Y%m%dT%H%MZ); cd /tmp/data
+            tar czf - -C /tmp/w/out . | age -r $AGE_RECIPIENT -r $INPUT_RECIPIENT -o final/site_verified_$TS.tar.gz.age
+            cp /tmp/w/out/summary.json final/summary_verified_$TS.json
+            echo "site_verified_$TS.tar.gz.age" > final/DONE; echo "site_verified_$TS.tar.gz.age" > verify/DONE
+            cp final/site_verified_$TS.tar.gz.age $GITHUB_WORKSPACE/site_verified.tar.gz.age
+          fi
+          cd /tmp/data && git config user.name "gf-bot" && git config user.email "gf-bot@users.noreply.github.com"
+          git add -A verify final && git commit -qm "verify-strict ${{ github.run_id }} (coverage $COV)" && for i in 1 2 3; do git pull -q --rebase origin data && git push -q origin data && break; sleep 5; done || true
+      - uses: actions/upload-artifact@v4
+        with: { name: site_verified, path: site_verified.tar.gz.age, retention-days: 14, if-no-files-found: ignore }

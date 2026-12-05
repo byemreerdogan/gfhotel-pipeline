@@ -58,6 +58,7 @@ Common traps (answer belongs_to_property="no" or gf_offered="unclear", and pick 
   the property's own gluten-free offer.
 - quote: the shortest exact phrase (max 25 words, original language) that supports your decision, copied from a snippet.
 Return one result per item, same ids, as a JSON array."""
+INSTRUCTIONS += os.environ.get("EXTRA_INSTRUCTIONS", "")
 
 SCHEMA = {
     "type": "ARRAY",
@@ -200,7 +201,14 @@ def main():
             if res == "DAILY": break
             if not res:
                 # tek tek dene (bozuk çıktıyı izole et)
-                if len(chunk) > 1:
+                if len(chunk) > 1 and os.environ.get("SPLIT_RETRY"):
+                    # kotayı korumak için tek tek değil, iki yarım parti olarak dene
+                    h = len(batch) // 2
+                    a, _ = call(model, batch[:h])
+                    b2, _ = call(model, batch[h:]) if a != "DAILY" else ("DAILY", {})
+                    if a == "DAILY" or b2 == "DAILY": break
+                    res = (a or []) + (b2 or [])
+                elif len(chunk) > 1:
                     res = []
                     for k, r in batch:
                         one, _ = call(model, [(k, r)])
