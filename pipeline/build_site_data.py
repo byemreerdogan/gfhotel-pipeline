@@ -78,6 +78,18 @@ BRAND_ONLY = {"relais & châteaux", "relais & chateaux", "autograph collection",
               "hotels and more gmbh", "my hotel", "marriott", "hilton", "ihg", "radisson", "accor", "best western", "leonardo hotels",
               "nh hotels", "premier inn", "hyatt", "sheraton", "westin"}
 
+_SMALL = {"and", "of", "the", "at", "by", "on", "de", "la", "del", "di", "le", "les", "du", "da", "in"}
+def name_from_url(web, brand):
+    """Marka adlı kayıtta otelin gerçek adını zincir sitesinin URL'sinden çıkar (relaischateaux /hotel/<ad>/, marriott /hotels/<kod>-<ad>/ ...)."""
+    path = re.sub(r"[?#].*", "", web or "").rstrip("/")
+    m = (re.search(r"relaischateaux\.com/.*/hotel/([a-z0-9-]+)$", path) or re.search(r"marriott\.com/.*/hotels/[a-z]{5}-([a-z0-9-]+)(?:/overview)?$", path)
+         or re.search(r"melia\.com/.*/hotels/[a-z-]+/[a-z-]+/([a-z0-9-]+)$", path) or re.search(r"premierinn\.com/.*/([a-z0-9-]+)\.html$", path))
+    if not m: return ""
+    words = m.group(1).split("-")
+    t = " ".join(w if w in _SMALL and i else (w.upper() if re.fullmatch(r"[a-z]\d+|j\d+", w) else w.capitalize()) for i, w in enumerate(words))
+    if "premierinn" in path: t = "Premier Inn " + t
+    return t
+
 hotels, used = [], set()
 for uid, c in comb.items():
     if c["status"] not in ("listed", "guest_review") or review.get(uid) == "drop": continue
@@ -93,7 +105,9 @@ for uid, c in comb.items():
         continue
     clean = lambda v: "" if v is None or (isinstance(v, float) and v != v) else str(v).strip()
     city, region, addr, web, cc = clean(city), clean(region), clean(addr), clean(web), clean(cc)
-    if str(name).strip().lower() in BRAND_ONLY: continue
+    if str(name).strip().lower() in BRAND_ONLY:
+        name = name_from_url(web, str(name))
+        if not name: continue
     city = city or ("" if re.match(r"^[A-Z]{2}-\w+$", region or "") else region)
     if not cc or not city:
         g = geo(lat, lon)
