@@ -61,7 +61,7 @@ jobs:
           rm /tmp/in.key
           python pipeline/finalize.py /tmp/b /tmp/l | tail -5
           python pipeline/verify2.py prep /tmp/ctx/ham /tmp/v/input.jsonl
-          cd /tmp/data && mkdir -p verify && find verify -type f ! -name "labels_m*" -delete
+          cd /tmp/data && mkdir -p verify && find verify -type f ! -name "labels_m*" ! -name "claude_keep*" -delete
           gzip -c /tmp/v/input.jsonl | age -r $INPUT_RECIPIENT -o verify/input.jsonl.gz.age
           tar czf - -C /tmp/b site | age -r $INPUT_RECIPIENT -o verify/base_site.tar.gz.age
           tar czf - -C /tmp/ctx . | age -r $INPUT_RECIPIENT -r $AGE_RECIPIENT -o verify/context.tar.gz.age

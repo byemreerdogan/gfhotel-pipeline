@@ -115,8 +115,15 @@ async def main(src, shard, n, out):
     rows = sorted(rows, key=lambda x: str(x.get("id")))[shard::n]
     conn = aiohttp.TCPConnector(limit=60, limit_per_host=4)
     async with aiohttp.ClientSession(connector=conn, headers={"User-Agent": UA}) as s:
-        async with s.get("https://index.commoncrawl.org/collinfo.json", timeout=aiohttp.ClientTimeout(total=60)) as r:
-            crawls = [c["id"] for c in await r.json()][:14]
+        crawls = []
+        for a in range(8):
+            try:
+                async with s.get("https://index.commoncrawl.org/collinfo.json", timeout=aiohttp.ClientTimeout(total=60)) as r:
+                    crawls = [c["id"] for c in await r.json()][:14]; break
+            except Exception:
+                await asyncio.sleep(5 * (a + 1))
+        if not crawls:  # yedek: bilinen son taramalar
+            crawls = ["CC-MAIN-2026-47", "CC-MAIN-2026-43", "CC-MAIN-2026-39", "CC-MAIN-2026-34"]
         print("crawls:", crawls[:3], "...", len(crawls), "rows:", len(rows), "known crawl:", sum(1 for x in rows if CMAP.get(x.get("evidence_url") or "")), flush=True)
         sem_live, sem_cc, robots = asyncio.Semaphore(30), asyncio.Semaphore(5), {}
 

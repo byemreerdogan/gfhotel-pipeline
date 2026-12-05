@@ -41,6 +41,7 @@ jobs:
           git show origin/data:context/crawlmap.json.age | age -d -i /tmp/in.key > /tmp/crawlmap.json || echo '{}' > /tmp/crawlmap.json
           rm /tmp/in.key
           CRAWLMAP=/tmp/crawlmap.json timeout 100m python pipeline/context_archive.py /tmp/ctx/ham ${{ matrix.shard }} ${{ inputs.shards }} /tmp/arc.jsonl || true
+          touch /tmp/arc.jsonl
           age -r $INPUT_RECIPIENT -o arc_${{ matrix.shard }}.jsonl.age /tmp/arc.jsonl
       - uses: actions/upload-artifact@v4
         with: { name: "arc_${{ matrix.shard }}", path: "arc_${{ matrix.shard }}.jsonl.age", retention-days: 3 }
