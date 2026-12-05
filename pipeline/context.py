@@ -48,7 +48,7 @@ def contexts(sents, pat, limit=3):
     return res
 
 
-async def get(s, u, robots):
+async def get(s, u, robots, timeout=20):
     host = urlparse(u).netloc
     if host not in robots:
         rp = None
@@ -66,7 +66,7 @@ async def get(s, u, robots):
     except Exception:
         pass
     try:
-        async with s.get(u, timeout=aiohttp.ClientTimeout(total=20), ssl=False, allow_redirects=True) as r:
+        async with s.get(u, timeout=aiohttp.ClientTimeout(total=timeout), ssl=False, allow_redirects=True) as r:
             if r.status != 200: return None, str(r.url), r.status
             ct = r.headers.get("content-type", "")
             b = bytearray()  # content.read(n) yalnızca ilk parçayı döndürür; sayfanın tamamını oku

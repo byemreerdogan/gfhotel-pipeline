@@ -1,0 +1,88 @@
+name: context-archive
+# context-table'da bulunamayan oteller: canlı yeniden deneme + Common Crawl arşiv kopyasından 3 cümle.
+# Sonuç, context-table ile aynı biçimde "context_table" çıktısı olarak üretilir; verify-strict kendiliğinden başlar.
+on:
+  workflow_dispatch:
+    inputs:
+      context_run: { description: "context-table koşu numarası", required: true }
+      shards: { description: "paralel iş sayısı", default: "16" }
+permissions:
+  contents: write
+  actions: read
+env:
+  AGE_RECIPIENT: age1g76m28pwsjp5xmsnnyj3hkvhxu3y2tr3v23ma3g82ztksx7try3sn273wp
+  INPUT_RECIPIENT: age1782zp6juna96rv3cluxt5m66mtmsgaghhstnf86786lecld7vqyq253m2a
+  GH_TOKEN: ${{ github.token }}
+  REPO: ${{ github.repository }}
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    outputs: { matrix: "${{ steps.m.outputs.matrix }}" }
+    steps:
+      - id: m
+        run: echo "matrix=$(python3 -c "print(list(range(int('${{ inputs.shards }}'))))")" >> $GITHUB_OUTPUT
+  crawl:
+    needs: setup
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix: { shard: "${{ fromJson(needs.setup.outputs.matrix) }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get install -y -qq age && pip install -q aiohttp selectolax
+      - name: archive pass
+        env: { INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}" }
+        run: |
+          gh run download ${{ inputs.context_run }} -R $REPO -n context_table -D /tmp/ct
+          umask 077; printf '%s\n' "$INPUT_AGE_KEY" > /tmp/in.key; mkdir -p /tmp/ctx
+          age -d -i /tmp/in.key /tmp/ct/*.age | tar xz -C /tmp/ctx; rm /tmp/in.key
+          timeout 110m python pipeline/context_archive.py /tmp/ctx/ham ${{ matrix.shard }} ${{ inputs.shards }} /tmp/arc.jsonl || true
+          age -r $INPUT_RECIPIENT -o arc_${{ matrix.shard }}.jsonl.age /tmp/arc.jsonl
+      - uses: actions/upload-artifact@v4
+        with: { name: "arc_${{ matrix.shard }}", path: "arc_${{ matrix.shard }}.jsonl.age", retention-days: 3 }
+  merge:
+    needs: crawl
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get install -y -qq age
+      - uses: actions/download-artifact@v4
+        with: { pattern: "arc_*", path: /tmp/enc, merge-multiple: true }
+      - name: merge + table
+        env: { INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}" }
+        run: |
+          gh run download ${{ inputs.context_run }} -R $REPO -n context_table -D /tmp/ct
+          umask 077; printf '%s\n' "$INPUT_AGE_KEY" > /tmp/in.key; mkdir -p /tmp/ctx /tmp/arc
+          age -d -i /tmp/in.key /tmp/ct/*.age | tar xz -C /tmp/ctx
+          for f in /tmp/enc/*.age; do age -d -i /tmp/in.key "$f" > /tmp/arc/$(basename $f .age); done; rm /tmp/in.key
+          python3 - <<'PY'
+          import json, glob, collections
+          new = {}
+          for f in glob.glob("/tmp/arc/*.jsonl"):
+              for l in open(f): x = json.loads(l); new[str(x.get("id"))] = x
+          src = collections.Counter()
+          for f in glob.glob("/tmp/ctx/ham/*.jsonl"):
+              rows = [json.loads(l) for l in open(f)]
+              out = []
+              for r in rows:
+                  x = new.get(str(r.get("id")), r) if not r.get("found") else r
+                  src[x.get("source") or ("live" if x.get("found") else "not_found")] += 1
+                  out.append(x)
+              open(f, "w").write("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in out))
+          print("sources:", dict(src))
+          PY
+          rm -rf /tmp/out && python pipeline/context_table.py /tmp/ctx/ham /tmp/out 400
+          cp -r /tmp/ctx/ham /tmp/out/ham
+          tar czf - -C /tmp/out . | age -r $AGE_RECIPIENT -r $INPUT_RECIPIENT -o context_${{ github.run_id }}.tar.gz.age
+          cp /tmp/out/ozet.json ozet_${{ github.run_id }}.json
+      - uses: actions/upload-artifact@v4
+        with: { name: context_table, path: "context_${{ github.run_id }}.tar.gz.age", retention-days: 14 }
+      - name: commit to data branch
+        run: |
+          git fetch -q origin data:refs/remotes/origin/data
+          git worktree add /tmp/data origin/data && cd /tmp/data && git checkout -q -B data
+          mkdir -p context && cp $GITHUB_WORKSPACE/context_${{ github.run_id }}.tar.gz.age $GITHUB_WORKSPACE/ozet_${{ github.run_id }}.json context/
+          git config user.name "gf-bot" && git config user.email "gf-bot@users.noreply.github.com"
+          git add context && git commit -qm "context archive ${{ github.run_id }}" && for i in 1 2 3; do git pull -q --rebase origin data && git push -q origin data && break; sleep 5; done

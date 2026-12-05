@@ -3,7 +3,7 @@ name: verify-strict
 # kota biterse kalan satırlar zamanlanmış koşularda (kota yenilenince) devam eder. İkisi de bitince site verisi üretilir.
 on:
   workflow_run:
-    workflows: [context-table]
+    workflows: [context-table, context-archive]
     types: [completed]
   schedule:
     - cron: "20 8,9,10,11,13,15 * * *"
@@ -61,7 +61,7 @@ jobs:
           rm /tmp/in.key
           python pipeline/finalize.py /tmp/b /tmp/l | tail -5
           python pipeline/verify2.py prep /tmp/ctx/ham /tmp/v/input.jsonl
-          cd /tmp/data && rm -rf verify && mkdir verify
+          cd /tmp/data && mkdir -p verify && find verify -type f ! -name "labels_m*" -delete
           gzip -c /tmp/v/input.jsonl | age -r $INPUT_RECIPIENT -o verify/input.jsonl.gz.age
           tar czf - -C /tmp/b site | age -r $INPUT_RECIPIENT -o verify/base_site.tar.gz.age
           tar czf - -C /tmp/ctx . | age -r $INPUT_RECIPIENT -r $AGE_RECIPIENT -o verify/context.tar.gz.age

@@ -88,6 +88,8 @@ elif cmd == "final":
         if r.get("review_like") and (not l or l.get("evidence_type") != "official_statement") and h.get("badge") == "official":
             h["badge"] = "guest_review"
         h["checked"] = "2026-12-05"
+        h["context_source"] = r.get("source") or "live"
+        if r.get("archived"): h["archived"] = r["archived"]
         keep.append(h)
         dec.append({"id": hid, "decision": "keep", "by": "assoc" if assoc else model})
     os.makedirs(f"{O}/site", exist_ok=True)
