@@ -130,6 +130,8 @@ def call_mistral(model, items):
             if resp.status_code == 429 and "month" in resp.text.lower():
                 print("MONTHLY QUOTA", resp.text[:300], flush=True); return "DAILY", {}
             print(resp.status_code, resp.text[:200], flush=True); time.sleep(min(10 * (attempt + 1), 90)); continue
+        if resp.status_code in (401, 402, 403):
+            print("MISTRAL ACCESS DENIED", resp.status_code, resp.text[:300], flush=True); return "DAILY", {}
         if resp.status_code in (400, 422) and body["response_format"]["type"] == "json_schema":
             print("schema rejected, falling back to json_object:", resp.text[:300], flush=True)
             body["response_format"] = {"type": "json_object"}

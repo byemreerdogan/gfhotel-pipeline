@@ -68,7 +68,7 @@ jobs:
               cov = len(got & need) / len(need)
               print(m, f"coverage {cov:.3f}")
               tries = len(glob.glob(f"/tmp/data/final/retry_{m}_*"))
-              if cov < 0.97 and tries < 3:
+              if 0 < cov < 0.97 and tries < 3:  # 0 = anahtar/abonelik yok, tekrar deneme
                   vruns = subprocess.run(["gh", "api", f"repos/{os.environ['REPO']}/actions/workflows/validate.yml/runs?per_page=30",
                                           "--jq", f'.workflow_runs[]|select(.created_at > "{os.environ["SINCE"]}")|.id'],
                                          capture_output=True, text=True).stdout.split()
