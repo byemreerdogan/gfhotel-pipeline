@@ -1,0 +1,50 @@
+{
+ "chosen_models": [
+  "local-qwen3.5-4b"
+ ],
+ "gold_report_top": [
+  {
+   "models": [
+    "local-gemma4-e4b"
+   ],
+   "precision": 0.9262,
+   "recall": 0.879,
+   "coverage": 200
+  },
+  {
+   "models": [
+    "local-qwen3.5-4b"
+   ],
+   "precision": 0.9545,
+   "recall": 0.8025,
+   "coverage": 200
+  },
+  {
+   "models": [
+    "local-gemma4-e4b",
+    "local-qwen3.5-4b"
+   ],
+   "precision": 0.9524,
+   "recall": 0.7643,
+   "coverage": 200
+  }
+ ],
+ "new_rows": 11275,
+ "new_status": {
+  "unlabelled": 9638,
+  "listed": 1252,
+  "rejected": 266,
+  "needs_check": 116,
+  "guest_review": 3
+ },
+ "hotels": 7155,
+ "cities": 4101,
+ "countries": 134,
+ "badges": {
+  "official": 6312,
+  "certified": 178,
+  "guest_review": 107,
+  "association": 459,
+  "association_member": 99
+ }
+}
