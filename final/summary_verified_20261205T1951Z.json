@@ -1,0 +1,62 @@
+{
+ "before": 14364,
+ "kept": 14029,
+ "cities": 7318,
+ "countries": 157,
+ "stats": [
+  [
+   "keep_both",
+   13138
+  ],
+  [
+   "keep_assoc",
+   522
+  ],
+  [
+   "keep_claude",
+   369
+  ],
+  [
+   "not_found_live",
+   130
+  ],
+  [
+   "model_not_confirmed",
+   97
+  ],
+  [
+   "models_disagree",
+   73
+  ],
+  [
+   "risk",
+   30
+  ],
+  [
+   "negative_statement",
+   5
+  ]
+ ],
+ "badges": [
+  [
+   "official",
+   12929
+  ],
+  [
+   "association",
+   430
+  ],
+  [
+   "guest_review",
+   424
+  ],
+  [
+   "certified",
+   154
+  ],
+  [
+   "association_member",
+   92
+  ]
+ ]
+}
