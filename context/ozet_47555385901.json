@@ -1,0 +1,70 @@
+{
+ "total": 14364,
+ "found": 11179,
+ "not_found": 3185,
+ "review_like": 257,
+ "negated": 37,
+ "parts": 28,
+ "not_found_reasons": [
+  [
+   "no_match",
+   1984
+  ],
+  [
+   "403",
+   571
+  ],
+  [
+   "TimeoutError",
+   190
+  ],
+  [
+   "202",
+   159
+  ],
+  [
+   "robots",
+   71
+  ],
+  [
+   "404",
+   53
+  ],
+  [
+   "ClientResponseError",
+   31
+  ],
+  [
+   "ClientConnectorDNSError",
+   30
+  ],
+  [
+   "500",
+   21
+  ],
+  [
+   "ClientConnectorSSLError",
+   15
+  ],
+  [
+   "ClientConnectorError",
+   13
+  ],
+  [
+   "429",
+   11
+  ],
+  [
+   "503",
+   9
+  ],
+  [
+   "not_html",
+   3
+  ],
+  [
+   "LookupError",
+   3
+  ]
+ ]
+}
