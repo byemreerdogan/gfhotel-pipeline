@@ -27,7 +27,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get install -y -qq age && pip install -q pandas pyarrow pycountry python-slugify unidecode requests
+      - run: sudo apt-get install -y -qq age && pip install -q pandas pyarrow pycountry python-slugify unidecode requests reverse_geocoder
       - name: data branch
         run: |
           git fetch -q origin data:refs/remotes/origin/data
@@ -47,6 +47,7 @@ jobs:
           umask 077; printf '%s\n' "$INPUT_AGE_KEY" > /tmp/in.key
           mkdir -p /tmp/b /tmp/l
           age -d -i /tmp/in.key finalize/bundle.tar.gz.age | tar xz -C /tmp/b
+          [ -f finalize/review_overrides.json.age ] && age -d -i /tmp/in.key finalize/review_overrides.json.age > /tmp/b/review_overrides.json
           age -d -i /tmp/in.key validate/input_mistral.jsonl.gz.age | gunzip > /tmp/input_mistral.jsonl
           for r in $(cat /tmp/runs.txt); do
             for f in $(ls /tmp/data/validate/$r/labels_*.jsonl.gz.age 2>/dev/null); do

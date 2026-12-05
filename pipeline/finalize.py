@@ -9,6 +9,7 @@ import json, os, sys, glob, itertools, collections, subprocess, re
 
 sys.path.insert(0, os.path.dirname(__file__))
 from combine import flags, decide
+from risk2 import risk2
 
 B, L = sys.argv[1], sys.argv[2]
 rd = lambda p: [json.loads(l) for l in open(p)] if os.path.exists(p) else []
@@ -53,6 +54,10 @@ chosen = list(best["models"])
 fallback = [m for m in models if m.startswith("local-")]
 
 old = {x["uid"]: x for x in rd(f"{B}/combined.jsonl")}
+# Claude incelemesi (5 Aralık): needs_check + riskli listed satırları elle okundu -> {uid: listed|guest_review|rejected|needs_check}
+overrides = json.load(open(f"{B}/review_overrides.json")) if os.path.exists(f"{B}/review_overrides.json") else {}
+print("review overrides:", len(overrides))
+STRONG = {"txt_distance", "txt_spam_template", "url_event_catering", "txt_third_party", "name_is_place_or_junk", "txt_cannot"}
 risk = json.load(open(f"{B}/risk_all.json"))
 new_rows = {}
 for p in ("val_full.jsonl", "val_extra.jsonl"):
@@ -68,9 +73,14 @@ with open(f"{B}/combined_new.jsonl", "w") as fo:
         rf = risk.get(u, [])
         if st in ("listed", "guest_review") and ("evidence_other_domain" in rf or ("shared_site" in rf and "name_domain_mismatch" in rf)):
             st = "needs_check"
+        r2 = risk2(r)
+        if st in ("listed", "guest_review") and STRONG & set(r2):
+            st = "needs_check"
+        if u in overrides:
+            st = overrides[u]; stats["claude_review"] += 1
         stats[st] += 1
         bestl = next((l for l in ls if l["gf_offered"] == "yes"), ls[0] if ls else {})
-        fo.write(json.dumps({"uid": u, "status": st, "rule_flags": fl + rf, "models": {l["model"]: {k: l.get(k) for k in (
+        fo.write(json.dumps({"uid": u, "status": st, "rule_flags": fl + rf + r2, "models": {l["model"]: {k: l.get(k) for k in (
             "gf_offered", "belongs_to_property", "evidence_type", "confidence")} for l in ls},
             "scope": bestl.get("scope", []), "certification": bestl.get("certification", ""),
             "cross_contamination": bestl.get("cross_contamination", ""), "quote": bestl.get("quote", "")},
@@ -78,10 +88,12 @@ with open(f"{B}/combined_new.jsonl", "w") as fo:
 print("new rows:", len(new_rows), dict(stats))
 
 env = dict(os.environ, GFW=os.path.abspath(B))
-subprocess.run([sys.executable, f"{B}/build_site_data.py", f"{B}/combined.jsonl", f"{B}/combined_new.jsonl",
+bsd = os.path.join(os.path.dirname(os.path.abspath(__file__)), "build_site_data.py")
+if not os.path.exists(bsd): bsd = f"{B}/build_site_data.py"
+subprocess.run([sys.executable, bsd, f"{B}/combined.jsonl", f"{B}/combined_new.jsonl",
                 f"{B}/combined_assoc.jsonl"], check=True, env=env)
 h = json.load(open(f"{B}/site/hotels.json")); c = json.load(open(f"{B}/site/cities.json")); k = json.load(open(f"{B}/site/countries.json"))
-summary = {"chosen_models": chosen, "gold_report_top": report[:12], "new_rows": len(new_rows), "new_status": dict(stats),
+summary = {"chosen_models": chosen, "gold_report_top": report[:12], "new_rows": len(new_rows), "new_status": dict(stats), "claude_overrides": len(overrides),
            "hotels": len(h), "cities": len(c), "countries": len(k),
            "badges": dict(collections.Counter(x.get("badge") for x in h))}
 json.dump(summary, open(f"{B}/site/summary.json", "w"), indent=1, ensure_ascii=False, default=list)
