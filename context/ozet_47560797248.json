@@ -1,0 +1,38 @@
+{
+ "total": 14364,
+ "found": 14234,
+ "not_found": 130,
+ "review_like": 302,
+ "negated": 47,
+ "parts": 36,
+ "not_found_reasons": [
+  [
+   "no_match",
+   92
+  ],
+  [
+   "404",
+   11
+  ],
+  [
+   "TimeoutError",
+   10
+  ],
+  [
+   "202",
+   8
+  ],
+  [
+   "403",
+   7
+  ],
+  [
+   "robots",
+   1
+  ],
+  [
+   "ClientConnectorDNSError",
+   1
+  ]
+ ]
+}
