@@ -21,6 +21,35 @@ jobs:
     steps:
       - id: m
         run: echo "matrix=$(python3 -c "print(list(range(int('${{ inputs.shards }}'))))")" >> $GITHUB_OUTPUT
+      - name: warc map from the original crawl's index results (no index-server queries needed)
+        env: { INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}" }
+        run: |
+          sudo apt-get install -y -qq age && pip install -q duckdb
+          gh run download ${{ inputs.context_run }} -R $REPO -n context_table -D /tmp/ct
+          umask 077; printf '%s\n' "$INPUT_AGE_KEY" > /tmp/in.key; mkdir -p /tmp/ctx /tmp/idx
+          age -d -i /tmp/in.key /tmp/ct/*.age | tar xz -C /tmp/ctx
+          for r in 47147764101 47303177788 47369865543; do gh run download $r -R $REPO -p "idx-*" -D /tmp/idx/$r || echo "no idx for $r"; done
+          python3 - <<'PY'
+          import duckdb, glob, json
+          want = set()
+          for f in glob.glob("/tmp/ctx/ham/*.jsonl"):
+              for l in open(f):
+                  x = json.loads(l)
+                  if not x.get("found") and x.get("evidence_url"): want.add(x["evidence_url"])
+          con = duckdb.connect()
+          con.execute("CREATE TABLE w(u VARCHAR)"); con.executemany("INSERT INTO w VALUES (?)", [(u,) for u in want])
+          files = glob.glob("/tmp/idx/**/*.parquet", recursive=True)
+          rows = con.execute(f"""SELECT url, crawl, CAST(fetch_time AS VARCHAR), warc_filename, off, len FROM read_parquet({files!r}, union_by_name=true) i
+                                 JOIN w ON i.url = w.u ORDER BY url, fetch_time DESC""").fetchall()
+          m = {}
+          for u, c, t, f, o, l in rows:
+              if len(m.setdefault(u, [])) < 3: m[u].append({"u": u, "c": c, "t": t, "f": f, "o": o, "l": l})
+          json.dump(m, open("/tmp/warcmap.json", "w"))
+          print("idx files", len(files), "wanted", len(want), "mapped", len(m))
+          PY
+          age -r $INPUT_RECIPIENT -o warcmap.json.age /tmp/warcmap.json; rm /tmp/in.key
+      - uses: actions/upload-artifact@v4
+        with: { name: warcmap, path: warcmap.json.age, retention-days: 3 }
   crawl:
     needs: setup
     runs-on: ubuntu-latest
@@ -30,7 +59,9 @@ jobs:
       matrix: { shard: "${{ fromJson(needs.setup.outputs.matrix) }}" }
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get install -y -qq age && pip install -q aiohttp selectolax
+      - run: sudo apt-get install -y -qq age && pip install -q aiohttp selectolax pypdf
+      - uses: actions/download-artifact@v4
+        with: { name: warcmap, path: /tmp/wm }
       - name: archive pass
         env: { INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}" }
         run: |
@@ -39,8 +70,9 @@ jobs:
           age -d -i /tmp/in.key /tmp/ct/*.age | tar xz -C /tmp/ctx
           git fetch -q origin data:refs/remotes/origin/data
           git show origin/data:context/crawlmap.json.age | age -d -i /tmp/in.key > /tmp/crawlmap.json || echo '{}' > /tmp/crawlmap.json
+          age -d -i /tmp/in.key /tmp/wm/warcmap.json.age > /tmp/warcmap.json
           rm /tmp/in.key
-          CRAWLMAP=/tmp/crawlmap.json timeout 100m python pipeline/context_archive.py /tmp/ctx/ham ${{ matrix.shard }} ${{ inputs.shards }} /tmp/arc.jsonl || true
+          WARCMAP=/tmp/warcmap.json NO_CDX=1 CRAWLMAP=/tmp/crawlmap.json timeout 100m python pipeline/context_archive.py /tmp/ctx/ham ${{ matrix.shard }} ${{ inputs.shards }} /tmp/arc.jsonl || true
           touch /tmp/arc.jsonl
           age -r $INPUT_RECIPIENT -o arc_${{ matrix.shard }}.jsonl.age /tmp/arc.jsonl
       - uses: actions/upload-artifact@v4

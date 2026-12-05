@@ -34,6 +34,17 @@ class Folded:
     def search(self, s): return self.p.search(fold(s))
 
 
+def pdf_html(b):
+    """PDF metnini cümle bölücünün anlayacağı basit HTML'e çevir (her satır ayrı paragraf)."""
+    try:
+        import io, html as H, pypdf
+        rd = pypdf.PdfReader(io.BytesIO(b))
+        txt = "\n".join((pg.extract_text() or "") for pg in rd.pages[:15])
+        return "<html><body>" + "".join(f"<p>{H.escape(l)}</p>" for l in txt.splitlines() if l.strip()) + "</body></html>"
+    except Exception:
+        return None
+
+
 async def cdx(s, crawl, url):
     for a in range(6):
         w = pause[0] - time.time()
@@ -61,6 +72,7 @@ async def warc(s, rec):
                     data = gzip.decompress(await r.read())
                     p = data.split(b"\r\n\r\n", 2)
                     if len(p) < 3: return None
+                    if p[2][:5] == b"%PDF-": return pdf_html(p[2])
                     m = re.search(rb"charset=([\w\-]+)", p[1], re.I)
                     try: return p[2].decode(m.group(1).decode() if m else "utf-8", "ignore")
                     except LookupError: return p[2].decode("utf-8", "ignore")
@@ -72,6 +84,8 @@ async def warc(s, rec):
     return None
 
 
+WMAP = json.load(open(os.environ["WARCMAP"])) if os.environ.get("WARCMAP") and os.path.exists(os.environ["WARCMAP"]) else {}
+NO_CDX = os.environ.get("NO_CDX") == "1"
 CMAP = json.load(open(os.environ["CRAWLMAP"])) if os.environ.get("CRAWLMAP") and os.path.exists(os.environ["CRAWLMAP"]) else {}
 
 
@@ -88,8 +102,19 @@ async def one(s, r, crawls, sem_live, sem_cc, robots):
         if html:
             cx = contexts(sentences(html), pat)
             if cx: return dict(r, found=True, page=final, status=200, contexts=cx, source="live_retry", tried=tried)
-    # 2) arşiv kopyası
-    if ev:
+    # 2a) ilk taramanın dizin kaydı varsa doğrudan arşivden çek (dizin sunucusuna sormadan)
+    for rec in WMAP.get(ev, []) + ([] if ev == r.get("evidence_url") else WMAP.get(r.get("evidence_url") or "", [])):
+        async with sem_cc:
+            html = await warc(s, {"filename": rec["f"], "offset": rec["o"], "length": rec["l"]})
+        if not html: tried.append(f"warc {rec['c']} -> fail"); continue
+        cx = contexts(sentences(html), pat)
+        if cx:
+            tried.append(f"warc {rec['c']} {rec.get('t')} -> found")
+            return dict(r, found=True, page=rec.get("u") or ev, status=200, contexts=cx, source="archive",
+                        crawl=rec["c"], archived=rec.get("t"), tried=tried)
+        tried.append(f"warc {rec['c']} -> no_match")
+    # 2b) arşiv dizin sunucusu (yavaş; NO_CDX=1 ise atlanır)
+    if ev and not NO_CDX:
         # ilk taramada sayfanın bulunduğu arşiv dönemi biliniyorsa yalnızca ona bak (otel başına 1 sorgu)
         known = CMAP.get(ev) or CMAP.get(r.get("evidence_url") or "")
         for c in (known[:2] if known else crawls[:4]):
@@ -124,8 +149,8 @@ async def main(src, shard, n, out):
                 await asyncio.sleep(5 * (a + 1))
         if not crawls:  # yedek: bilinen son taramalar
             crawls = ["CC-MAIN-2026-47", "CC-MAIN-2026-43", "CC-MAIN-2026-39", "CC-MAIN-2026-34"]
-        print("crawls:", crawls[:3], "...", len(crawls), "rows:", len(rows), "known crawl:", sum(1 for x in rows if CMAP.get(x.get("evidence_url") or "")), flush=True)
-        sem_live, sem_cc, robots = asyncio.Semaphore(30), asyncio.Semaphore(5), {}
+        print("crawls:", crawls[:3], "...", len(crawls), "rows:", len(rows), "warc map:", sum(1 for x in rows if WMAP.get(x.get("evidence_url") or "")), flush=True)
+        sem_live, sem_cc, robots = asyncio.Semaphore(30), asyncio.Semaphore(12), {}
 
         async def safe(x):
             try: return await one(s, x, crawls, sem_live, sem_cc, robots)
