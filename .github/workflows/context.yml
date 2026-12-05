@@ -1,0 +1,103 @@
+name: context-table
+# Yayınlanan her otelin kanıt sayfasını yeniden açıp glutensiz cümleyi önceki/sonraki cümleyle birlikte toplar.
+# Sonuç şifreli: data dalı context/<run>/ + aynı dosya iş çıktısı (artifact) olarak.
+on:
+  workflow_dispatch:
+    inputs:
+      shards: { description: "paralel iş sayısı", default: "16" }
+      part_size: { description: "yapay zeka parçası başına otel", default: "400" }
+permissions:
+  contents: write
+  actions: read
+env:
+  AGE_RECIPIENT: age1g76m28pwsjp5xmsnnyj3hkvhxu3y2tr3v23ma3g82ztksx7try3sn273wp
+  INPUT_RECIPIENT: age1782zp6juna96rv3cluxt5m66mtmsgaghhstnf86786lecld7vqyq253m2a
+  SINCE: "2026-12-04T17:40:00Z"
+  GH_TOKEN: ${{ github.token }}
+  REPO: ${{ github.repository }}
+
+jobs:
+  build:
+    # finalize ile aynı adımlar (Claude kararları dahil) -> güncel site/hotels.json
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get install -y -qq age && pip install -q pandas pyarrow pycountry python-slugify unidecode requests reverse_geocoder
+      - name: decrypt bundle + labels
+        env: { INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}" }
+        run: |
+          git fetch -q origin data:refs/remotes/origin/data
+          git worktree add /tmp/data origin/data
+          RUNS=$(for w in validate.yml localllm.yml; do gh api "repos/$REPO/actions/workflows/$w/runs?per_page=30" --jq ".workflow_runs[]|select(.created_at > \"$SINCE\")|.id"; done)
+          umask 077; printf '%s\n' "$INPUT_AGE_KEY" > /tmp/in.key
+          mkdir -p /tmp/b /tmp/l
+          age -d -i /tmp/in.key finalize/bundle.tar.gz.age | tar xz -C /tmp/b
+          [ -f finalize/review_overrides.json.age ] && age -d -i /tmp/in.key finalize/review_overrides.json.age > /tmp/b/review_overrides.json
+          for r in $RUNS; do
+            for f in $(ls /tmp/data/validate/$r/labels_*.jsonl.gz.age 2>/dev/null); do
+              age -d -i /tmp/in.key "$f" | gunzip > /tmp/l/$(basename $f .jsonl.gz.age)_$r.jsonl || echo "cannot read $f"
+            done
+          done
+          rm /tmp/in.key
+      - name: build site data
+        run: |
+          python pipeline/finalize.py /tmp/b /tmp/l | tail -25
+          python -c "import json;h=json.load(open('/tmp/b/site/hotels.json'));print('hotels',len(h))"
+          age -r $INPUT_RECIPIENT -o hotels.json.age /tmp/b/site/hotels.json
+      - uses: actions/upload-artifact@v4
+        with: { name: hotels, path: hotels.json.age, retention-days: 3 }
+      - id: m
+        run: echo "matrix=$(python -c "print(list(range(int('${{ inputs.shards }}'))))")" >> $GITHUB_OUTPUT
+
+  crawl:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: { shard: "${{ fromJson(needs.build.outputs.matrix) }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get install -y -qq age && pip install -q aiohttp selectolax
+      - uses: actions/download-artifact@v4
+        with: { name: hotels }
+      - name: crawl
+        env: { INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}" }
+        run: |
+          umask 077; printf '%s\n' "$INPUT_AGE_KEY" > /tmp/in.key
+          age -d -i /tmp/in.key hotels.json.age > /tmp/hotels.json; rm /tmp/in.key
+          timeout 50m python pipeline/context.py /tmp/hotels.json ${{ matrix.shard }} ${{ inputs.shards }} /tmp/ctx.jsonl || true
+          age -r $INPUT_RECIPIENT -o ctx_${{ matrix.shard }}.jsonl.age /tmp/ctx.jsonl
+      - uses: actions/upload-artifact@v4
+        with: { name: "ctx_${{ matrix.shard }}", path: "ctx_${{ matrix.shard }}.jsonl.age", retention-days: 3 }
+
+  merge:
+    needs: crawl
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get install -y -qq age
+      - uses: actions/download-artifact@v4
+        with: { pattern: "ctx_*", path: /tmp/enc, merge-multiple: true }
+      - name: merge + table
+        env: { INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}" }
+        run: |
+          umask 077; printf '%s\n' "$INPUT_AGE_KEY" > /tmp/in.key; mkdir -p /tmp/raw
+          for f in /tmp/enc/*.age; do age -d -i /tmp/in.key "$f" > /tmp/raw/$(basename $f .age); done; rm /tmp/in.key
+          python pipeline/context_table.py /tmp/raw /tmp/out ${{ inputs.part_size }}
+          cp -r /tmp/raw /tmp/out/ham
+          tar czf - -C /tmp/out . | age -r $AGE_RECIPIENT -r $INPUT_RECIPIENT -o context_${{ github.run_id }}.tar.gz.age
+          cp /tmp/out/ozet.json ozet_${{ github.run_id }}.json
+      - uses: actions/upload-artifact@v4
+        with: { name: context_table, path: "context_${{ github.run_id }}.tar.gz.age", retention-days: 14 }
+      - name: commit to data branch
+        run: |
+          git fetch -q origin data:refs/remotes/origin/data
+          git worktree add /tmp/data origin/data && cd /tmp/data && git checkout -q -B data
+          mkdir -p context && cp $GITHUB_WORKSPACE/context_${{ github.run_id }}.tar.gz.age $GITHUB_WORKSPACE/ozet_${{ github.run_id }}.json context/
+          git config user.name "gf-bot" && git config user.email "gf-bot@users.noreply.github.com"
+          git add context && git commit -qm "context table ${{ github.run_id }}" && for i in 1 2 3; do git pull -q --rebase origin data && git push -q origin data && break; sleep 5; done
