@@ -4,7 +4,7 @@
 Kullanım: python pipeline/context_archive.py ham_klasoru SHARD NSHARD cikti.jsonl
 Çıktı satırları context.py ile aynı biçimde (+ source=live_retry|archive, crawl, archived).
 """
-import asyncio, aiohttp, glob, gzip, json, re, sys, time, unicodedata
+import asyncio, aiohttp, glob, gzip, json, os, re, sys, time, unicodedata
 from urllib.parse import quote
 
 sys.path.insert(0, "pipeline"); sys.path.insert(0, ".")
@@ -72,6 +72,9 @@ async def warc(s, rec):
     return None
 
 
+CMAP = json.load(open(os.environ["CRAWLMAP"])) if os.environ.get("CRAWLMAP") and os.path.exists(os.environ["CRAWLMAP"]) else {}
+
+
 async def one(s, r, crawls, sem_live, sem_cc, robots):
     assoc = str(r.get("badge", "")).startswith("association")
     pat = Folded(name_pat(r.get("name"))) if assoc else KW
@@ -87,7 +90,9 @@ async def one(s, r, crawls, sem_live, sem_cc, robots):
             if cx: return dict(r, found=True, page=final, status=200, contexts=cx, source="live_retry", tried=tried)
     # 2) arşiv kopyası
     if ev:
-        for c in crawls:
+        # ilk taramada sayfanın bulunduğu arşiv dönemi biliniyorsa yalnızca ona bak (otel başına 1 sorgu)
+        known = CMAP.get(ev) or CMAP.get(r.get("evidence_url") or "")
+        for c in (known[:2] if known else crawls[:4]):
             async with sem_cc:
                 recs = await cdx(s, c, ev)
             if recs is None: tried.append(f"cdx {c} -> error"); continue
@@ -112,8 +117,8 @@ async def main(src, shard, n, out):
     async with aiohttp.ClientSession(connector=conn, headers={"User-Agent": UA}) as s:
         async with s.get("https://index.commoncrawl.org/collinfo.json", timeout=aiohttp.ClientTimeout(total=60)) as r:
             crawls = [c["id"] for c in await r.json()][:14]
-        print("crawls:", crawls[:3], "...", len(crawls), "rows:", len(rows), flush=True)
-        sem_live, sem_cc, robots = asyncio.Semaphore(30), asyncio.Semaphore(3), {}
+        print("crawls:", crawls[:3], "...", len(crawls), "rows:", len(rows), "known crawl:", sum(1 for x in rows if CMAP.get(x.get("evidence_url") or "")), flush=True)
+        sem_live, sem_cc, robots = asyncio.Semaphore(30), asyncio.Semaphore(5), {}
 
         async def safe(x):
             try: return await one(s, x, crawls, sem_live, sem_cc, robots)
@@ -126,7 +131,7 @@ async def main(src, shard, n, out):
                     j = " ".join(cc["before"] + " " + cc["match"] + " " + cc["after"] for cc in x["contexts"])
                     x["review_like"] = bool(REVIEW_URL.search(x.get("page") or "") or REVIEW_TXT.search(j))
                     x["negated"] = bool(NEG.search(j))
-                fo.write(json.dumps(x, ensure_ascii=False) + "\n")
+                fo.write(json.dumps(x, ensure_ascii=False) + "\n"); fo.flush()
                 if k % 25 == 0: print(f"{k}/{len(rows)} found={f_}", flush=True)
     print(f"DONE shard={shard} rows={len(rows)} found={f_}")
 

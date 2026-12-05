@@ -36,8 +36,11 @@ jobs:
         run: |
           gh run download ${{ inputs.context_run }} -R $REPO -n context_table -D /tmp/ct
           umask 077; printf '%s\n' "$INPUT_AGE_KEY" > /tmp/in.key; mkdir -p /tmp/ctx
-          age -d -i /tmp/in.key /tmp/ct/*.age | tar xz -C /tmp/ctx; rm /tmp/in.key
-          timeout 110m python pipeline/context_archive.py /tmp/ctx/ham ${{ matrix.shard }} ${{ inputs.shards }} /tmp/arc.jsonl || true
+          age -d -i /tmp/in.key /tmp/ct/*.age | tar xz -C /tmp/ctx
+          git fetch -q origin data:refs/remotes/origin/data
+          git show origin/data:context/crawlmap.json.age | age -d -i /tmp/in.key > /tmp/crawlmap.json || echo '{}' > /tmp/crawlmap.json
+          rm /tmp/in.key
+          CRAWLMAP=/tmp/crawlmap.json timeout 100m python pipeline/context_archive.py /tmp/ctx/ham ${{ matrix.shard }} ${{ inputs.shards }} /tmp/arc.jsonl || true
           age -r $INPUT_RECIPIENT -o arc_${{ matrix.shard }}.jsonl.age /tmp/arc.jsonl
       - uses: actions/upload-artifact@v4
         with: { name: "arc_${{ matrix.shard }}", path: "arc_${{ matrix.shard }}.jsonl.age", retention-days: 3 }
