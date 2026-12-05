@@ -32,7 +32,7 @@ jobs:
         run: |
           git fetch -q origin data:refs/remotes/origin/data
           git worktree add /tmp/data origin/data && (cd /tmp/data && git checkout -q -B data)
-          if [ -f /tmp/data/final/DONE ] && [ "${{ inputs.force }}" != "true" ]; then echo "already done"; echo "SKIP=1" >> $GITHUB_ENV; fi
+          if [ -f /tmp/data/final/DONE ] && [ "${{ github.event_name }}" = "schedule" ]; then echo "already done"; echo "SKIP=1" >> $GITHUB_ENV; fi
       - name: wait for running jobs
         if: env.SKIP != '1'
         run: |
