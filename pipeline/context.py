@@ -69,7 +69,11 @@ async def get(s, u, robots):
         async with s.get(u, timeout=aiohttp.ClientTimeout(total=20), ssl=False, allow_redirects=True) as r:
             if r.status != 200: return None, str(r.url), r.status
             ct = r.headers.get("content-type", "")
-            b = await r.content.read(4_000_000)
+            b = bytearray()  # content.read(n) yalnızca ilk parçayı döndürür; sayfanın tamamını oku
+            async for ch in r.content.iter_chunked(65536):
+                b += ch
+                if len(b) > 4_000_000: break
+            b = bytes(b)
             h = b.decode(r.charset or "utf-8", "ignore")
             if "html" not in ct and "<html" not in h[:1000].lower(): return None, str(r.url), "not_html"
             return h, str(r.url), 200
