@@ -139,10 +139,36 @@ if _drop:
     print("duplicates dropped:", len(_drop))
     hotels = [h for h in hotels if h["id"] not in _drop]
 
+# Aynı adlı farklı şehirler (Ashland OR / Ashland NH, Valencia / Valencia de Alcántara): grup 60 km'den fazla yayılıyorsa
+# ve farklı eyaletlere düşüyorsa şehir anahtarına eyalet (admin1) eklenir.
+import math, statistics
+def _km(a, b, c, d):
+    p = math.radians
+    return 12742 * math.asin(math.sqrt(math.sin(p(c - a) / 2) ** 2 + math.cos(p(a)) * math.cos(p(c)) * math.sin(p(d - b) / 2) ** 2))
+_bys = collections.defaultdict(list)
+for h in hotels:
+    h["admin1"] = ""
+    if h["city_slug"]: _bys[h["city_slug"]].append(h)
+_split = 0
+for s, v in _bys.items():
+    if len(v) < 2 or _rg is None: continue
+    mla, mlo = statistics.median(x["lat"] for x in v), statistics.median(x["lon"] for x in v)
+    if max(_km(x["lat"], x["lon"], mla, mlo) for x in v) <= 60: continue
+    a1 = {x["id"]: latinize(geo(x["lat"], x["lon"]).get("admin1", "")) for x in v}
+    if len(set(a1.values())) < 2: continue
+    _split += 1
+    for x in v:
+        x["admin1"] = a1[x["id"]]
+        x["city_slug"] = slugify(f"{ckey(x['city'])}-{a1[x['id']]}-{x['country_code']}")
+        addr = ", ".join(p for p in [x["city"], x["admin1"], x["country"]] if p)
+        x["stay22"] = dict(hotelname=x["name"], address=addr,
+                           link_template="https://www.stay22.com/allez/roam?aid={AID}&hotelname=" + quote(x["name"]) + "&address=" + quote(addr))
+print("same-name city groups split by region:", _split)
+
 cities = collections.defaultdict(list)
 for h in hotels:
     if h["city"]: cities[(h["city_slug"], h["country_code"], h["country"])].append(h)
-city_rows = [dict(slug=k[0], name=collections.Counter(x["city"] for x in v).most_common(1)[0][0], country_code=k[1], country=k[2], hotel_count=len(v),
+city_rows = [dict(slug=k[0], name=collections.Counter(x["city"] for x in v).most_common(1)[0][0], admin1=collections.Counter(x["admin1"] for x in v).most_common(1)[0][0], country_code=k[1], country=k[2], hotel_count=len(v),
                   lat=round(sum(x["lat"] for x in v) / len(v), 5), lon=round(sum(x["lon"] for x in v) / len(v), 5),
                   stay22_map="https://www.stay22.com/embed/gm?aid={AID}" + f"&lat={sum(x['lat'] for x in v)/len(v):.5f}&lng={sum(x['lon'] for x in v)/len(v):.5f}")
              for k, v in cities.items()]
