@@ -2,7 +2,7 @@ name: enrich-retry
 # Site için: otelin kendi sitesinden fotoğraf (og:image + büyük görseller), şehir fotoğrafı (Wikipedia), alıntı çevirisi (Gemini).
 # Girdi şifreli (INPUT_AGE_KEY), çıktı şifreli (AGE_RECIPIENT) -> data dalı enrich/out/.
 on:
-  push: { branches: [main], paths: ["enrich/retry.txt"] }
+  push: { branches: [main], paths: ["enrich/retry.txt", "enrich/cities.txt"] }
   workflow_dispatch:
 permissions: { contents: write }
 env:
@@ -10,6 +10,7 @@ env:
   INPUT_RECIPIENT: age1782zp6juna96rv3cluxt5m66mtmsgaghhstnf86786lecld7vqyq253m2a
 jobs:
   images:
+    if: "!contains(github.event.head_commit.message, '[cities]')"
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy: { fail-fast: false, matrix: { shard: [3, 4] } }

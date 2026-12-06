@@ -120,12 +120,13 @@ def city_image(c):
     for t in tries:
         j = wget('https://en.wikipedia.org/api/rest_v1/page/summary/' + urllib.parse.quote(t.replace(' ', '_')))
         if not j: continue
-        co, im = j.get('coordinates'), j.get('thumbnail') or j.get('originalimage')
-        if not co or not im or j.get('type') == 'disambiguation': continue
+        co, im, orig = j.get('coordinates'), j.get('thumbnail'), j.get('originalimage') or {}
+        if not co or not (im or orig) or j.get('type') == 'disambiguation': continue
         if dist(co['lat'], co['lon'], c['lat'], c['lon']) > 40: continue
-        src = im['source']
+        src = (orig if orig.get('width', 9999) <= 1600 or not im else im)['source']
         if BAD.search(src.split('/')[-1]) or '.svg' in src.lower(): continue
-        return {'slug': c['slug'], 'img': bigthumb(src), 'page': j.get('content_urls', {}).get('desktop', {}).get('page', '')}
+        if src != orig.get('source') and orig.get('width', 0) > 1280: src = bigthumb(src)
+        return {'slug': c['slug'], 'img': src, 'page': j.get('content_urls', {}).get('desktop', {}).get('page', '')}
     j = wget('https://en.wikipedia.org/w/api.php', {'action': 'query', 'format': 'json', 'generator': 'geosearch', 'ggscoord': f"{c['lat']}|{c['lon']}", 'ggsradius': 10000, 'ggslimit': 20, 'prop': 'pageimages|info', 'pithumbsize': 1280, 'inprop': 'url'})
     key = re.sub(r'[^a-z]', '', nm.lower())
     for p in ((j or {}).get('query', {}).get('pages', {}) or {}).values():
