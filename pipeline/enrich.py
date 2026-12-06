@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 import requests
 from PIL import Image
 
-UA = 'GFHotelBot/1.0 (+gluten-free hotel directory; photo preview of the hotel website)'
+UA = 'GFHotelBot/1.0 (+https://gfhotel.byemreerdogan.workers.dev/about) python-requests'
 LANGS = ['en', 'tr', 'de', 'fr', 'es', 'it']
 S = requests.Session(); S.headers.update({'User-Agent': UA, 'Accept-Language': 'en'})
 BAD = re.compile(r'logo|icon|favicon|sprite|avatar|badge|flag|payment|tripadvisor|booking\.com|award|placeholder|blank|pixel|spinner|loader|svg|gif|map|marker|banner-ad|qr', re.I)
@@ -66,6 +66,12 @@ def candidates(html, base):
     return res[:25]
 
 def hotel_images(r):
+    try:
+        return _hotel_images(r)
+    except Exception as ex:
+        return {'id': r['id'], 'img': [], 'err': str(ex)[:100]}
+
+def _hotel_images(r):
     found, tried = [], 0
     for page in [r.get('website'), r.get('evidence_url')]:
         if not page or len(found) >= 5: continue
@@ -96,25 +102,42 @@ def dist(a, b, c, d):
     x = 0.5 - math.cos((c - a) * p) / 2 + math.cos(a * p) * math.cos(c * p) * (1 - math.cos((d - b) * p)) / 2
     return 12742 * math.asin(math.sqrt(x))
 
-def city_image(c):
-    tries = [c['name']] + ([f"{c['name']}, {c['admin1']}"] if c.get('admin1') else []) + [f"{c['name']}, {c['country']}"]
-    for t in tries:
+def wget(url, params=None):
+    for k in range(4):
         try:
-            j = get('https://en.wikipedia.org/api/rest_v1/page/summary/' + urllib.parse.quote(t.replace(' ', '_')), timeout=12).json()
-        except Exception: continue
-        co, im = j.get('coordinates'), j.get('originalimage') or j.get('thumbnail')
+            r = S.get(url, params=params, timeout=15)
+            if r.status_code == 429 or r.status_code >= 500: time.sleep(3 * (k + 1)); continue
+            return r.json() if r.status_code == 200 else None
+        except Exception: time.sleep(2)
+    return None
+
+def bigthumb(src):
+    return re.sub(r'/(\d+)px-', '/1280px-', src) if '/thumb/' in src else src
+
+def city_image(c):
+    nm = c['name']
+    tries = [nm] + ([f"{nm}, {c['admin1']}"] if c.get('admin1') else []) + [f"{nm}, {c['country']}"]
+    for t in tries:
+        j = wget('https://en.wikipedia.org/api/rest_v1/page/summary/' + urllib.parse.quote(t.replace(' ', '_')))
+        if not j: continue
+        co, im = j.get('coordinates'), j.get('thumbnail') or j.get('originalimage')
         if not co or not im or j.get('type') == 'disambiguation': continue
         if dist(co['lat'], co['lon'], c['lat'], c['lon']) > 40: continue
         src = im['source']
-        if BAD.search(src) or src.lower().endswith('.svg'): continue
-        thumb = (j.get('thumbnail') or {}).get('source', src)
-        # ask for a 1280px rendition when the thumb is a scaled one
-        big = re.sub(r'/(\d+)px-', '/1280px-', thumb) if '/thumb/' in thumb else src
-        return {'slug': c['slug'], 'img': big, 'page': j.get('content_urls', {}).get('desktop', {}).get('page', '')}
+        if BAD.search(src.split('/')[-1]) or '.svg' in src.lower(): continue
+        return {'slug': c['slug'], 'img': bigthumb(src), 'page': j.get('content_urls', {}).get('desktop', {}).get('page', '')}
+    j = wget('https://en.wikipedia.org/w/api.php', {'action': 'query', 'format': 'json', 'generator': 'geosearch', 'ggscoord': f"{c['lat']}|{c['lon']}", 'ggsradius': 10000, 'ggslimit': 20, 'prop': 'pageimages|info', 'pithumbsize': 1280, 'inprop': 'url'})
+    key = re.sub(r'[^a-z]', '', nm.lower())
+    for p in ((j or {}).get('query', {}).get('pages', {}) or {}).values():
+        title = re.split(r'[,(]', p.get('title', ''))[0]
+        if re.sub(r'[^a-z]', '', title.lower()) == key and p.get('thumbnail'):
+            src = p['thumbnail']['source']
+            if BAD.search(src.split('/')[-1]) or '.svg' in src.lower(): continue
+            return {'slug': c['slug'], 'img': src, 'page': p.get('fullurl', '')}
     return {'slug': c['slug'], 'img': '', 'page': ''}
 
 def mode_cities(inp, out):
-    with open(out, 'w') as f, ThreadPoolExecutor(16) as ex:
+    with open(out, 'w') as f, ThreadPoolExecutor(6) as ex:
         for res in ex.map(city_image, list(rows(inp))):
             f.write(json.dumps(res) + '\n')
 
