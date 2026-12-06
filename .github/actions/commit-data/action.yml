@@ -1,0 +1,16 @@
+name: commit-data
+description: Encrypt a file and commit it to the data branch
+inputs: { file: { required: true }, dest: { required: true } }
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        set -e
+        [ -s "${{ inputs.file }}" ] || { echo "empty output, skipping"; exit 0; }
+        gzip -c "${{ inputs.file }}" | age -r "$AGE_RECIPIENT" -r "$INPUT_RECIPIENT" -o /tmp/out.age
+        rm -rf /tmp/dd && git clone -q --depth 1 -b data "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" /tmp/dd
+        cd /tmp/dd && mkdir -p "$(dirname '${{ inputs.dest }}')" && cp /tmp/out.age "${{ inputs.dest }}"
+        git config user.name "github-actions" && git config user.email "actions@github.com"
+        git add -A && git commit -qm "enrich ${{ github.run_id }} ${{ inputs.dest }}" || exit 0
+        for i in 1 2 3 4 5 6; do git pull -q --rebase origin data && git push -q origin data && break; sleep $((RANDOM % 10 + 3)); done
