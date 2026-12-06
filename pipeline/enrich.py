@@ -10,7 +10,7 @@ import requests
 from PIL import Image
 
 UA = 'GFHotelBot/1.0 (+https://gfhotel.byemreerdogan.workers.dev/about) python-requests'
-LANGS = ['en', 'tr', 'de', 'fr', 'es', 'it']
+LANGS = os.environ.get('TR_LANGS', 'en,tr,de,fr,es,it').split(',')
 S = requests.Session(); S.headers.update({'User-Agent': UA, 'Accept-Language': 'en'})
 BAD = re.compile(r'logo|icon|favicon|sprite|avatar|badge|flag|payment|tripadvisor|booking\.com|award|placeholder|blank|pixel|spinner|loader|svg|gif|map|marker|banner-ad|qr', re.I)
 
@@ -144,9 +144,9 @@ def mode_cities(inp, out):
 
 MODELS = ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite-preview', 'gemini-2.5-flash-lite']
 PROMPT = """Translate each hotel website quote into these languages: {langs}. The quotes are about gluten-free food at hotels (for people with coeliac disease).
-Keep the meaning exact, do not add or soften claims, keep it short and natural. Keep proper names. "gluten free" must stay accurate in each language (Turkish: glutensiz, German: glutenfrei, French: sans gluten, Spanish: sin gluten, Italian: senza glutine).
+Keep the meaning exact, do not add or soften claims, keep it short and natural. Keep proper names. "gluten free" must stay accurate in each language (e.g. Turkish: glutensiz, German: glutenfrei, French: sans gluten, Spanish: sin gluten, Italian: senza glutine, Dutch: glutenvrij, Portuguese: sem glúten, Polish: bezglutenowy, Swedish: glutenfri). Arabic, Japanese, Chinese (Simplified), Russian must be natural native text.
 Also give "src": the ISO 639-1 code of the original language.
-Return ONLY a JSON object mapping each id to {{"src": "..", "en": "..", "tr": "..", "de": "..", "fr": "..", "es": "..", "it": ".."}}.
+Return ONLY a JSON object mapping each id to an object with "src" plus one key per language code listed above.
 Quotes:
 {items}"""
 
@@ -158,7 +158,7 @@ def call(model, key, prompt):
     t = r.json()['candidates'][0]['content']['parts'][0]['text']
     return 200, json.loads(t[t.find('{'):t.rfind('}') + 1])
 
-def mode_translate(inp, outdir, done_glob, batch=40, budget_min=320):
+def mode_translate(inp, outdir, done_glob, batch=int(os.environ.get('TR_BATCH', 40)), budget_min=320):
     key = os.environ['GEMINI_API_KEY']
     done = set()
     for p in glob.glob(done_glob):
@@ -166,11 +166,11 @@ def mode_translate(inp, outdir, done_glob, batch=40, budget_min=320):
     todo = [r for r in rows(inp) if r.get('quote') and r['id'] not in done]
     print('to translate', len(todo), 'already', len(done), flush=True)
     os.makedirs(outdir, exist_ok=True)
-    out = open(os.path.join(outdir, f'tr_{int(time.time())}.jsonl'), 'w')
+    out = open(os.path.join(outdir, f"{os.environ.get('TR_PREFIX', 'tr')}_{int(time.time())}.jsonl"), 'w')
     dead, strikes, t0, i, n = set(), {}, time.time(), 0, 0
     while i < len(todo) and time.time() - t0 < budget_min * 60:
         chunk = todo[i:i + batch]
-        prompt = PROMPT.format(langs=', '.join(LANGS), items='\n'.join(json.dumps({'id': r['id'][:8] + str(k), 'q': r['quote'][:400]}, ensure_ascii=False) for k, r in enumerate(chunk)))
+        prompt = PROMPT.format(langs=', '.join(LANGS), items='\n'.join(json.dumps({'id': r['id'][:8] + str(k), 'q': r['quote'][:500]}, ensure_ascii=False) for k, r in enumerate(chunk)))
         res = None
         for m in MODELS:
             if m in dead: continue

@@ -2,7 +2,7 @@ name: enrich-site
 # Site için: otelin kendi sitesinden fotoğraf (og:image + büyük görseller), şehir fotoğrafı (Wikipedia), alıntı çevirisi (Gemini).
 # Girdi şifreli (INPUT_AGE_KEY), çıktı şifreli (AGE_RECIPIENT) -> data dalı enrich/out/.
 on:
-  push: { branches: [main], paths: ["enrich/trigger.txt"] }
+  push: { branches: [main], paths: ["enrich/trigger.txt", "enrich/translate.txt"] }
   workflow_dispatch:
   schedule: [{ cron: "23 8 * * *" }]
 permissions: { contents: write }
@@ -11,7 +11,7 @@ env:
   INPUT_RECIPIENT: age1782zp6juna96rv3cluxt5m66mtmsgaghhstnf86786lecld7vqyq253m2a
 jobs:
   images:
-    if: github.event_name != 'schedule'
+    if: github.event_name != 'schedule' && !contains(github.event.head_commit.message, '[translate]')
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy: { fail-fast: false, matrix: { shard: [0, 1, 2, 3, 4, 5] } }
@@ -26,7 +26,7 @@ jobs:
       - uses: ./.github/actions/commit-data
         with: { file: "/tmp/img_${{ matrix.shard }}.jsonl", dest: "enrich/out/img_${{ matrix.shard }}.jsonl.gz.age" }
   cities:
-    if: github.event_name != 'schedule'
+    if: github.event_name != 'schedule' && !contains(github.event.head_commit.message, '[translate]')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -41,19 +41,19 @@ jobs:
   translate:
     runs-on: ubuntu-latest
     timeout-minutes: 350
+    env: { TR_LANGS: "en,tr,de,fr,es,it,nl,pt,pl,ru,ar,sv,ja,zh", TR_BATCH: "20", TR_PREFIX: "tc" }
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get install -y -qq age && pip install -q requests pillow
       - env: { INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}", GEMINI_API_KEY: "${{ secrets.GEMINI_API_KEY }}" }
         run: |
           echo "$INPUT_AGE_KEY" > /tmp/in.key
-          age -d -i /tmp/in.key enrich/hotels.jsonl.gz.age > /tmp/hotels.jsonl.gz
+          age -d -i /tmp/in.key enrich/ctx.jsonl.gz.age > /tmp/ctx.jsonl.gz
           mkdir -p /tmp/done /tmp/tr
-          git fetch -q origin data --depth 1 && for f in $(git ls-tree --name-only origin/data enrich/out/ 2>/dev/null | grep '/tr_'); do
+          git fetch -q origin data --depth 1 && for f in $(git ls-tree --name-only origin/data enrich/out/ 2>/dev/null | grep '/tc_'); do
             git show origin/data:$f > /tmp/x.age && age -d -i /tmp/in.key /tmp/x.age | gunzip > /tmp/done/$(basename $f .gz.age) || true; done
-          python3 pipeline/enrich.py translate /tmp/hotels.jsonl.gz /tmp/tr '/tmp/done/*.jsonl'
-          ls /tmp/tr/*.jsonl | head -1 > /tmp/trfile
-          cp "$(cat /tmp/trfile)" /tmp/tr_out.jsonl
-          echo "dest=enrich/out/$(basename $(cat /tmp/trfile)).gz.age" >> $GITHUB_ENV
+          python3 pipeline/enrich.py translate /tmp/ctx.jsonl.gz /tmp/tr '/tmp/done/*.jsonl'
+          f=$(ls /tmp/tr/*.jsonl | head -1); cp "$f" /tmp/tr_out.jsonl
+          echo "dest=enrich/out/$(basename $f).gz.age" >> $GITHUB_ENV
       - uses: ./.github/actions/commit-data
         with: { file: "/tmp/tr_out.jsonl", dest: "${{ env.dest }}" }
