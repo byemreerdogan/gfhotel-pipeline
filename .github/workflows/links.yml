@@ -1,0 +1,24 @@
+name: resolve-links
+# Stay22 yönlendirmelerini bir kez çözer: yalnızca otelin kendi sayfasına giden sağlayıcılar tutulur. Çıktı şifreli -> data dalı enrich/out/links_*.age
+on:
+  push: { branches: [main], paths: ["enrich/links.txt"] }
+  workflow_dispatch:
+permissions: { contents: write }
+env:
+  AGE_RECIPIENT: age1g76m28pwsjp5xmsnnyj3hkvhxu3y2tr3v23ma3g82ztksx7try3sn273wp
+  INPUT_RECIPIENT: age1782zp6juna96rv3cluxt5m66mtmsgaghhstnf86786lecld7vqyq253m2a
+jobs:
+  links:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy: { fail-fast: false, matrix: { shard: [0, 1, 2, 3, 4, 5] } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get install -y -qq age && pip install -q requests pillow
+      - env: { INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}" }
+        run: |
+          echo "$INPUT_AGE_KEY" > /tmp/in.key
+          age -d -i /tmp/in.key enrich/links_in.jsonl.gz.age > /tmp/in.jsonl.gz
+          python3 pipeline/enrich.py links /tmp/in.jsonl.gz /tmp/links_${{ matrix.shard }}.jsonl ${{ matrix.shard }} 6
+      - uses: ./.github/actions/commit-data
+        with: { file: "/tmp/links_${{ matrix.shard }}.jsonl", dest: "enrich/out/links_${{ matrix.shard }}.jsonl.gz.age" }

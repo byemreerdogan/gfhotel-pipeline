@@ -4,7 +4,7 @@
   cities <in.jsonl> <out.jsonl>                    — city photo from Wikipedia (coordinate-checked)
   translate <in.jsonl> <outdir> <done_glob>        — translate quotes with Gemini into LANGS (resumable, stops on quota)
 """
-import io, json, math, os, re, sys, time, glob, gzip, urllib.parse
+import io, unicodedata, json, math, os, re, sys, time, glob, gzip, urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 import requests
 from PIL import Image
@@ -196,8 +196,68 @@ def mode_translate(inp, outdir, done_glob, batch=int(os.environ.get('TR_BATCH', 
         time.sleep(4.5)
     print('translated', n, 'remaining', len(todo) - i, flush=True)
 
+
+# ---------- booking links: resolve Stay22 redirects once, keep only hotel pages ----------
+GENERIC = set('hotel hotels hôtel hotell albergo hostal hostel resort spa the and und et la le les el il di de du des da do b bb b&b inn suites suite apartments apartment aparthotel guesthouse guest house pension gasthof gasthaus pensione residence residenza villa casa camping lodge motel boutique city centre center by a an'.split())
+def toks(s):
+    s = unicodedata.normalize('NFKD', s or '').encode('ascii', 'ignore').decode().lower()
+    return [t for t in re.split(r'[^a-z0-9]+', s) if len(t) > 1]
+
+def resolve(u):
+    for _ in range(6):
+        try:
+            r = S.get(u, allow_redirects=False, timeout=15)
+        except Exception:
+            return ''
+        loc = r.headers.get('location')
+        if r.status_code == 429: time.sleep(5); continue
+        if not loc: return u if 'stay22' not in u else ''
+        u = urllib.parse.urljoin(u, loc)
+        if 'stay22.com' not in urllib.parse.urlparse(u).netloc: return u
+    return ''
+
+def links_for(r):
+    try:
+        name, city, country = r['name'], r.get('city') or '', r.get('country') or ''
+        addr = ', '.join(x for x in [r.get('address'), city, country] if x)
+        q = f"hotelname={urllib.parse.quote(name)}&address={urllib.parse.quote(addr)}&aid=demo_affiliate_id"
+        out = {'id': r['id']}
+        nt = set(toks(name)) - GENERIC - set(toks(city)) - set(toks(country))
+        b = resolve('https://www.stay22.com/allez/booking?' + q)
+        m = re.search(r'booking\.com/hotel/([a-z]{2})/([^./?]+)\.', b)
+        if m:
+            st = set(toks(m.group(2))) - GENERIC
+            ok = bool(nt & st) or (not nt and bool(set(toks(name)) & st))
+            out['b'] = f'https://www.booking.com/hotel/{m.group(1)}/{m.group(2)}.html' if ok else ''
+            out['bmis'] = 0 if ok else 1
+        else:
+            m2 = re.search(r'dest_id=(-?\d+)&dest_type=hotel', b)
+            out['bid'] = m2.group(1) if m2 else ''
+        if out.get('bmis'): return out
+        e = urllib.parse.unquote(resolve('https://www.stay22.com/allez/expedia?' + q))
+        m = re.search(r'expedia\.com/(?:[^?]*?)(h\d+)\.Hotel-Information', e)
+        out['e'] = m.group(1) if m else ''
+        h = urllib.parse.unquote(resolve('https://www.stay22.com/allez/hotelscom?' + q))
+        m = re.search(r'hotels\.com/(ho\d+)', h)
+        out['h'] = m.group(1) if m else ''
+        a = resolve('https://www.stay22.com/allez/agoda?' + q)
+        m = re.search(r'[?&]hid=(\d+)', a)
+        out['a'] = m.group(1) if m else ''
+        return out
+    except Exception as ex:
+        return {'id': r['id'], 'err': str(ex)[:80]}
+
+def mode_links(inp, out, shard, nshards):
+    todo = [r for i, r in enumerate(rows(inp)) if i % nshards == shard]
+    t0 = time.time()
+    with open(out, 'w') as f, ThreadPoolExecutor(6) as ex:
+        for i, res in enumerate(ex.map(links_for, todo)):
+            f.write(json.dumps(res) + '\n')
+            if i % 300 == 0: print(i, len(todo), round(time.time() - t0), flush=True)
+
 if __name__ == '__main__':
     m = sys.argv[1]
     if m == 'images': mode_images(sys.argv[2], sys.argv[3], int(sys.argv[4]), int(sys.argv[5]))
     elif m == 'cities': mode_cities(sys.argv[2], sys.argv[3])
+    elif m == 'links': mode_links(sys.argv[2], sys.argv[3], int(sys.argv[4]), int(sys.argv[5]))
     elif m == 'translate': mode_translate(sys.argv[2], sys.argv[3], sys.argv[4])
