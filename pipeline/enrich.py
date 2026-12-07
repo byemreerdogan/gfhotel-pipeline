@@ -255,9 +255,60 @@ def mode_links(inp, out, shard, nshards):
             f.write(json.dumps(res) + '\n')
             if i % 300 == 0: print(i, len(todo), round(time.time() - t0), flush=True)
 
+# ---------- links v2: several name/address variants, stricter + smarter name check ----------
+from difflib import SequenceMatcher
+def same_hotel(name, slug, city, country, website):
+    ct = set(toks(city)) | set(toks(country))
+    nt = set(toks(name)) - GENERIC - ct
+    st = set(toks(slug)) - GENERIC
+    if not st: return False
+    if nt & st: return True
+    for a in nt:
+        for b in st:
+            if len(a) > 3 and len(b) > 3 and SequenceMatcher(None, a, b).ratio() >= 0.86: return True
+    dom = re.sub(r'^www\.', '', urllib.parse.urlparse(website or '').netloc).split('.')[0]
+    dt = set(toks(dom.replace('-', ' '))) - GENERIC - ct
+    if dt and (dt & st or any(len(x) > 4 and x in dom for x in st)): return True
+    if not nt: return st <= (set(toks(name)) | ct | GENERIC)
+    return False
+
+def links2_for(r):
+    try:
+        name, city, country = r['name'], r.get('city') or '', r.get('country') or ''
+        full = ', '.join(x for x in [r.get('address'), city, country] if x)
+        cc = ', '.join(x for x in [city, country] if x)
+        vars_ = [f"hotelname={urllib.parse.quote(name)}&address={urllib.parse.quote(full)}", f"hotelname={urllib.parse.quote(name)}&address={urllib.parse.quote(cc)}"]
+        if country: vars_.append(f"hotelname={urllib.parse.quote(name)}&address={urllib.parse.quote(country)}")
+        out = {'id': r['id']}
+        for vi, v in enumerate(vars_):
+            b = resolve('https://www.stay22.com/allez/booking?' + v + '&aid=demo_affiliate_id')
+            m = re.search(r'booking\.com/hotel/([a-z]{2})/([^./?]+)\.', b)
+            if m and same_hotel(name, m.group(2), city, country, r.get('website')):
+                out['b'] = f'https://www.booking.com/hotel/{m.group(1)}/{m.group(2)}.html'; break
+            if not out.get('bid'):
+                m2 = re.search(r'dest_id=(-?\d+)&dest_type=hotel', b)
+                if m2 and vi == 0: out['bid'] = m2.group(1)
+        for key, prov, pat in [('e', 'expedia', r'expedia\.com/(?:[^?]*?)(h\d+)\.Hotel-Information'), ('h', 'hotelscom', r'hotels\.com/(ho\d+)'), ('a', 'agoda', r'[?&]hid=(\d+)')]:
+            for vi, v in enumerate(vars_[:2]):
+                u = resolve(f'https://www.stay22.com/allez/{prov}?' + v + '&aid=demo_affiliate_id')
+                m = re.search(pat, urllib.parse.unquote(u))
+                if m: out[key] = m.group(1); out[key + 'v'] = vi; break
+        return out
+    except Exception as ex:
+        return {'id': r['id'], 'err': str(ex)[:80]}
+
+def mode_links2(inp, out, shard, nshards):
+    todo = [r for i, r in enumerate(rows(inp)) if i % nshards == shard]
+    t0 = time.time()
+    with open(out, 'w') as f, ThreadPoolExecutor(6) as ex:
+        for i, res in enumerate(ex.map(links2_for, todo)):
+            f.write(json.dumps(res) + '\n')
+            if i % 300 == 0: print(i, len(todo), round(time.time() - t0), flush=True)
+
 if __name__ == '__main__':
     m = sys.argv[1]
     if m == 'images': mode_images(sys.argv[2], sys.argv[3], int(sys.argv[4]), int(sys.argv[5]))
     elif m == 'cities': mode_cities(sys.argv[2], sys.argv[3])
+    elif m == 'links2': mode_links2(sys.argv[2], sys.argv[3], int(sys.argv[4]), int(sys.argv[5]))
     elif m == 'links': mode_links(sys.argv[2], sys.argv[3], int(sys.argv[4]), int(sys.argv[5]))
     elif m == 'translate': mode_translate(sys.argv[2], sys.argv[3], sys.argv[4])
