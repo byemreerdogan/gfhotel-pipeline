@@ -1,21 +1,19 @@
 {
  "hotels": 14364,
  "contact_status": {
-  "email": 12825,
-  "email_to_check": 899,
-  "phone_or_social_only": 557,
+  "email": 12841,
+  "email_to_check": 898,
+  "phone_or_social_only": 542,
   "none": 83
  },
- "sendable_hotels": 12825,
- "unique_send_emails": 12761,
+ "sendable_hotels": 12841,
+ "unique_send_emails": 12777,
  "confidence": {
-  "medium": 2088,
-  "high": 10737
+  "medium": 2086,
+  "high": 10755
  },
  "second_round_upgrades": {
-  "verified_other_domain": 129,
-  "archive_old": 392,
-  "site_retry": 9
+  "archive_old": 129
  },
  "with_phone": 13943
 }
