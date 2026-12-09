@@ -1,21 +1,27 @@
 name: hotel-contacts
-# Listedeki otellerin KENDİ resmi sitelerinden iletişim e-postası çıkarır (robots.txt'ye uyar, bot engeli aşılmaz).
-# Girdi: contacts/input.jsonl.gz.age (INPUT anahtarı). Çıktı (şifreli): data dalı contacts/<koşu>/
-# Önce sample=300 ile deneme; denetim iyi çıkarsa sample=0 (tamamı).
+# 14.364 otelin iletişim bilgisi, üç kaynaktan paralel:
+#  1) Overture Maps açık verisi (id eşleşmesi): emails, phones, socials
+#  2) Otelin kendi sitesi, canlı (robots.txt'ye uyar, bot engeli aşılmaz): iletişim / künye / gizlilik sayfaları
+#  3) Common Crawl arşivi: canlıda adres bulunamayan sitelerin arşivlenmiş iletişim sayfaları
+# Sonuç (şifreli): data dalı contacts/run_<id>_sample<n>/hotel_contacts.csv.gz.age (+ düz summary.json)
 on:
   workflow_dispatch:
     inputs:
-      sample: { description: "Deneme için rastgele otel sayısı (0 = tamamı)", default: "300" }
-      shards: { description: "Paralel parça", default: "20" }
-      max_pages: { description: "Site başına en fazla sayfa", default: "6" }
+      sample: { description: "Deneme için rastgele otel sayısı (0 = tamamı)", default: "0" }
+      shards: { description: "Canlı tarama parça sayısı", default: "20" }
+      cc_shards: { description: "Common Crawl dizin parça sayısı", default: "20" }
+      crawls: { description: "Common Crawl taramaları", default: "CC-MAIN-2026-47,CC-MAIN-2026-43" }
 permissions: { contents: write }
 env:
   AGE_RECIPIENT: age1g76m28pwsjp5xmsnnyj3hkvhxu3y2tr3v23ma3g82ztksx7try3sn273wp
   INPUT_RECIPIENT: age1782zp6juna96rv3cluxt5m66mtmsgaghhstnf86786lecld7vqyq253m2a
+  PY_DEPS: aiohttp selectolax tldextract dnspython duckdb==2.0.1
 jobs:
   prep:
     runs-on: ubuntu-latest
-    outputs: { matrix: "${{ steps.m.outputs.matrix }}" }
+    outputs:
+      live: "${{ steps.m.outputs.live }}"
+      cc: "${{ steps.m.outputs.cc }}"
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get install -y -qq age
@@ -24,7 +30,7 @@ jobs:
           echo "$INPUT_AGE_KEY" > /tmp/in.key
           age -d -i /tmp/in.key contacts/input.jsonl.gz.age | gunzip > /tmp/all.jsonl
           python3 - <<'E'
-          import json, random
+          import random
           rows = [l for l in open("/tmp/all.jsonl", encoding="utf-8") if l.strip()]
           n = int("${{ inputs.sample }}" or 0)
           if n and n < len(rows): rows = random.Random(42).sample(rows, n)
@@ -32,9 +38,45 @@ jobs:
           print("otel:", len(rows))
           E
       - uses: actions/upload-artifact@v4
-        with: { name: contacts-input, path: /tmp/input.jsonl, retention-days: 3 }
+        with: { name: contacts-input, path: /tmp/input.jsonl, retention-days: 5 }
       - id: m
-        run: echo "matrix=$(python3 -c "print(list(range(int('${{ inputs.shards }}'))))")" >> $GITHUB_OUTPUT
+        run: |
+          echo "live=$(python3 -c "print(list(range(int('${{ inputs.shards }}'))))")" >> $GITHUB_OUTPUT
+          echo "cc=$(python3 -c "print(list(range(int('${{ inputs.cc_shards }}'))))")" >> $GITHUB_OUTPUT
+
+  overture:
+    needs: prep
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q $PY_DEPS
+      - uses: actions/download-artifact@v4
+        with: { name: contacts-input, path: /tmp }
+      - run: python3 pipeline/contacts.py overture /tmp/input.jsonl /tmp/overture.jsonl
+      - uses: actions/upload-artifact@v4
+        with: { name: contacts-overture, path: /tmp/overture.jsonl, retention-days: 5 }
+
+  ccindex:
+    needs: prep
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix: { shard: "${{ fromJson(needs.prep.outputs.cc) }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q $PY_DEPS
+      - uses: actions/download-artifact@v4
+        with: { name: contacts-input, path: /tmp }
+      - run: python3 pipeline/contacts.py ccindex /tmp/input.jsonl /tmp/ccidx_${{ matrix.shard }}.parquet --shard ${{ matrix.shard }} --shards ${{ inputs.cc_shards }} --crawls ${{ inputs.crawls }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "contacts-ccidx-${{ matrix.shard }}", path: "/tmp/ccidx_${{ matrix.shard }}.parquet", retention-days: 5 }
 
   crawl:
     needs: prep
@@ -42,34 +84,63 @@ jobs:
     timeout-minutes: 300
     strategy:
       fail-fast: false
-      matrix: { shard: "${{ fromJson(needs.prep.outputs.matrix) }}" }
+      matrix: { shard: "${{ fromJson(needs.prep.outputs.live) }}" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: pip install -q aiohttp selectolax tldextract dnspython
+      - run: pip install -q $PY_DEPS
       - uses: actions/download-artifact@v4
         with: { name: contacts-input, path: /tmp }
-      - run: python3 pipeline/contacts.py crawl /tmp/input.jsonl /tmp/contacts_${{ matrix.shard }}.jsonl --shard ${{ matrix.shard }} --shards ${{ inputs.shards }} --max-pages ${{ inputs.max_pages }}
+      - run: python3 pipeline/contacts.py crawl /tmp/input.jsonl /tmp/contacts_${{ matrix.shard }}.jsonl --shard ${{ matrix.shard }} --shards ${{ inputs.shards }}
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "contacts-${{ matrix.shard }}", path: "/tmp/contacts_${{ matrix.shard }}.jsonl", retention-days: 3 }
+        with: { name: "contacts-live-${{ matrix.shard }}", path: "/tmp/contacts_${{ matrix.shard }}.jsonl", retention-days: 5 }
 
-  collect:
-    needs: crawl
-    if: always()
+  archive:
+    needs: [prep, crawl, ccindex]
+    if: always() && needs.prep.result == 'success'
     runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix: { shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: sudo apt-get install -y -qq age && pip install -q tldextract
+      - run: pip install -q $PY_DEPS
       - uses: actions/download-artifact@v4
-        with: { path: /tmp/parts, pattern: "contacts-*", merge-multiple: true }
-      - run: |
-          mkdir -p /tmp/res
-          mv /tmp/parts/input.jsonl /tmp/input.jsonl
-          python3 pipeline/contacts.py merge /tmp/parts /tmp/res --expected /tmp/input.jsonl
+        with: { name: contacts-input, path: /tmp }
+      - uses: actions/download-artifact@v4
+        with: { pattern: "contacts-live-*", path: /tmp/live, merge-multiple: true }
+      - uses: actions/download-artifact@v4
+        with: { pattern: "contacts-ccidx-*", path: /tmp/idx, merge-multiple: true }
+      - run: python3 pipeline/contacts.py archive /tmp/input.jsonl /tmp/live /tmp/idx /tmp/archive_${{ matrix.shard }}.jsonl --shard ${{ matrix.shard }} --shards 10
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "contacts-archive-${{ matrix.shard }}", path: "/tmp/archive_${{ matrix.shard }}.jsonl", retention-days: 5 }
+
+  collect:
+    needs: [prep, overture, crawl, archive]
+    if: always() && needs.prep.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: sudo apt-get install -y -qq age && pip install -q $PY_DEPS
+      - uses: actions/download-artifact@v4
+        with: { name: contacts-input, path: /tmp }
+      - uses: actions/download-artifact@v4
+        with: { pattern: "contacts-live-*", path: /tmp/parts, merge-multiple: true }
+      - uses: actions/download-artifact@v4
+        with: { pattern: "contacts-archive-*", path: /tmp/parts, merge-multiple: true }
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with: { name: contacts-overture, path: /tmp/parts }
+      - run: python3 pipeline/contacts.py merge /tmp/parts /tmp/res --expected /tmp/input.jsonl
       - name: Şifrele ve data dalına yaz
         run: |
           set -e
@@ -79,7 +150,7 @@ jobs:
           for f in hotel_contacts.csv hotel_contacts.jsonl; do
             gzip -c /tmp/res/$f | age -r "$AGE_RECIPIENT" -r "$INPUT_RECIPIENT" -o "/tmp/dd/$D/$f.gz.age"
           done
-          cp /tmp/res/summary.json "/tmp/dd/$D/summary.json"            # e-posta içermez, düz metin
+          cp /tmp/res/summary.json "/tmp/dd/$D/summary.json"
           [ -f /tmp/res/missing_ids.txt ] && cp /tmp/res/missing_ids.txt "/tmp/dd/$D/" || true
           cd /tmp/dd && git config user.name "github-actions" && git config user.email "actions@github.com"
           git add -A && git commit -qm "contacts ${{ github.run_id }}"
