@@ -85,10 +85,11 @@ def head_names(html):
     t = " ".join(TITLE_RE.findall(html[:200000])[:1] + SITE_NAME_RE.findall(html[:200000])[:3])
     return fold(re.sub(r"\s+", " ", t))
 
-def title_matches(hotel_name, head):
-    toks = name_tokens(hotel_name)
+def title_matches(hotel_name, head, city=""):
+    city_toks = set(re.findall(r"[a-z0-9]+", fold(city)))
+    toks = [t for t in name_tokens(hotel_name) if t not in city_toks]   # şehir adı kanıt sayılmaz
     full = re.sub(r"\s+", " ", fold(hotel_name)).strip()
-    if full and len(full) >= 6 and full in head: return True
+    if full and len(full) >= 6 and full in head and toks: return True
     if not toks: return False
     hit = [t for t in toks if re.search(r"(?<![a-z0-9])" + re.escape(t) + r"(?![a-z0-9])", head)]
     return len(hit) >= 2 or (hit and max(len(t) for t in hit) >= 6) or (len(toks) == 1 and hit)
@@ -125,7 +126,7 @@ async def verify(a):
                         break
                 out = []
                 for g, e in work[dreg]:
-                    ok = bool(head and title_matches(g["name"], head))
+                    ok = bool(head and title_matches(g["name"], head, g.get("city") or ""))
                     out.append(dict(id=g["id"], email=e, verified=ok, email_domain_title=head[:160]))
                 return out
         try:
@@ -257,8 +258,8 @@ async def archive(a):
                 recs += sorted(by_reg.get(r, []))[:a.per_site]
         if recs: targets.append((g, recs, regs))
     print("arşivde kaydı olan eksik otel:", len(targets), flush=True)
-    mx = C.MX(enabled=True)
-    sem = asyncio.Semaphore(12)
+    mx = C.MX(enabled=False)   # MX kontrolü sadece seçilen adrese, final adımında yapılır
+    sem = asyncio.Semaphore(24)
     out = []
     async with aiohttp.ClientSession(headers={"User-Agent": C.UA}, trust_env=C.TRUST_ENV) as s:
         cache = {}
@@ -290,7 +291,7 @@ async def archive(a):
             return dict(id=g["id"], archive_emails=[{k: x[k] for k in ("email", "confidence", "mx", "role", "methods", "source")} for x in cands[:8]])
         for i, c in enumerate(asyncio.as_completed([one(*t) for t in targets]), 1):
             out.append(await c)
-            if i % 200 == 0: print(f"{i}/{len(targets)}", flush=True)
+            if i % 50 == 0: print(f"{i}/{len(targets)}", flush=True)
     write_jl(a.out, out)
     print("arşivden e-postası çıkan:", sum(1 for r in out if any(e["confidence"] in ("high", "medium") and e["mx"] in ("mx", "a_only") for e in r["archive_emails"])))
 
@@ -303,7 +304,8 @@ async def final(a):
     vp = os.path.join(a.indir, "verify.jsonl")
     if os.path.exists(vp):
         for r in jl(vp):
-            if r["verified"]:
+            g = gap.get(r["id"], {})
+            if r["verified"] and title_matches(g.get("name", ""), r["email_domain_title"], g.get("city") or "") and C.clean_email(r["email"]):
                 new[r["id"]].append((r["email"], "medium", "verified_other_domain", r["email_domain_title"][:120]))
     ap = os.path.join(a.indir, "alt.jsonl")
     if os.path.exists(ap):
@@ -324,7 +326,7 @@ async def final(a):
         if not r or r["contact_status"] == "email": continue
         best = None
         for e, conf, src, url in items:
-            if conf not in ("high", "medium"): continue
+            if conf not in ("high", "medium") or not C.clean_email(e): continue
             local = e.split("@")[0]
             if C.role_score(local) == 0: continue
             m = await mx.check(e.split("@")[1])
@@ -345,12 +347,20 @@ async def final(a):
         if r.get("email"): by_email[r["email"]].append(r)
     for e, rs in by_email.items():
         regs = {C.regdom(C.norm_url(x.get("final_url") or x.get("website")) or "x.invalid") for x in rs}
+        cities = {(fold(x.get("city") or ""), x.get("country_code")) for x in rs}
         for x in rs:
             x["shared_email_count"] = len(rs)
-            x["shared_email_conflict"] = len(rs) > 1 and len(regs) > 1 and x["email_confidence"] != "high"
+            # (a) farklı sitelerde görülen ajans tipi adres, (b) farklı şehirlerdeki 3+ otelde görülen merkezi/bölgesel adres
+            x["shared_email_conflict"] = ((len(rs) > 1 and len(regs) > 1 and x["email_confidence"] != "high")
+                                          or (len(rs) >= 3 and len(cities) > 1))
+    NUMERIC_OK = {"qq.com", "163.com", "126.com", "yeah.net", "sina.com", "139.com"}
     for r in rows:
         if not r.get("email"): r["shared_email_count"] = 0; r["shared_email_conflict"] = False
-        r["sendable"] = bool(r.get("email") and not r["shared_email_conflict"])
+        e = r.get("email") or ""
+        suspicious = bool(e) and e.split("@")[0].isdigit() and e.split("@")[1] not in NUMERIC_OK
+        r["sendable"] = bool(e and not r["shared_email_conflict"] and not suspicious)
+        if e and not r["sendable"] and not r.get("email_to_check"):
+            r["email_to_check"] = e + (" (merkezi/paylaşılan adres)" if r["shared_email_conflict"] else " (şüpheli)")
         r["contact_status"] = ("email" if r["sendable"] else "email_to_check" if (r.get("email") or r.get("email_to_check"))
                                else "phone_or_social_only" if (r.get("phone") or r.get("socials_all")) else "none")
     rows.sort(key=lambda r: (r.get("country_code") or "", r.get("city") or "", r.get("name") or ""))

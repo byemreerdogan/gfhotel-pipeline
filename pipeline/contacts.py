@@ -83,7 +83,8 @@ BAD_DOMAIN = re.compile(
     r"sentry\.io|ingest\.|cloudflare\.com|amazonaws\.com|googleusercontent\.com|squarespace\.com|"
     r"wordpress\.(com|org)|jimdo\.com|webflow\.io|shopify\.com|duda\.co)$", re.I)
 FILE_TLD = re.compile(r"\.(png|jpe?g|gif|webp|svg|bmp|ico|css|js|php|html?|pdf|mp4|woff2?)$", re.I)
-NOREPLY = re.compile(r"(no-?reply|do-?not-?reply|donotreply|mailer-daemon|postmaster|bounce)", re.I)
+NOREPLY = re.compile(r"(no-?reply|do-?not-?reply|donotreply|mailer-daemon|postmaster|bounce|unsubscribe|newsletter|"
+                     r"opt-?out|abmelden|disiscri|desuscri|baja@|remove@)", re.I)
 HASHY = re.compile(r"^[0-9a-f]{16,}$", re.I)
 
 ROLE_RANK = [  # (desen, puan)  yüksek = daha iyi alıcı
@@ -105,10 +106,10 @@ def role_score(local):
     return 5  # kişisel/isimli adres
 
 # ---------------------------------------------------------------- e-posta çıkarma
-EMAIL_RE = re.compile(r"(?<![\w.%+\-])([A-Za-z0-9][A-Za-z0-9._%+\-]{0,63}@[^\W_](?:[\w\-]{0,61}[^\W_])?"
-                      r"(?:\.[^\W_](?:[\w\-]{0,61}[^\W_])?)*\.[A-Za-z]{2,24})(?![\w\-])")
-DEOBF_AT = re.compile(r"\s*[\[\(\{<]\s*(?:at|@|arroba|chiocciola|klammeraffe|ät)\s*[\]\)\}>]\s*", re.I)
-DEOBF_DOT = re.compile(r"\s*[\[\(\{<]\s*(?:dot|punto|point|punkt|ponto|nokta)\s*[\]\)\}>]\s*", re.I)
+EMAIL_RE = re.compile(r"(?<![\w.%+\-])([A-Za-z0-9][A-Za-z0-9._%+\-]{0,63}@(?:[^\W_][\w\-]{0,62}\.){1,6}[A-Za-z]{2,24})(?![\w\-])")
+DEOBF_AT = re.compile(r" ?[\[\(\{<] ?(?:at|@|arroba|chiocciola|klammeraffe|ät) ?[\]\)\}>] ?", re.I)
+DEOBF_DOT = re.compile(r" ?[\[\(\{<] ?(?:dot|punto|point|punkt|ponto|nokta) ?[\]\)\}>] ?", re.I)
+WS = re.compile(r"\s+")
 
 def cf_decode(hexstr):
     """Cloudflare 'email protection' (data-cfemail) çözümü."""
@@ -164,6 +165,7 @@ def extract_emails(html_text):
     for n in t.css("script,style,noscript,template,svg"): n.decompose()
     body = t.body or t.root
     text = body.text(separator=" ") if body else ""
+    text = WS.sub(" ", text)
     text = DEOBF_DOT.sub(".", DEOBF_AT.sub("@", text))
     for m in EMAIL_RE.finditer(text):
         out.append((m.group(1), "text"))
@@ -268,13 +270,14 @@ class MX:
             self.doh_sem = asyncio.Semaphore(20)
         async def q(t):
             async with self.doh_sem:
-                for attempt in range(3):
+                for attempt in range(4):
+                    url = ("https://dns.google/resolve", "https://cloudflare-dns.com/dns-query")[attempt % 2]
                     try:
-                        async with self.http.get("https://dns.google/resolve", params={"name": dom, "type": t},
-                                                 ssl=ssl_opt(), timeout=aiohttp.ClientTimeout(total=15)) as r:
+                        async with self.http.get(url, params={"name": dom, "type": t}, headers={"accept": "application/dns-json"},
+                                                 ssl=ssl_opt(), timeout=aiohttp.ClientTimeout(total=8)) as r:
                             return await r.json(content_type=None)
                     except Exception:
-                        await asyncio.sleep(1 + attempt)
+                        await asyncio.sleep(0.5 + attempt)
                 return None
         j = await q("MX")
         if j is None: return "dns_error"
