@@ -1,0 +1,86 @@
+name: hotel-contacts
+# Listedeki otellerin KENDİ resmi sitelerinden iletişim e-postası çıkarır (robots.txt'ye uyar, bot engeli aşılmaz).
+# Girdi: contacts/input.jsonl.gz.age (INPUT anahtarı). Çıktı (şifreli): data dalı contacts/<koşu>/
+# Önce sample=300 ile deneme; denetim iyi çıkarsa sample=0 (tamamı).
+on:
+  workflow_dispatch:
+    inputs:
+      sample: { description: "Deneme için rastgele otel sayısı (0 = tamamı)", default: "300" }
+      shards: { description: "Paralel parça", default: "20" }
+      max_pages: { description: "Site başına en fazla sayfa", default: "6" }
+permissions: { contents: write }
+env:
+  AGE_RECIPIENT: age1g76m28pwsjp5xmsnnyj3hkvhxu3y2tr3v23ma3g82ztksx7try3sn273wp
+  INPUT_RECIPIENT: age1782zp6juna96rv3cluxt5m66mtmsgaghhstnf86786lecld7vqyq253m2a
+jobs:
+  prep:
+    runs-on: ubuntu-latest
+    outputs: { matrix: "${{ steps.m.outputs.matrix }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get install -y -qq age
+      - env: { INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}" }
+        run: |
+          echo "$INPUT_AGE_KEY" > /tmp/in.key
+          age -d -i /tmp/in.key contacts/input.jsonl.gz.age | gunzip > /tmp/all.jsonl
+          python3 - <<'E'
+          import json, random
+          rows = [l for l in open("/tmp/all.jsonl", encoding="utf-8") if l.strip()]
+          n = int("${{ inputs.sample }}" or 0)
+          if n and n < len(rows): rows = random.Random(42).sample(rows, n)
+          open("/tmp/input.jsonl", "w", encoding="utf-8").writelines(rows)
+          print("otel:", len(rows))
+          E
+      - uses: actions/upload-artifact@v4
+        with: { name: contacts-input, path: /tmp/input.jsonl, retention-days: 3 }
+      - id: m
+        run: echo "matrix=$(python3 -c "print(list(range(int('${{ inputs.shards }}'))))")" >> $GITHUB_OUTPUT
+
+  crawl:
+    needs: prep
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix: { shard: "${{ fromJson(needs.prep.outputs.matrix) }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q aiohttp selectolax tldextract dnspython
+      - uses: actions/download-artifact@v4
+        with: { name: contacts-input, path: /tmp }
+      - run: python3 pipeline/contacts.py crawl /tmp/input.jsonl /tmp/contacts_${{ matrix.shard }}.jsonl --shard ${{ matrix.shard }} --shards ${{ inputs.shards }} --max-pages ${{ inputs.max_pages }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "contacts-${{ matrix.shard }}", path: "/tmp/contacts_${{ matrix.shard }}.jsonl", retention-days: 3 }
+
+  collect:
+    needs: crawl
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: sudo apt-get install -y -qq age && pip install -q tldextract
+      - uses: actions/download-artifact@v4
+        with: { path: /tmp/parts, pattern: "contacts-*", merge-multiple: true }
+      - run: |
+          mkdir -p /tmp/res
+          mv /tmp/parts/input.jsonl /tmp/input.jsonl
+          python3 pipeline/contacts.py merge /tmp/parts /tmp/res --expected /tmp/input.jsonl
+      - name: Şifrele ve data dalına yaz
+        run: |
+          set -e
+          D="contacts/run_${{ github.run_id }}_sample${{ inputs.sample }}"
+          rm -rf /tmp/dd && git clone -q --depth 1 -b data "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" /tmp/dd
+          mkdir -p "/tmp/dd/$D"
+          for f in hotel_contacts.csv hotel_contacts.jsonl; do
+            gzip -c /tmp/res/$f | age -r "$AGE_RECIPIENT" -r "$INPUT_RECIPIENT" -o "/tmp/dd/$D/$f.gz.age"
+          done
+          cp /tmp/res/summary.json "/tmp/dd/$D/summary.json"            # e-posta içermez, düz metin
+          [ -f /tmp/res/missing_ids.txt ] && cp /tmp/res/missing_ids.txt "/tmp/dd/$D/" || true
+          cd /tmp/dd && git config user.name "github-actions" && git config user.email "actions@github.com"
+          git add -A && git commit -qm "contacts ${{ github.run_id }}"
+          for i in 1 2 3 4 5 6; do git pull -q --rebase origin data && git push -q origin data && break; sleep $((RANDOM % 10 + 3)); done
