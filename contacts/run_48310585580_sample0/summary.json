@@ -1,0 +1,42 @@
+{
+ "hotels": 14364,
+ "crawled_live": 14364,
+ "missing_from_live": 0,
+ "overture_matched": 14234,
+ "contact_status": {
+  "email": 12453,
+  "email_to_check": 1008,
+  "phone_or_social_only": 812,
+  "none": 91
+ },
+ "sendable": 12453,
+ "unique_sendable_emails": 12357,
+ "confidence": {
+  "high": 10538,
+  "medium": 1961,
+  "-": 1865
+ },
+ "best_email_source": {
+  "overture+site": 3790,
+  "archive+overture": 2462,
+  "site": 2312,
+  "-": 1865,
+  "overture": 1733,
+  "archive": 1393,
+  "archive+overture+site": 431,
+  "archive+site": 378
+ },
+ "site_status": {
+  "ok": 6454,
+  "no_email": 4379,
+  "blocked": 2039,
+  "only_other_domain_email": 819,
+  "unreachable": 444,
+  "site_timeout": 136,
+  "no_website": 36,
+  "no_valid_email": 27,
+  "robots_disallow": 24,
+  "platform_url": 6
+ },
+ "with_phone": 13943
+}
