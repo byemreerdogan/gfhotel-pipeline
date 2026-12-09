@@ -1,0 +1,22 @@
+{
+ "hotels": 300,
+ "status": {
+  "ok": 134,
+  "no_email": 108,
+  "blocked": 38,
+  "only_other_domain_email": 10,
+  "unreachable": 6,
+  "robots_disallow": 2,
+  "no_valid_email": 1,
+  "site_timeout": 1
+ },
+ "with_email": 134,
+ "sendable": 134,
+ "unique_sendable_emails": 134,
+ "confidence": {
+  "-": 166,
+  "high": 124,
+  "medium": 10
+ },
+ "shared_conflict": 0
+}
