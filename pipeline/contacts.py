@@ -95,7 +95,7 @@ ROLE_RANK = [  # (desen, puan)  yüksek = daha iyi alıcı
     (r"^(manager|gm|director|direzione|direccion|owner)([._-]|$)", 6),
     (r"^(sales|vendite|ventas|verkauf|events?|eventi|mice|groups?|wedding|meeting)", 4),
     (r"^(marketing|press|presse|stampa|media|social|pr([._-]|$))", 2),
-    (r"^(job|jobs|career|careers|hr|lavora|empleo|bewerbung|recruit|cv)", 1),
+    (r"^(job|jobs|career|careers|hr|lavora|empleo|bewerbung|recruit|cv|placement|stage|intern|personal|rrhh|risorse)", 1),
     (r"^(privacy|gdpr|dpo|datenschutz|rgpd|legal|abuse|webmaster|web|admin|support|billing|invoice|"
      r"fattur|factur|rechnung|accounting|amministrazione|contabilidad|pec([._-]|$))", 0),
 ]

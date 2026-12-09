@@ -328,7 +328,8 @@ async def final(a):
         for e, conf, src, url in items:
             if conf not in ("high", "medium") or not C.clean_email(e): continue
             local = e.split("@")[0]
-            if C.role_score(local) == 0: continue
+            if C.role_score(local) < 2: continue                       # iş başvurusu / gizlilik vb. adresler alınmaz
+            if r.get("chain_domain") and C.role_score(local) < 6: continue   # zincirde sadece rezervasyon/bilgi/resepsiyon/F&B/müdür
             m = await mx.check(e.split("@")[1])
             if m not in ("mx", "a_only"): continue
             key = (CONF[conf], C.role_score(local), src != "verified_other_domain")
@@ -357,7 +358,9 @@ async def final(a):
     for r in rows:
         if not r.get("email"): r["shared_email_count"] = 0; r["shared_email_conflict"] = False
         e = r.get("email") or ""
-        suspicious = bool(e) and e.split("@")[0].isdigit() and e.split("@")[1] not in NUMERIC_OK
+        suspicious = bool(e) and ((e.split("@")[0].isdigit() and e.split("@")[1] not in NUMERIC_OK)
+                                  or C.role_score(e.split("@")[0]) < 2
+                                  or (r.get("chain_domain") and C.role_score(e.split("@")[0]) < 6 and r.get("email_sources") in ("archive_old",)))
         r["sendable"] = bool(e and not r["shared_email_conflict"] and not suspicious)
         if e and not r["sendable"] and not r.get("email_to_check"):
             r["email_to_check"] = e + (" (merkezi/paylaşılan adres)" if r["shared_email_conflict"] else " (şüpheli)")
