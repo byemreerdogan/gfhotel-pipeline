@@ -20,6 +20,18 @@ from collections import Counter, defaultdict
 from urllib.parse import urljoin, urlparse, unquote
 from urllib.robotparser import RobotFileParser
 
+_CA = os.environ.get("CONTACTS_CA")
+TRUST_ENV = bool(_CA)
+def _ssl():
+    if _CA:
+        import ssl; return ssl.create_default_context(cafile=_CA)
+    return False
+SSL_OPT = None  # ilk kullanımda kurulur
+def ssl_opt():
+    global SSL_OPT
+    if SSL_OPT is None: SSL_OPT = _ssl()
+    return SSL_OPT
+
 UA = "GFHotelIndexBot/1.0 (+https://glutenfreehotelindex.com; hotel contact lookup for coeliac guest survey)"
 SITE_DEADLINE = 75          # sn, bir otel için toplam süre
 REQ_TIMEOUT = 20
@@ -212,7 +224,7 @@ class Net:
             for attempt in range(2):
                 try:
                     async with self.s.get(url, timeout=aiohttp.ClientTimeout(total=REQ_TIMEOUT),
-                                          ssl=False, allow_redirects=True, max_redirects=6) as r:
+                                          ssl=ssl_opt(), allow_redirects=True, max_redirects=6) as r:
                         st = r.status
                         if st != 200:
                             if st in (500, 502, 504) and attempt == 0:
@@ -244,16 +256,42 @@ class MX:
         self.enabled = enabled
         self.cache = {}
         self.lock = defaultdict(asyncio.Lock)
-        if enabled:
+        if enabled and not os.environ.get("CONTACTS_DOH"):
             import dns.asyncresolver
             self.r = dns.asyncresolver.Resolver()
             self.r.lifetime = 8; self.r.timeout = 4
+
+    async def _doh(self, dom):
+        import aiohttp
+        if not hasattr(self, "http"):
+            self.http = aiohttp.ClientSession(trust_env=TRUST_ENV)
+            self.doh_sem = asyncio.Semaphore(20)
+        async def q(t):
+            async with self.doh_sem:
+                for attempt in range(3):
+                    try:
+                        async with self.http.get("https://dns.google/resolve", params={"name": dom, "type": t},
+                                                 ssl=ssl_opt(), timeout=aiohttp.ClientTimeout(total=15)) as r:
+                            return await r.json(content_type=None)
+                    except Exception:
+                        await asyncio.sleep(1 + attempt)
+                return None
+        j = await q("MX")
+        if j is None: return "dns_error"
+        if j.get("Status") == 3: return "nxdomain"
+        if j.get("Status") != 0: return "dns_error"
+        mx = [a for a in j.get("Answer", []) if a.get("type") == 15]
+        if mx: return "null_mx" if all(a.get("data", "").split()[-1] in (".", "") for a in mx) else "mx"
+        a = await q("A")
+        return "a_only" if a and any(x.get("type") == 1 for x in a.get("Answer", [])) else "no_mx"
 
     async def check(self, dom):
         if not self.enabled: return "skipped"
         if dom in self.cache: return self.cache[dom]
         async with self.lock[dom]:
             if dom in self.cache: return self.cache[dom]
+            if os.environ.get("CONTACTS_DOH"):
+                self.cache[dom] = await self._doh(dom); return self.cache[dom]
             import dns.resolver, dns.exception
             res = "error"
             for _ in range(2):
@@ -481,7 +519,7 @@ async def crawl(args):
                "Accept-Language": "en;q=0.9,*;q=0.5"}
     sem = asyncio.Semaphore(args.concurrency)
     stats = Counter()
-    async with aiohttp.ClientSession(headers=headers, connector=conn) as s:
+    async with aiohttp.ClientSession(headers=headers, connector=conn, trust_env=TRUST_ENV) as s:
         net = Net(s)
         async def one(h):
             async with sem:
@@ -631,12 +669,12 @@ async def archive(args):
     mx = MX(enabled=not args.no_mx)
     sem = asyncio.Semaphore(16)
     print(f"arşiv parçası {args.shard}/{args.shards}: adres aranan alan adı={len(need)}, arşivde kaydı olan={sum(1 for d in need if recs.get(d))}", flush=True)
-    async with aiohttp.ClientSession(headers={"User-Agent": UA}) as s:
+    async with aiohttp.ClientSession(headers={"User-Agent": UA}, trust_env=TRUST_ENV) as s:
         async def fetch(warc, off, ln):
             async with sem:
                 for attempt in range(6):
                     try:
-                        async with s.get("https://data.commoncrawl.org/" + warc, timeout=aiohttp.ClientTimeout(total=60),
+                        async with s.get("https://data.commoncrawl.org/" + warc, timeout=aiohttp.ClientTimeout(total=60), ssl=ssl_opt(),
                                          headers={"Range": f"bytes={off}-{off + ln - 1}"}) as r:
                             if r.status in (200, 206): return await r.read()
                             if r.status in (429, 500, 502, 503, 504): await asyncio.sleep(2 ** attempt); continue
