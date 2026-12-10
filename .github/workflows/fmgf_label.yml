@@ -1,0 +1,77 @@
+name: extra-hotels-label
+# Ek otel listesi: otelin kendi sitesinden alınan 3 cümlelik glutensiz bağlamını iki Gemini modeli ayrı ayrı okur.
+# Girdi: data dalında extra/verify_input.jsonl (otel sitelerinin herkese açık metni + Overture adı/şehri).
+# Çıktı: data dalında extra/labels_m1.jsonl ve extra/labels_m2.jsonl. Kota biterse zamanlanmış koşular kalanla devam eder.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "40 9,12,15,18 * * *"
+permissions:
+  contents: write
+concurrency: { group: extra-label, cancel-in-progress: false }
+env:
+  M1: gemini-3.1-flash-lite
+  M2: gemini-3.5-flash-lite
+
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix: { m: [1, 2] }
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q requests
+      - name: label
+        env:
+          GEMINI_API_KEY: "${{ secrets.GEMINI_API_KEY }}"
+          SPLIT_RETRY: "1"
+          EXTRA_INSTRUCTIONS: |
+
+            Format note: each snippet is the sentence that contains the mention, marked [[like this]], together with the
+            sentence before and the sentence after it, copied from the page given. Use that context. If the context shows the
+            offer belongs to a nearby restaurant, another hotel or town, a chain-wide page that does not name this hotel,
+            a past event, a review of another place, a news or blog article, or a list of general tips, then
+            belongs_to_property is "no".
+            Be maximally strict, because a coeliac traveller will rely on your answer: give gf_offered="yes" with confidence 4
+            or 5 only if the property itself clearly says it offers gluten-free food to its guests (breakfast, restaurant,
+            room service, products, or on request). If anything is doubtful, answer "unclear".
+        run: |
+          MODEL=$([ "${{ matrix.m }}" = "1" ] && echo $M1 || echo $M2)
+          git fetch -q origin data:refs/remotes/origin/data
+          mkdir -p out
+          git show origin/data:extra/verify_input.jsonl > out/input.jsonl || exit 0
+          git show origin/data:extra/labels_m${{ matrix.m }}.jsonl > out/labels.jsonl 2>/dev/null || touch out/labels.jsonl
+          python3 -c "
+          import json
+          need={json.loads(l)['uid'] for l in open('out/input.jsonl')}
+          have={json.loads(l)['uid'] for l in open('out/labels.jsonl') if l.strip()}
+          print('todo', len(need-have), 'of', len(need))"
+          timeout 110m python pipeline/validate.py out/input.jsonl out/labels.jsonl $MODEL 60 105 0 1 || true
+          cp out/labels.jsonl labels_m${{ matrix.m }}.jsonl
+      - uses: actions/upload-artifact@v4
+        with: { name: "labels_m${{ matrix.m }}", path: "labels_m${{ matrix.m }}.jsonl", retention-days: 3 }
+
+  save:
+    needs: label
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: "labels_m*", path: /tmp/new, merge-multiple: true }
+      - run: |
+          git fetch -q origin data:refs/remotes/origin/data
+          git worktree add /tmp/data origin/data && cd /tmp/data && git checkout -q -B data
+          mkdir -p extra
+          for m in 1 2; do [ -s /tmp/new/labels_m$m.jsonl ] && cp /tmp/new/labels_m$m.jsonl extra/; done
+          python3 -c "
+          import json
+          need={json.loads(l)['uid'] for l in open('extra/verify_input.jsonl')}
+          for m in (1,2):
+              try: have={json.loads(l)['uid'] for l in open(f'extra/labels_m{m}.jsonl') if l.strip()}
+              except FileNotFoundError: have=set()
+              print(f'm{m}', len(need & have), '/', len(need))" | tee extra/coverage.txt
+          git config user.name "gf-bot" && git config user.email "gf-bot@users.noreply.github.com"
+          git add -A extra && git commit -qm "extra labels ${{ github.run_id }}" && for i in 1 2 3; do git pull -q --rebase origin data && git push -q origin data && break; sleep 5; done || true
