@@ -99,6 +99,51 @@ def cities(inp, outp):
     print("TOTAL", len(res), "/", len(rows))
 
 
+def geo(lang, r):
+    """Şehrin 10 km yakınındaki, serbest lisanslı fotoğrafı olan en yakın Wikipedia makalesi (ör. kasabanın kilisesi, sahili)."""
+    for a in range(5):
+        try:
+            x = S.get(f"https://{lang}.wikipedia.org/w/api.php", timeout=60, params=dict(
+                action="query", format="json", generator="geosearch", ggscoord=f"{r['lat']}|{r['lon']}", ggsradius=10000,
+                ggslimit=30, prop="pageimages|coordinates", piprop="thumbnail|name", pithumbsize=1280, pilicense="free"))
+            if x.status_code == 200: break
+        except Exception:
+            pass
+        time.sleep(5 * (a + 1))
+    else:
+        return None
+    best = None
+    for p in (x.json().get("query", {}).get("pages", {}) or {}).values():
+        th, nm, co = (p.get("thumbnail") or {}).get("source"), p.get("pageimage") or "", (p.get("coordinates") or [{}])[0]
+        if not th or BAD.search(nm) or "lat" not in co: continue
+        if (p.get("thumbnail") or {}).get("width", 0) < 640: continue
+        d = km(r["lat"], r["lon"], co["lat"], co["lon"])
+        named = r["name"].split()[0].lower() in p["title"].lower()
+        key = (not named, d)
+        if best is None or key < best[0]:
+            best = (key, th, f"https://{lang}.wikipedia.org/wiki/{p['title'].replace(' ', '_')}", p["title"], round(d, 1))
+    return best[1:] if best else None
+
+
+def cities_geo(inp, done, outp):
+    have = {json.loads(l)["slug"] for l in open(done)} if done != "-" else set()
+    rows = [json.loads(l) for l in open(inp)]
+    n = 0
+    with open(outp, "w") as f:
+        for r in rows:
+            if r["slug"] in have: continue
+            res = None
+            for lang in dict.fromkeys([LANG.get(r["cc"], "en"), "en"]):
+                res = geo(lang, r)
+                if res: break
+                time.sleep(0.3)
+            if res:
+                n += 1
+                f.write(json.dumps(dict(slug=r["slug"], img=res[0], page=res[1], title=res[2], km=res[3], how="nearby"), ensure_ascii=False) + "\n")
+            time.sleep(0.3)
+    print("GEO", n, "/", len(rows) - len(have))
+
+
 FIX = {"Bonaire, Sint Eustatius and Saba": "Caribbean Netherlands", "Sint Maarten (Dutch part)": "Sint Maarten",
        "Taiwan, Province of China": "Taiwan", "Bolivia, Plurinational State of": "Bolivia"}
 
@@ -114,4 +159,5 @@ def countries(inp, outp):
 
 
 if __name__ == "__main__":
-    {"cities": cities, "countries": countries}[sys.argv[1]](sys.argv[2], sys.argv[3])
+    if sys.argv[1] == "cities_geo": cities_geo(sys.argv[2], sys.argv[3], sys.argv[4])
+    else: {"cities": cities, "countries": countries}[sys.argv[1]](sys.argv[2], sys.argv[3])

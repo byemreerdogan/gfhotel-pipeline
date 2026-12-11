@@ -2,7 +2,10 @@ name: extra-images
 # Fotoğrafı eksik şehir/ülke (Wikipedia serbest lisanslı ana görsel) ve oteller (otelin kendi sitesi) için fotoğraf bulur.
 # Girdi: data dalında extra/img_cities_in.jsonl, extra/img_countries_in.jsonl, extra/img_hotels_in.jsonl (sitenin açık verisi).
 # Çıktı: data dalında extra/img_cities_out.jsonl, extra/img_countries_out.jsonl, extra/img_hotels_out.jsonl.
-on: { workflow_dispatch: {} }
+on:
+  workflow_dispatch:
+    inputs:
+      only_geo: { description: "yalnızca eksik şehirler için yakın çevre fotoğrafı", default: "false" }
 permissions: { contents: write }
 jobs:
   wiki:
@@ -15,11 +18,19 @@ jobs:
           git fetch -q origin data:refs/remotes/origin/data
           git show origin/data:extra/img_cities_in.jsonl > /tmp/c.jsonl
           git show origin/data:extra/img_countries_in.jsonl > /tmp/k.jsonl
-          python pipeline/wiki_images.py cities /tmp/c.jsonl img_cities_out.jsonl
-          python pipeline/wiki_images.py countries /tmp/k.jsonl img_countries_out.jsonl
+          if [ "${{ inputs.only_geo }}" = "true" ]; then
+            git show origin/data:extra/img_cities_out.jsonl > /tmp/done.jsonl
+            python pipeline/wiki_images.py cities_geo /tmp/c.jsonl /tmp/done.jsonl img_cities_geo.jsonl
+            cp /tmp/done.jsonl img_cities_out.jsonl; cat img_cities_geo.jsonl >> img_cities_out.jsonl
+            git show origin/data:extra/img_countries_out.jsonl > img_countries_out.jsonl
+          else
+            python pipeline/wiki_images.py cities /tmp/c.jsonl img_cities_out.jsonl
+            python pipeline/wiki_images.py countries /tmp/k.jsonl img_countries_out.jsonl
+          fi
       - uses: actions/upload-artifact@v4
         with: { name: img_wiki, path: "img_c*_out.jsonl", retention-days: 5 }
   hotels:
+    if: ${{ inputs.only_geo != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy: { fail-fast: false, matrix: { shard: [0, 1, 2, 3] } }
@@ -47,7 +58,7 @@ jobs:
           git fetch -q origin data:refs/remotes/origin/data
           git worktree add /tmp/data origin/data && cd /tmp/data && git checkout -q -B data
           cp /tmp/a/img_cities_out.jsonl /tmp/a/img_countries_out.jsonl extra/ 2>/dev/null || true
-          cat /tmp/a/img_hotels_*.jsonl > extra/img_hotels_out.jsonl 2>/dev/null || true
+          ls /tmp/a/img_hotels_*.jsonl >/dev/null 2>&1 && cat /tmp/a/img_hotels_*.jsonl > extra/img_hotels_out.jsonl || true
           wc -l extra/img_*_out.jsonl || true
           git config user.name gf-bot && git config user.email gf-bot@users.noreply.github.com
           git add -A extra && git commit -qm "extra images ${{ github.run_id }}" && for i in 1 2 3; do git pull -q --rebase origin data && git push -q origin data && break; sleep 5; done || true
