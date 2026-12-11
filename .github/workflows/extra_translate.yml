@@ -1,0 +1,23 @@
+name: extra-hotels-translate
+# Ek otellerin otel sitesinden alınan cümlelerini Gemini ile 14 dile çevirir (girdi ve çıktı herkese açık otel metni).
+on: { workflow_dispatch: {} }
+permissions: { contents: write }
+jobs:
+  translate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env: { TR_LANGS: "en,tr,de,fr,es,it,nl,pt,pl,ru,ar,sv,ja,zh", TR_BATCH: "20" }
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q requests pillow
+      - env: { GEMINI_API_KEY: "${{ secrets.GEMINI_API_KEY }}" }
+        run: |
+          git fetch -q origin data:refs/remotes/origin/data
+          git show origin/data:extra/ctx_in.jsonl > /tmp/ctx.jsonl
+          mkdir -p /tmp/done /tmp/tr
+          git show origin/data:extra/tc.jsonl > /tmp/done/old.jsonl 2>/dev/null || true
+          timeout 50m python3 pipeline/enrich.py translate /tmp/ctx.jsonl /tmp/tr '/tmp/done/*.jsonl' || true
+          git worktree add /tmp/data origin/data && cd /tmp/data && git checkout -q -B data
+          cat /tmp/done/old.jsonl /tmp/tr/*.jsonl 2>/dev/null | awk 'NF' | sort -u > extra/tc.jsonl; wc -l extra/tc.jsonl
+          git config user.name gf-bot && git config user.email gf-bot@users.noreply.github.com
+          git add extra/tc.jsonl && git commit -qm "extra: translations" && git push -q origin data || true
