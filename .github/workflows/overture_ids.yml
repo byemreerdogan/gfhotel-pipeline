@@ -1,0 +1,20 @@
+name: overture-ids
+# Verilen Overture kimlikleri için açık veri (ad, adres, şehir, koordinat). Girdi: data dalında extra/ov_ids.txt
+# Çıktı: data dalında extra/ov_out.jsonl
+on: { workflow_dispatch: {} }
+permissions: { contents: write }
+jobs:
+  lookup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q duckdb
+      - run: |
+          git fetch -q origin data:refs/remotes/origin/data
+          git show origin/data:extra/ov_ids.txt > /tmp/ids.txt
+          mkdir -p /tmp/duck_tmp && python pipeline/overture_ids.py /tmp/ids.txt /tmp/ov_out.jsonl
+          git worktree add /tmp/data origin/data && cd /tmp/data && git checkout -q -B data
+          cp /tmp/ov_out.jsonl extra/ov_out.jsonl
+          git config user.name gf-bot && git config user.email gf-bot@users.noreply.github.com
+          git add extra/ov_out.jsonl && git commit -qm "extra: overture lookup" && for i in 1 2 3; do git pull -q --rebase origin data && git push -q origin data && break; sleep 5; done
