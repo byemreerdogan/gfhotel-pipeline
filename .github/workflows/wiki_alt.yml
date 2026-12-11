@@ -1,0 +1,22 @@
+name: wiki-alt-images
+# Kolaj/harita/arma kapaklı ve fotoğrafsız şehirler için Wikimedia Commons'tan tek, serbest lisanslı gerçek fotoğraf bulur.
+# Girdi: data dalında extra/img_alt_in.jsonl  ->  Çıktı: data dalında extra/img_alt_out.jsonl
+on: { workflow_dispatch: {} }
+permissions: { contents: write }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q requests
+      - run: |
+          git fetch -q origin data:refs/remotes/origin/data
+          git show origin/data:extra/img_alt_in.jsonl > /tmp/in.jsonl
+          timeout 110m python pipeline/wiki_alt_images.py /tmp/in.jsonl img_alt_out.jsonl || true
+          wc -l img_alt_out.jsonl; grep -c '"img": "http' img_alt_out.jsonl || true
+      - run: |
+          git worktree add /tmp/data origin/data && cd /tmp/data && git checkout -q -B data
+          cp $GITHUB_WORKSPACE/img_alt_out.jsonl extra/
+          git config user.name gf-bot && git config user.email gf-bot@users.noreply.github.com
+          git add extra/img_alt_out.jsonl && git commit -qm "wiki alt images ${{ github.run_id }}" && for i in 1 2 3; do git pull -q --rebase origin data && git push -q origin data && break; sleep 5; done || true
