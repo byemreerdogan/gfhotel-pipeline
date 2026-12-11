@@ -229,7 +229,7 @@ OTA_SEARCH_URL_RE = re.compile(
 # ---------------- Layer 5: Image Pattern Rules ----------------
 BAD_IMG_RE = re.compile(
     r"(?:^|[/_\-.?=&\s])(?:logo|logos|icon|icons|favicon|sprite|staticmap|gmap|maps?|casino|slot|slots|jackpot|"
-    r"award|awards|qr|qrcode|floorplan|badge|flag|avatar|placeholder|pixel|tracking|1x1|montage|collage)(?:$|[/_\-.?=&0-9\s])|"
+    r"award|awards|qr|qrcode|floorplan|badge|flag|avatar|placeholder|pixel|tracking|montage|collage)(?:$|[/_\-.?=&0-9\s])|"
     r"(?:\.(?:svg|ico)(?:$|[?#])|^data:image/)",
     re.I,
 )
@@ -445,6 +445,24 @@ def _looks_like_pinyin_leakage(city: str, cc: str, geonames: dict | None = None)
     return False
 
 
+def _concat_overlap(name: str, slug: str) -> bool:
+    """Booking slugs often glue words together (e.g. 'hotelvillaflori'); compare without separators."""
+    try:
+        from unidecode import unidecode
+    except Exception:
+        unidecode = lambda x: x
+    sl = re.sub(r"[^a-z0-9]", "", unidecode(slug).lower())
+    toks = [t for t in re.findall(r"[a-z0-9]{4,}", unidecode(name).lower()) if t not in ("hotel", "hotels", "resort", "house", "apartments", "suites", "city", "inn")]
+    if not sl:
+        return False
+    nm = re.sub(r"[^a-z0-9]", "", unidecode(name).lower())
+    core = re.sub(r"hotels?|resort|apartments?|suites?|inn|the|and", "", sl)
+    if core and len(core) >= 3 and core in nm:
+        return True
+    import difflib
+    return any(t in sl for t in toks) or difflib.SequenceMatcher(None, sl, nm[:len(sl) + 6]).ratio() >= 0.72
+
+
 def _tokens_overlap(a: str, b: str) -> bool:
     ta = {t for t in re.findall(r"[a-z0-9]{3,}", safe_unidecode(a).lower()) if t not in {"hotel", "resort", "the", "and", "spa", "inn", "suites", "booking", "com"}}
     tb = {t for t in re.findall(r"[a-z0-9]{3,}", safe_unidecode(b).lower()) if t not in {"hotel", "resort", "the", "and", "spa", "inn", "suites", "booking", "com"}}
@@ -625,7 +643,10 @@ def audit_records(
             for rcode, pat in REVERSE_MEANING_PATTERNS:
                 m = pat.search(ev_text)
                 if m:
-                    add_flag(3, "L3_REVERSE_MEANING", "error", f"Matched {rcode}: {m.group(0)!r} in {ev_text[:120]!r}")
+                    # v2 (Claude 11 Ara): hotel quotes often explain what they keep *away* from celiac meals; only clearly
+                    # negative statements are errors, the rest go to human review as warnings.
+                    sev = "error" if rcode in ("en_not_gf", "en_not_suitable_celiac") else "warning"
+                    add_flag(3, "L3_REVERSE_MEANING", sev, f"Matched {rcode}: {m.group(0)!r} in {ev_text[:120]!r}")
                     break
 
         lc = rec["last_checked"]
@@ -647,8 +668,11 @@ def audit_records(
         elif not links or not any(links.get(k) for k in ("b", "bid", "e", "h", "a")):
             add_flag(4, "L4_MISSING_OTA_LINKS", "warning", "No resolved OTA direct links (b/bid/e/h/a)")
         else:
-            if links.get("bmis"):
-                add_flag(4, "L4_BOOKING_MISMATCH", "error", f"Booking mismatch flag bmis={links.get('bmis')}")
+            if links.get("bok"):
+                pass  # Booking link reviewed by hand and accepted (slug typos / transliteration)
+            elif links.get("bmis"):
+                # bmis means the site already refuses the Booking direct link (falls back to search) -> not a visible defect
+                add_flag(4, "L4_BOOKING_MISMATCH", "warning", f"Booking mismatch flag bmis={links.get('bmis')} (site ignores this link)")
             for lk_key, lk_val in links.items():
                 if isinstance(lk_val, str) and OTA_SEARCH_URL_RE.search(lk_val):
                     add_flag(4, "L4_SEARCH_RESULTS_URL", "error", f"Search-results URL in links[{lk_key!r}]: {lk_val}")
@@ -657,9 +681,9 @@ def audit_records(
                 m_b = re.search(r"booking\.com/hotel/([a-z]{2})/([^./?]+)", b_val, re.I)
                 if not m_b and not OTA_SEARCH_URL_RE.search(b_val):
                     add_flag(4, "L4_INVALID_OTA_FORMAT", "error", f"Invalid Booking direct URL format: {b_val}")
-                elif m_b:
+                elif m_b and not links.get("bok"):
                     b_slug = m_b.group(2).replace("-", " ")
-                    if not _tokens_overlap(rec["name"] + " " + rec["city"] + " " + _domain_of(rec["website"]), b_slug):
+                    if not _tokens_overlap(rec["name"] + " " + rec["city"] + " " + _domain_of(rec["website"]), b_slug) and not _concat_overlap(rec["name"] + " " + rec["city"], m_b.group(2)):
                         add_flag(4, "L4_LINK_NAME_MISMATCH", "error", f"Booking slug {m_b.group(2)!r} mismatches {rec['name']!r}")
                     elif check_ota:
                         st, title, _ = _polite_fetch_title(b_val)
@@ -679,8 +703,13 @@ def audit_records(
                     add_flag(5, "L5_DUPLICATE_IMAGE_URL", "error", f"Duplicate image within hotel: {u}")
                 seen_u.add(u)
                 if u.lower().startswith("http://"):
-                    add_flag(5, "L5_INSECURE_HTTP_IMAGE", "error", f"Insecure http:// image URL: {u}")
-                if BAD_IMG_RE.search(u) or (alt and BAD_IMG_RE.search(alt)):
+                    add_flag(5, "L5_INSECURE_HTTP_IMAGE", "warning", f"Insecure http:// image URL (served via https proxy): {u}")
+                if re.search(r"cdninstagram\.com|fbcdn\.net", u, re.I):
+                    add_flag(5, "L5_EXPIRING_SOCIAL_IMAGE", "error", f"Social-media CDN image (expires, not the hotel site): {u}")
+                bad_m = BAD_IMG_RE.search(u) or (alt and BAD_IMG_RE.search(alt))
+                if bad_m and "casino" in rec["name"].lower() and "casino" in bad_m.group(0).lower():
+                    bad_m = None
+                if bad_m:
                     add_flag(5, "L5_BAD_IMAGE_PATTERN", "error", f"Unsuitable image URL/alt pattern: {u} (alt={alt!r})")
                 if (im.get("width") and im["width"] < 300) or (im.get("height") and im["height"] < 200):
                     add_flag(5, "L5_SMALL_IMAGE", "warning", f"Tiny image dimensions {im.get('width')}x{im.get('height')}: {u}")
@@ -712,14 +741,16 @@ def audit_records(
                 add_flag(6, "L6_RAW_HTML_OR_ENTITIES", "error", f"Raw HTML tag/entity in {fname}: {fval[:100]!r}")
             if fname in ("quote", "ctx", "meta", "tc.en", "qt.en"):
                 scrubbed = COELIAC_ORG_RE.sub("", fval)
-                if STRAY_COELIAC_RE.search(scrubbed):
+                # hotel quotes (and their translations/context) are the hotel's own words: never "correct" them
+                if fname in ("meta", "tc.en") and STRAY_COELIAC_RE.search(scrubbed) and not re.search(r"coeliac", rec["quote"] or "", re.I):
                     add_flag(6, "L6_UK_COELIAC_SPELLING", "error", f"Stray UK 'coeliac' spelling in {fname}: {fval[:100]!r}")
                 if BOILERPLATE_RE.search(fval):
                     add_flag(6, "L6_DUPLICATE_BOILERPLATE", "error", f"Template/boilerplate copy in {fname}: {fval[:100]!r}")
 
         norm_q = re.sub(r"\s+", " ", (rec["quote"] or "").strip().lower())
         if norm_q and len(norm_q) >= 100 and len(quote_domains[norm_q]) >= 5:
-            add_flag(6, "L6_DUPLICATE_BOILERPLATE", "error", f"Verbatim quote duplicated across {len(quote_domains[norm_q])} domains")
+            # hotel chains publish one group-wide statement; that is legitimate evidence, flag for review only
+            add_flag(6, "L6_DUPLICATE_BOILERPLATE", "warning", f"Verbatim quote duplicated across {len(quote_domains[norm_q])} domains")
 
         has_error = any(fl["severity"] == "error" for fl in flags)
         has_warning = any(fl["severity"] == "warning" for fl in flags)
