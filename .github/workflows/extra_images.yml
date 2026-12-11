@@ -6,6 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       only_geo: { description: "yalnızca eksik şehirler için yakın çevre fotoğrafı", default: "false" }
+      only_titles: { description: "yalnızca extra/img_titles_in.jsonl'daki elle seçilmiş makaleler", default: "false" }
 permissions: { contents: write }
 jobs:
   wiki:
@@ -18,7 +19,12 @@ jobs:
           git fetch -q origin data:refs/remotes/origin/data
           git show origin/data:extra/img_cities_in.jsonl > /tmp/c.jsonl
           git show origin/data:extra/img_countries_in.jsonl > /tmp/k.jsonl
-          if [ "${{ inputs.only_geo }}" = "true" ]; then
+          if [ "${{ inputs.only_titles }}" = "true" ]; then
+            git show origin/data:extra/img_titles_in.jsonl > /tmp/t.jsonl
+            python pipeline/wiki_images.py titles /tmp/t.jsonl img_titles_out.jsonl
+            git show origin/data:extra/img_cities_out.jsonl > img_cities_out.jsonl
+            git show origin/data:extra/img_countries_out.jsonl > img_countries_out.jsonl
+          elif [ "${{ inputs.only_geo }}" = "true" ]; then
             git show origin/data:extra/img_cities_out.jsonl > /tmp/done.jsonl
             python pipeline/wiki_images.py cities_geo /tmp/c.jsonl /tmp/done.jsonl img_cities_geo.jsonl
             cp /tmp/done.jsonl img_cities_out.jsonl; cat img_cities_geo.jsonl >> img_cities_out.jsonl
@@ -28,9 +34,9 @@ jobs:
             python pipeline/wiki_images.py countries /tmp/k.jsonl img_countries_out.jsonl
           fi
       - uses: actions/upload-artifact@v4
-        with: { name: img_wiki, path: "img_c*_out.jsonl", retention-days: 5 }
+        with: { name: img_wiki, path: "img_*_out.jsonl", retention-days: 5 }
   hotels:
-    if: ${{ inputs.only_geo != 'true' }}
+    if: ${{ inputs.only_geo != 'true' && inputs.only_titles != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy: { fail-fast: false, matrix: { shard: [0, 1, 2, 3] } }
@@ -58,6 +64,7 @@ jobs:
           git fetch -q origin data:refs/remotes/origin/data
           git worktree add /tmp/data origin/data && cd /tmp/data && git checkout -q -B data
           cp /tmp/a/img_cities_out.jsonl /tmp/a/img_countries_out.jsonl extra/ 2>/dev/null || true
+          cp /tmp/a/img_titles_out.jsonl extra/ 2>/dev/null || true
           ls /tmp/a/img_hotels_*.jsonl >/dev/null 2>&1 && cat /tmp/a/img_hotels_*.jsonl > extra/img_hotels_out.jsonl || true
           wc -l extra/img_*_out.jsonl || true
           git config user.name gf-bot && git config user.email gf-bot@users.noreply.github.com

@@ -144,6 +144,17 @@ def cities_geo(inp, done, outp):
     print("GEO", n, "/", len(rows) - len(have))
 
 
+def titles_mode(inp, outp):
+    """Elle seçilmiş makale adları: {key, kind, titles:[...]} -> ilk serbest lisanslı uygun görsel."""
+    rows = [json.loads(l) for l in open(inp)]
+    res = lookup("en", [(r["key"], r["titles"]) for r in rows], None, lambda k, p: (True, None))
+    kind = {r["key"]: r["kind"] for r in rows}
+    with open(outp, "w") as f:
+        for k, (img, page, title, _) in res.items():
+            f.write(json.dumps(dict(key=k, kind=kind[k], img=img, page=page, title=title), ensure_ascii=False) + "\n")
+    print("TITLES", len(res), "/", len(rows))
+
+
 FIX = {"Bonaire, Sint Eustatius and Saba": "Caribbean Netherlands", "Sint Maarten (Dutch part)": "Sint Maarten",
        "Taiwan, Province of China": "Taiwan", "Bolivia, Plurinational State of": "Bolivia"}
 
@@ -159,5 +170,6 @@ def countries(inp, outp):
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "cities_geo": cities_geo(sys.argv[2], sys.argv[3], sys.argv[4])
+    if sys.argv[1] == "titles": titles_mode(sys.argv[2], sys.argv[3])
+    elif sys.argv[1] == "cities_geo": cities_geo(sys.argv[2], sys.argv[3], sys.argv[4])
     else: {"cities": cities, "countries": countries}[sys.argv[1]](sys.argv[2], sys.argv[3])
