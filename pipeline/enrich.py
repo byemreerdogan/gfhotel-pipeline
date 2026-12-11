@@ -1,18 +1,47 @@
 #!/usr/bin/env python3
 """Site enrichment. Modes:
-  images <in.jsonl> <out.jsonl> <shard> <nshards>  — hotel photos from the hotel's own website (og:image + large <img>), verified sizes
+  images <in.jsonl> <out.jsonl> <shard> <nshards>  — hotel photos from the hotel's own website (og:image + JSON-LD + <picture>/<img>), verified sizes
   cities <in.jsonl> <out.jsonl>                    — city photo from Wikipedia (coordinate-checked)
   translate <in.jsonl> <outdir> <done_glob>        — translate quotes with Gemini into LANGS (resumable, stops on quota)
 """
-import io, unicodedata, json, math, os, re, sys, time, glob, gzip, urllib.parse
+import io, unicodedata, json, math, os, re, sys, time, glob, gzip, threading, urllib.parse, urllib.robotparser
+from html.parser import HTMLParser
 from concurrent.futures import ThreadPoolExecutor
 import requests
 from PIL import Image
 
-UA = 'GFHotelBot/1.0 (+https://gfhotel.byemreerdogan.workers.dev/about) python-requests'
+UA = 'GFHotelIndexBot/1.0 (+https://glutenfreehotelindex.com) python-requests'
 LANGS = os.environ.get('TR_LANGS', 'en,tr,de,fr,es,it').split(',')
 S = requests.Session(); S.headers.update({'User-Agent': UA, 'Accept-Language': 'en'})
-BAD = re.compile(r'logo|icon|favicon|sprite|avatar|badge|flag|payment|tripadvisor|booking\.com|award|placeholder|blank|pixel|spinner|loader|svg|gif|map|marker|banner-ad|qr', re.I)
+
+# Reject logos, icons, maps, badges, flags, placeholders, avatars, SVG/GIF, tracking pixels & OTA hosts
+BAD = re.compile(
+    r'(?:^|[/_\-.?=&])(?:logo|logos|icon|icons|favicon|sprite|sprites|staticmap|gmap|maps?|marker|pin|'
+    r'avatar|badge|badges|flag|flags|payment|award|awards|placeholder|blank|pixel|tracking|tracker|beacon|'
+    r'spinner|loader|banner[-_]?ad|qr|qrcode|floorplan|1x1|spacer)(?:$|[/_\-.?=&0-9])|'
+    r'(?:staticmap|favicon|sprite|placeholder|tripadvisor|booking\.com|bstatic\.com|expediacdn|maps\.googleapis\.com)',
+    re.I,
+)
+BAD_ATTR = re.compile(
+    r'\b(?:logo|icon|favicon|sprite|staticmap|map|badge|flag|placeholder|avatar|pixel|tracking|tracker|beacon|spinner|loader|award|qr|qrcode|floorplan)\b',
+    re.I,
+)
+BAD_EXT = re.compile(r'\.(?:svg|gif|ico|bmp)(?:$|[?#])|[?&](?:fm|format)=svg\b', re.I)
+OTA_HOSTS = re.compile(
+    r'(?:^|\.)(?:booking\.com|expedia\.|hotels\.com|agoda\.|tripadvisor\.|airbnb\.|vrbo\.com|trivago\.|'
+    r'kayak\.|priceline\.com|orbitz\.com|travelocity\.com|hostelworld\.com|findmeglutenfree\.com|yelp\.|'
+    r'facebook\.com|instagram\.com|twitter\.com|x\.com|youtube\.com)$',
+    re.I,
+)
+LD_LODGING_TYPES = {
+    'hotel', 'lodgingbusiness', 'resort', 'bedandbreakfast', 'motel', 'hostel',
+    'inn', 'campground', 'vacationrental', 'accommodation', 'localbusiness', 'place',
+    'restaurant', 'webpage', 'imageobject',
+}
+ALLOWED_IMAGE_CT = {'image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/avif'}
+_ROBOTS_CACHE = {}
+_ROBOTS_LOCK = threading.Lock()
+
 
 def rows(p):
     op = gzip.open if p.endswith('.gz') else open
@@ -20,50 +49,359 @@ def rows(p):
         for l in f:
             if l.strip(): yield json.loads(l)
 
+
 def get(url, **kw):
     return S.get(url, timeout=kw.pop('timeout', 15), allow_redirects=True, **kw)
 
-def img_size(url):
+
+def origin_referer(url):
     try:
-        r = S.get(url, timeout=12, stream=True, headers={'Referer': ''})
-        if r.status_code != 200 or 'image' not in r.headers.get('content-type', ''): return None
+        p = urllib.parse.urlparse(url or '')
+        if p.scheme in ('http', 'https') and p.netloc:
+            return f'{p.scheme}://{p.netloc}/'
+    except Exception:
+        pass
+    return ''
+
+
+def is_ota_host(url):
+    try:
+        host = (urllib.parse.urlparse(url or '').hostname or '').lower().removeprefix('www.')
+        return bool(host and OTA_HOSTS.search(host))
+    except Exception:
+        return False
+
+
+def robots_allowed(url):
+    try:
+        p = urllib.parse.urlparse(url or '')
+        if p.scheme not in ('http', 'https') or not p.netloc:
+            return False
+        origin = f'{p.scheme}://{p.netloc}'
+        with _ROBOTS_LOCK:
+            rp = _ROBOTS_CACHE.get(origin)
+        if rp is None:
+            rp = urllib.robotparser.RobotFileParser()
+            try:
+                resp = S.get(origin + '/robots.txt', timeout=6, allow_redirects=True)
+                if resp.status_code == 200 and len(resp.text) < 500000:
+                    rp.parse(resp.text.splitlines())
+                elif resp.status_code in (401, 403):
+                    rp.disallow_all = True
+                else:
+                    rp.allow_all = True
+            except Exception:
+                rp.allow_all = True
+            with _ROBOTS_LOCK:
+                _ROBOTS_CACHE[origin] = rp
+        return rp.can_fetch('GFHotelIndexBot', url) and rp.can_fetch('*', url)
+    except Exception:
+        return True
+
+
+def is_bad_image_candidate(url, alt='', cls='', elem_id=''):
+    u = (url or '').strip()
+    if not u:
+        return True
+    lo = u.lower()
+    if lo.startswith(('data:', 'blob:', 'javascript:', 'cid:', 'mailto:', 'tel:')):
+        return True
+    if BAD_EXT.search(lo):
+        return True
+    if BAD.search(u):
+        return True
+    attr_text = ' '.join(x for x in (alt, cls, elem_id) if x)
+    if attr_text and BAD_ATTR.search(attr_text):
+        return True
+    return False
+
+
+def parse_srcset(srcset_value):
+    """Parse HTML srcset / data-srcset safely (handles commas inside CDN URLs) and return
+    [(url, score)] sorted highest resolution first, excluding tiny <300w candidates."""
+    if not srcset_value:
+        return []
+    # Split candidate entries by descriptor boundary: ", <next-url>" where preceding token is descriptor or URL
+    raw_entries = re.split(r',\s+(?=\S)', srcset_value.strip())
+    scored = []
+    for entry in raw_entries:
+        parts = entry.strip().split()
+        if not parts:
+            continue
+        url = parts[0].strip()
+        if not url or url.lower().startswith('data:'):
+            continue
+        desc = parts[1].lower() if len(parts) > 1 else ''
+        score = 500.0
+        m_w = re.match(r'^(\d+)w$', desc)
+        m_x = re.match(r'^(\d+(?:\.\d+)?)x$', desc)
+        if m_w:
+            w = int(m_w.group(1))
+            if w < 300:
+                continue
+            score = float(w)
+        elif m_x:
+            x = float(m_x.group(1))
+            if x <= 0:
+                continue
+            score = 600.0 * x
+        scored.append((url, score))
+    scored.sort(key=lambda item: -item[1])
+    return scored
+
+
+def _pick_best_srcset(srcset_value, alt='', cls='', elem_id=''):
+    for url, _ in parse_srcset(srcset_value):
+        if not is_bad_image_candidate(url, alt=alt, cls=cls, elem_id=elem_id):
+            return url
+    return ''
+
+
+def _jsonld_type_names(node):
+    t = node.get('@type')
+    if isinstance(t, str):
+        return {t.split('/')[-1].lower()}
+    if isinstance(t, list):
+        return {str(x).split('/')[-1].lower() for x in t if isinstance(x, str)}
+    return set()
+
+
+def _extract_ld_image_values(val, out):
+    if isinstance(val, str):
+        out.append(val)
+    elif isinstance(val, list):
+        for item in val:
+            _extract_ld_image_values(item, out)
+    elif isinstance(val, dict):
+        # Reject tiny ImageObjects when dimensions are explicitly tiny
+        try:
+            w = int(str(val.get('width', '') or 0).replace('px', '').strip() or 0)
+            h = int(str(val.get('height', '') or 0).replace('px', '').strip() or 0)
+            if (w and w < 300) or (h and h < 200):
+                return
+        except Exception:
+            pass
+        for k in ('url', 'contentUrl', '@id'):
+            u = val.get(k)
+            if isinstance(u, str) and (u.startswith('http') or u.startswith('/')):
+                out.append(u)
+        if 'image' in val:
+            _extract_ld_image_values(val['image'], out)
+
+
+def extract_jsonld_images(raw_json):
+    """Extract candidate image URLs from JSON-LD objects, arrays, and nested @graph lists."""
+    out = []
+    try:
+        data = json.loads(raw_json)
+    except Exception:
+        return out
+
+    def walk(node, inside_relevant=False):
+        if isinstance(node, list):
+            for el in node:
+                walk(el, inside_relevant=inside_relevant)
+            return
+        if not isinstance(node, dict):
+            return
+        types = _jsonld_type_names(node)
+        relevant = inside_relevant or not types or bool(types & LD_LODGING_TYPES)
+        if '@graph' in node:
+            walk(node['@graph'], inside_relevant=False)
+        if 'imageobject' in types:
+            _extract_ld_image_values(node, out)
+        elif relevant:
+            for k in ('image', 'images', 'photo', 'photos', 'primaryImageOfPage'):
+                if k in node:
+                    _extract_ld_image_values(node[k], out)
+        for k in ('mainEntity', 'mainEntityOfPage', 'subjectOf', 'containsPlace', 'about', 'itemListElement'):
+            if k in node:
+                walk(node[k], inside_relevant=relevant)
+
+    walk(data, inside_relevant=False)
+    return out
+
+
+class _HotelImageHTMLParser(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.meta_urls = []
+        self.jsonld_urls = []
+        self.picture_urls = []
+        self.img_urls = []
+        self._in_jsonld = False
+        self._jsonld_buf = []
+        self._in_picture = False
+        self._pic_sources = []
+        self._pic_img = None
+
+    def handle_starttag(self, tag, attrs):
+        t = tag.lower()
+        a = {k.lower(): (v or '') for k, v in attrs if k}
+        if t == 'meta':
+            prop = (a.get('property') or a.get('name') or '').lower().strip()
+            if prop in ('og:image', 'og:image:secure_url', 'og:image:url', 'twitter:image', 'twitter:image:src'):
+                c = a.get('content', '').strip()
+                if c:
+                    self.meta_urls.append(c)
+        elif t == 'link':
+            rel = {x.lower() for x in a.get('rel', '').split()}
+            if 'image_src' in rel:
+                h = a.get('href', '').strip()
+                if h:
+                    self.meta_urls.append(h)
+        elif t == 'script':
+            st = a.get('type', '').lower()
+            if 'ld+json' in st:
+                self._in_jsonld = True
+                self._jsonld_buf = []
+        elif t == 'picture':
+            self._in_picture = True
+            self._pic_sources = []
+            self._pic_img = None
+        elif t == 'source' and self._in_picture:
+            stype = a.get('type', '').lower()
+            if 'svg' not in stype and 'gif' not in stype:
+                ss = a.get('data-srcset') or a.get('srcset') or ''
+                if ss:
+                    self._pic_sources.append((ss, a))
+        elif t == 'img':
+            if self._in_picture:
+                self._pic_img = a
+            else:
+                u = self._extract_from_img_attrs(a)
+                if u:
+                    self.img_urls.append(u)
+
+    def handle_endtag(self, tag):
+        t = tag.lower()
+        if t == 'script' and self._in_jsonld:
+            self._in_jsonld = False
+            raw = ''.join(self._jsonld_buf).strip()
+            self._jsonld_buf = []
+            if raw:
+                self.jsonld_urls.extend(extract_jsonld_images(raw))
+        elif t == 'picture' and self._in_picture:
+            self._in_picture = False
+            img_a = self._pic_img or {}
+            alt = img_a.get('alt', '')
+            cls = img_a.get('class', '')
+            elem_id = img_a.get('id', '')
+            # Reject whole <picture> if fallback <img> is explicitly a logo/icon/map/pixel
+            if not self._is_tiny_or_bad_img_attrs(img_a, allow_srcset=bool(self._pic_sources)):
+                for ss, sa in self._pic_sources:
+                    best = _pick_best_srcset(ss, alt=alt, cls=cls or sa.get('class', ''), elem_id=elem_id)
+                    if best:
+                        self.picture_urls.append(best)
+                u = self._extract_from_img_attrs(img_a)
+                if u:
+                    self.picture_urls.append(u)
+            self._pic_sources = []
+            self._pic_img = None
+
+    def handle_data(self, data):
+        if self._in_jsonld:
+            self._jsonld_buf.append(data)
+
+    @staticmethod
+    def _parse_dim(v):
+        m = re.match(r'^\s*(\d+)', str(v or ''))
+        return int(m.group(1)) if m else 0
+
+    def _is_tiny_or_bad_img_attrs(self, a, allow_srcset=False):
+        alt = a.get('alt', '')
+        cls = a.get('class', '')
+        elem_id = a.get('id', '')
+        if BAD_ATTR.search(' '.join(x for x in (alt, cls, elem_id) if x)):
+            return True
+        w = self._parse_dim(a.get('width'))
+        h = self._parse_dim(a.get('height'))
+        has_ss = allow_srcset or bool(a.get('data-srcset') or a.get('srcset'))
+        if not has_ss and ((w and w < 150) or (h and h < 100)):
+            return True
+        if (w and w <= 16) or (h and h <= 16):  # always reject 1x1 / 16x16 tracking pixels & favicons
+            return True
+        return False
+
+    def _extract_from_img_attrs(self, a):
+        if self._is_tiny_or_bad_img_attrs(a):
+            return ''
+        alt = a.get('alt', '')
+        cls = a.get('class', '')
+        elem_id = a.get('id', '')
+        ss = a.get('data-srcset') or a.get('srcset') or ''
+        if ss:
+            best = _pick_best_srcset(ss, alt=alt, cls=cls, elem_id=elem_id)
+            if best:
+                return best
+        for k in ('data-src', 'data-lazy-src', 'data-original', 'src'):
+            v = (a.get(k) or '').strip()
+            if v and not is_bad_image_candidate(v, alt=alt, cls=cls, elem_id=elem_id):
+                return v
+        return ''
+
+
+def img_size(url, referer=None):
+    try:
+        if is_bad_image_candidate(url) or is_ota_host(url):
+            return None
+        ref = referer if referer is not None else origin_referer(url)
+        headers = {'Referer': ref} if ref else {}
+        r = S.get(url, timeout=12, stream=True, headers=headers)
+        if r.status_code != 200:
+            r.close()
+            return None
+        ct = r.headers.get('content-type', '').lower().split(';')[0].strip()
+        if ct not in ALLOWED_IMAGE_CT and (not ct.startswith('image/') or 'svg' in ct or 'gif' in ct or 'icon' in ct):
+            r.close()
+            return None
         buf = b''
         for ch in r.iter_content(32768):
             buf += ch
-            if len(buf) > 400000: break
+            if len(buf) > 400000:
+                break
             try:
-                im = Image.open(io.BytesIO(buf)); w, h = im.size
-                if w and h: r.close(); return w, h
-            except Exception: pass
+                im = Image.open(io.BytesIO(buf))
+                w, h = im.size
+                if w and h:
+                    r.close()
+                    return w, h
+            except Exception:
+                pass
         r.close()
-    except Exception: return None
+    except Exception:
+        return None
     return None
 
+
 def candidates(html, base):
+    parser = _HotelImageHTMLParser()
+    try:
+        parser.feed(html or '')
+        parser.close()
+    except Exception:
+        pass
     out = []
-    for pat in [r'<meta[^>]+(?:property|name)=["\'](?:og:image(?::secure_url)?|twitter:image(?::src)?)["\'][^>]*content=["\']([^"\']+)',
-                r'<meta[^>]+content=["\']([^"\']+)["\'][^>]*(?:property|name)=["\'](?:og:image|twitter:image)["\']',
-                r'<link[^>]+rel=["\']image_src["\'][^>]*href=["\']([^"\']+)']:
-        out += re.findall(pat, html, re.I)
-    for m in re.finditer(r'"image"\s*:\s*(\[[^\]]*\]|"[^"]+")', html):
-        out += re.findall(r'"(https?:[^"]+?\.(?:jpe?g|webp|png)[^"]*)"', m.group(1).replace('\\/', '/'), re.I)
-    for m in re.finditer(r'<img\b[^>]*>', html, re.I):
-        t = m.group(0)
-        src = re.search(r'\b(?:data-src|data-lazy-src|src)=["\']([^"\']+\.(?:jpe?g|webp|png)(?:\?[^"\']*)?)["\']', t, re.I)
-        ss = re.search(r'\b(?:data-srcset|srcset)=["\']([^"\']+)["\']', t, re.I)
-        if ss:
-            parts = [p.strip().split(' ') for p in ss.group(1).split(',') if p.strip()]
-            best = max(parts, key=lambda p: int(re.sub(r'\D', '', p[1]) or 0) if len(p) > 1 else 0)
-            out.append(best[0])
-        elif src: out.append(src.group(1))
-    for m in re.finditer(r'background(?:-image)?\s*:\s*url\(["\']?([^"\')]+\.(?:jpe?g|webp)[^"\')]*)', html, re.I):
+    out.extend(parser.meta_urls)
+    out.extend(parser.jsonld_urls)
+    out.extend(parser.picture_urls)
+    out.extend(parser.img_urls)
+    for m in re.finditer(r'background(?:-image)?\s*:\s*url\(["\']?([^"\')]+\.(?:jpe?g|webp|png|avif)[^"\')]*)', html or '', re.I):
         out.append(m.group(1))
     seen, res = set(), []
     for u in out:
-        u = urllib.parse.urljoin(base, u.strip().replace('&amp;', '&'))
-        if not u.startswith('http') or BAD.search(u.split('?')[0]) or u in seen: continue
-        seen.add(u); res.append(u)
+        raw_u = (u or '').strip().replace('&amp;', '&')
+        if not raw_u or raw_u.lower().startswith(('data:', 'blob:', 'javascript:')):
+            continue
+        joined = urllib.parse.urljoin(base, raw_u)
+        if not joined.startswith(('http://', 'https://')):
+            continue
+        if is_bad_image_candidate(joined) or is_ota_host(joined) or joined in seen:
+            continue
+        seen.add(joined)
+        res.append(joined)
     return res[:25]
+
 
 def hotel_images(r):
     try:
@@ -71,20 +409,29 @@ def hotel_images(r):
     except Exception as ex:
         return {'id': r['id'], 'img': [], 'err': str(ex)[:100]}
 
+
 def _hotel_images(r):
     found, tried = [], 0
     for page in [r.get('website'), r.get('evidence_url')]:
-        if not page or len(found) >= 5: continue
+        if not page or len(found) >= 5:
+            continue
+        if is_ota_host(page) or not robots_allowed(page):
+            continue
         try:
             resp = get(page)
-            if resp.status_code != 200 or 'html' not in resp.headers.get('content-type', ''): continue
+            if resp.status_code != 200 or 'html' not in resp.headers.get('content-type', '').lower():
+                continue
             html = resp.text[:1500000]
-        except Exception: continue
+        except Exception:
+            continue
+        ref = origin_referer(resp.url) or origin_referer(page)
         for u in candidates(html, resp.url):
-            if len(found) >= 5 or tried >= 14: break
-            if any(u == f[0] for f in found): continue
+            if len(found) >= 5 or tried >= 14:
+                break
+            if any(u == f[0] for f in found):
+                continue
             tried += 1
-            sz = img_size(u)
+            sz = img_size(u, referer=ref)
             if sz and sz[0] >= 480 and sz[1] >= 300 and 0.6 <= sz[0] / sz[1] <= 2.6:
                 found.append([u, sz[0], sz[1]])
     return {'id': r['id'], 'img': found}
