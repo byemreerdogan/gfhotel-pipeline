@@ -1,0 +1,841 @@
+{"slug": "rimini-it", "name": "Rimini", "admin1": "", "country": "Italy", "cc": "IT", "lat": 44.05881, "lon": 12.58353, "page": "https://en.wikipedia.org/wiki/Rimini", "cur": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9a/Rimini_Montage.jpg/1280px-Rimini_Montage.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail", "hc": 125}
+{"slug": "mykonos-gr", "name": "Mykonos", "admin1": "", "country": "Greece", "cc": "GR", "lat": 37.4347, "lon": 25.3413, "page": "https://en.wikipedia.org/wiki/Mykonos", "cur": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b2/2011_Dimos_Mykonou.png/1280px-2011_Dimos_Mykonou.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail", "hc": 20}
+{"slug": "senigallia-it", "name": "Senigallia", "admin1": "", "country": "Italy", "cc": "IT", "lat": 43.70974, "lon": 13.2209, "page": "https://en.wikipedia.org/wiki/Senigallia", "cur": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d2/Senigallia-collage.jpg/1280px-Senigallia-collage.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail", "hc": 15}
+{"slug": "santorini-gr", "name": "Santorini", "admin1": "", "country": "Greece", "cc": "GR", "lat": 36.40292, "lon": 25.43149, "page": "https://en.wikipedia.org/wiki/Santorini", "cur": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/bf/2011_Dimos_Thiras.png/1280px-2011_Dimos_Thiras.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail", "hc": 15}
+{"slug": "moena-it", "name": "Moena", "admin1": "", "country": "Italy", "cc": "IT", "lat": 46.37585, "lon": 11.67057, "page": "https://it.wikipedia.org/wiki/Moena", "cur": "https://upload.wikimedia.org/wikipedia/it/a/a8/Moena-Gonfalone.png?utm_source=it.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 10}
+{"slug": "cagliari-it", "name": "Cagliari", "admin1": "", "country": "Italy", "cc": "IT", "lat": 39.21759, "lon": 9.11654, "page": "https://en.wikipedia.org/wiki/Cagliari", "cur": "https://upload.wikimedia.org/wikipedia/commons/f/f0/Cagliari_collage.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 9}
+{"slug": "pescara-it", "name": "Pescara", "admin1": "", "country": "Italy", "cc": "IT", "lat": 42.46796, "lon": 14.21426, "page": "https://en.wikipedia.org/wiki/Pescara", "cur": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d0/Pescara_Montage_2018.png/1280px-Pescara_Montage_2018.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail", "hc": 6}
+{"slug": "bilbao-es", "name": "Bilbao", "admin1": "", "country": "Spain", "cc": "ES", "lat": 43.26593, "lon": -2.93103, "page": "https://en.wikipedia.org/wiki/Bilbao", "cur": "https://upload.wikimedia.org/wikipedia/commons/4/49/Collage_de_Bilbao%2C_Pa%C3%ADs_Vasco%2C_Espa%C3%B1a.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 6}
+{"slug": "puerto-de-la-cruz-es", "name": "Puerto de la Cruz", "admin1": "", "country": "Spain", "cc": "ES", "lat": 28.41174, "lon": -16.54515, "page": "https://en.wikipedia.org/wiki/Puerto_de_la_Cruz", "cur": "https://upload.wikimedia.org/wikipedia/commons/7/71/Puerto_de_la_Cruz_Collage.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 6}
+{"slug": "heraklion-gr", "name": "Heraklion", "admin1": "", "country": "Greece", "cc": "GR", "lat": 35.33868, "lon": 25.13026, "page": "https://en.wikipedia.org/wiki/Heraklion", "cur": "https://upload.wikimedia.org/wikipedia/commons/b/b4/Heraklion_Montage_L.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 5}
+{"slug": "vicenza-it", "name": "Vicenza", "admin1": "", "country": "Italy", "cc": "IT", "lat": 45.53388, "lon": 11.55108, "page": "https://en.wikipedia.org/wiki/Vicenza", "cur": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b4/Collage_Vicenza.jpg/1280px-Collage_Vicenza.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail", "hc": 5}
+{"slug": "villasimius-it", "name": "Villasimius", "admin1": "", "country": "Italy", "cc": "IT", "lat": 39.13414, "lon": 9.50753, "page": "https://it.wikipedia.org/wiki/Villasimius", "cur": "https://upload.wikimedia.org/wikipedia/it/4/48/Villasimius-Gonfalone.png?utm_source=it.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 5}
+{"slug": "udine-it", "name": "Udine", "admin1": "", "country": "Italy", "cc": "IT", "lat": 46.07568, "lon": 13.23596, "page": "https://en.wikipedia.org/wiki/Udine", "cur": "https://upload.wikimedia.org/wikipedia/commons/3/33/Udine_collage.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 4}
+{"slug": "terni-it", "name": "Terni", "admin1": "", "country": "Italy", "cc": "IT", "lat": 42.56148, "lon": 12.63814, "page": "https://en.wikipedia.org/wiki/Terni", "cur": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/44/Terni_Collage.png/1280px-Terni_Collage.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail", "hc": 4}
+{"slug": "paros-gr", "name": "Paros", "admin1": "", "country": "Greece", "cc": "GR", "lat": 37.07588, "lon": 25.17222, "page": "https://en.wikipedia.org/wiki/Paros", "cur": "https://upload.wikimedia.org/wikipedia/commons/4/4b/Paros-collage-c.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 4}
+{"slug": "kemi-fi", "name": "Kemi", "admin1": "", "country": "Finland", "cc": "FI", "lat": 65.73085, "lon": 24.58095, "page": "https://en.wikipedia.org/wiki/Kemi", "cur": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0d/Montage_of_Kemi_03.jpg/1280px-Montage_of_Kemi_03.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail", "hc": 3}
+{"slug": "sassari-it", "name": "Sassari", "admin1": "", "country": "Italy", "cc": "IT", "lat": 40.74369, "lon": 8.43873, "page": "https://en.wikipedia.org/wiki/Sassari", "cur": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8c/Sassari_collage_nuovo.png/1280px-Sassari_collage_nuovo.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail", "hc": 3}
+{"slug": "san-remo-it", "name": "San Remo", "admin1": "", "country": "Italy", "cc": "IT", "lat": 43.81726, "lon": 7.77057, "page": "https://en.wikipedia.org/wiki/Sanremo", "cur": "https://upload.wikimedia.org/wikipedia/commons/c/cc/Collage_sanremo.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 3}
+{"slug": "great-yarmouth-gb", "name": "Great Yarmouth", "admin1": "", "country": "United Kingdom", "cc": "GB", "lat": 52.64389, "lon": 1.70296, "page": "https://en.wikipedia.org/wiki/Great_Yarmouth", "cur": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/29/Great_Yarmouth_collage2.png/1280px-Great_Yarmouth_collage2.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail", "hc": 3}
+{"slug": "pecs-hu", "name": "Pécs", "admin1": "", "country": "Hungary", "cc": "HU", "lat": 46.07297, "lon": 18.22874, "page": "https://en.wikipedia.org/wiki/P%C3%A9cs", "cur": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9f/P%C3%A9cs_Montage.jpg/1280px-P%C3%A9cs_Montage.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail", "hc": 3}
+{"slug": "burnley-gb", "name": "Burnley", "admin1": "", "country": "United Kingdom", "cc": "GB", "lat": 53.81668, "lon": -2.30603, "page": "https://en.wikipedia.org/wiki/Burnley", "cur": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/51/Burnley_Montage.jpg/1280px-Burnley_Montage.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail", "hc": 3}
+{"slug": "cabo-san-lucas-mx", "name": "Cabo San Lucas", "admin1": "", "country": "Mexico", "cc": "MX", "lat": 22.94823, "lon": -109.84834, "page": "https://en.wikipedia.org/wiki/Cabo_San_Lucas", "cur": "https://upload.wikimedia.org/wikipedia/commons/4/4d/Collage_Cabo_San_Lucas.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 6}
+{"slug": "jyvaskyla-fi", "name": "Jyväskylä", "admin1": "", "country": "Finland", "cc": "FI", "lat": 62.2389, "lon": 25.74738, "page": "https://en.wikipedia.org/wiki/Jyv%C3%A4skyl%C3%A4", "cur": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/3d/Jyv%C3%A4skyl%C3%A4_collage2.jpg/1280px-Jyv%C3%A4skyl%C3%A4_collage2.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail", "hc": 3}
+{"slug": "benevento-it", "name": "Benevento", "admin1": "", "country": "Italy", "cc": "IT", "lat": 41.1321, "lon": 14.77906, "page": "https://en.wikipedia.org/wiki/Benevento", "cur": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ae/Benevento-collage.jpg/1280px-Benevento-collage.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail", "hc": 3}
+{"slug": "platanias-gr", "name": "Platanias", "admin1": "", "country": "Greece", "cc": "GR", "lat": 35.51752, "lon": 23.9023, "page": "https://en.wikipedia.org/wiki/Platanias", "cur": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7c/2011_Dimos_Platania.png/1280px-2011_Dimos_Platania.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail", "hc": 3}
+{"slug": "catanzaro-it", "name": "Catanzaro", "admin1": "", "country": "Italy", "cc": "IT", "lat": 38.85799, "lon": 16.61862, "page": "https://en.wikipedia.org/wiki/Catanzaro", "cur": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/4b/Collage_-_Catanzaro.png/1280px-Collage_-_Catanzaro.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail", "hc": 3}
+{"slug": "angers-fr", "name": "Angers", "admin1": "", "country": "France", "cc": "FR", "lat": 47.47773, "lon": -0.56046, "page": "https://en.wikipedia.org/wiki/Angers", "cur": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/93/Angers_collage.jpg/1280px-Angers_collage.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail", "hc": 3}
+{"slug": "basingstoke-gb", "name": "Basingstoke", "admin1": "", "country": "United Kingdom", "cc": "GB", "lat": 51.26148, "lon": -1.12952, "page": "https://en.wikipedia.org/wiki/Basingstoke", "cur": "https://upload.wikimedia.org/wikipedia/commons/b/b6/Basingstoke_montage.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 3}
+{"slug": "letterkenny-ie", "name": "Letterkenny", "admin1": "", "country": "Ireland", "cc": "IE", "lat": 55.11416, "lon": -7.87635, "page": "https://en.wikipedia.org/wiki/Letterkenny", "cur": "https://upload.wikimedia.org/wikipedia/commons/6/6f/LetterkennyMontage.JPG?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 3}
+{"slug": "asti-it", "name": "Asti", "admin1": "", "country": "Italy", "cc": "IT", "lat": 44.9049, "lon": 8.20996, "page": "https://en.wikipedia.org/wiki/Asti", "cur": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1d/Asti_collage.jpg/1280px-Asti_collage.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail", "hc": 2}
+{"slug": "liptovsky-mikulas-sk", "name": "Liptovský Mikuláš", "admin1": "", "country": "Slovakia", "cc": "SK", "lat": 49.04532, "lon": 19.57873, "page": "https://en.wikipedia.org/wiki/Liptovsk%C3%BD_Mikul%C3%A1%C5%A1", "cur": "https://upload.wikimedia.org/wikipedia/commons/0/01/Liptovsky_Mikulas_Montage.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 2}
+{"slug": "campos-do-jordao-br", "name": "Campos do Jordão", "admin1": "", "country": "Brazil", "cc": "BR", "lat": -22.71943, "lon": -45.5667, "page": "https://en.wikipedia.org/wiki/Campos_do_Jord%C3%A3o", "cur": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/23/Montagem_Campos_do_Jord%C3%A3o.jpg/1280px-Montagem_Campos_do_Jord%C3%A3o.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail", "hc": 2}
+{"slug": "lille-fr", "name": "Lille", "admin1": "", "country": "France", "cc": "FR", "lat": 50.63684, "lon": 3.06603, "page": "https://en.wikipedia.org/wiki/Lille", "cur": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/3b/Lille_Collage.jpg/1280px-Lille_Collage.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail", "hc": 2}
+{"slug": "merida-mx", "name": "Mérida", "admin1": "", "country": "Mexico", "cc": "MX", "lat": 20.9773, "lon": -89.62814, "page": "https://en.wikipedia.org/wiki/M%C3%A9rida%2C_Yucat%C3%A1n", "cur": "https://upload.wikimedia.org/wikipedia/commons/e/ef/Collage_Merida_Yucatan.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 2}
+{"slug": "kettering-gb", "name": "Kettering", "admin1": "", "country": "United Kingdom", "cc": "GB", "lat": 52.42986, "lon": -0.74908, "page": "https://en.wikipedia.org/wiki/Kettering", "cur": "https://upload.wikimedia.org/wikipedia/commons/b/ba/Kettering_Collage.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 2}
+{"slug": "san-pedro-town-bz", "name": "San Pedro Town", "admin1": "", "country": "Belize", "cc": "BZ", "lat": 17.98709, "lon": -87.92047, "page": "https://en.wikipedia.org/wiki/San_Pedro_Town", "cur": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/58/San_Pedro%2C_Belize_-_Collage.png/1280px-San_Pedro%2C_Belize_-_Collage.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail", "hc": 2}
+{"slug": "fernandina-beach-us", "name": "Fernandina Beach", "admin1": "", "country": "United States", "cc": "US", "lat": 30.66979, "lon": -81.45932, "page": "https://en.wikipedia.org/wiki/Fernandina_Beach%2C_Florida", "cur": "https://upload.wikimedia.org/wikipedia/commons/8/88/FernandinaBeachMontage1.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 2}
+{"slug": "moshi-tz", "name": "Moshi", "admin1": "", "country": "Tanzania, United Republic of", "cc": "TZ", "lat": -3.28286, "lon": 37.27477, "page": "https://en.wikipedia.org/wiki/Moshi,_Tanzania", "cur": "https://upload.wikimedia.org/wikipedia/commons/a/a9/Moshi%2C_Tanzania_%28photomontage%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 2}
+{"slug": "dundalk-ie", "name": "Dundalk", "admin1": "", "country": "Ireland", "cc": "IE", "lat": 54.03962, "lon": -6.18302, "page": "https://en.wikipedia.org/wiki/Dundalk", "cur": "https://upload.wikimedia.org/wikipedia/commons/4/44/DundalkMontage.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 2}
+{"slug": "puerto-vallarta-mx", "name": "Puerto Vallarta", "admin1": "", "country": "Mexico", "cc": "MX", "lat": 20.57644, "lon": -105.24733, "page": "https://en.wikipedia.org/wiki/Puerto_Vallarta", "cur": "https://upload.wikimedia.org/wikipedia/commons/4/44/Collage_Puerto_Vallarta.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 2}
+{"slug": "eger-hu", "name": "Eger", "admin1": "", "country": "Hungary", "cc": "HU", "lat": 47.89909, "lon": 20.3663, "page": "https://en.wikipedia.org/wiki/Eger", "cur": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/22/Eger_montage.JPG/1280px-Eger_montage.JPG?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail", "hc": 2}
+{"slug": "ustka-pl", "name": "Ustka", "admin1": "", "country": "Poland", "cc": "PL", "lat": 54.58766, "lon": 16.87966, "page": "https://en.wikipedia.org/wiki/Ustka", "cur": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/17/Collage_of_views_of_Ustka.jpg/1280px-Collage_of_views_of_Ustka.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail", "hc": 2}
+{"slug": "bacalar-mx", "name": "Bacalar", "admin1": "", "country": "Mexico", "cc": "MX", "lat": 18.69338, "lon": -88.38668, "page": "https://en.wikipedia.org/wiki/Bacalar", "cur": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/08/Bacalar_Collage.jpg/1280px-Bacalar_Collage.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail", "hc": 2}
+{"slug": "san-pedro-bz", "name": "San Pedro", "admin1": "", "country": "Belize", "cc": "BZ", "lat": 17.91742, "lon": -87.97025, "page": "https://en.wikipedia.org/wiki/San_Pedro_Town", "cur": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/58/San_Pedro%2C_Belize_-_Collage.png/1280px-San_Pedro%2C_Belize_-_Collage.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail", "hc": 3}
+{"slug": "siniscola-it", "name": "Siniscola", "admin1": "", "country": "Italy", "cc": "IT", "lat": 40.60875, "lon": 9.74929, "page": "https://it.wikipedia.org/wiki/Siniscola", "cur": "https://upload.wikimedia.org/wikipedia/it/0/08/Siniscola-Gonfalone.png?utm_source=it.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 2}
+{"slug": "la-grande-us", "name": "La Grande", "admin1": "", "country": "United States", "cc": "US", "lat": 45.28481, "lon": -118.02442, "page": "https://en.wikipedia.org/wiki/La_Grande,_Oregon", "cur": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/24/La_Grande_Oregon_montage.jpg/1280px-La_Grande_Oregon_montage.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail", "hc": 2}
+{"slug": "mazatlan-mx", "name": "Mazatlán", "admin1": "", "country": "Mexico", "cc": "MX", "lat": 23.28341, "lon": -106.46977, "page": "https://en.wikipedia.org/wiki/Mazatl%C3%A1n", "cur": "https://upload.wikimedia.org/wikipedia/commons/9/97/Mazatl%C3%A1nCollage.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 2}
+{"slug": "san-cristobal-de-la-laguna-es", "name": "San Cristóbal de La Laguna", "admin1": "", "country": "Spain", "cc": "ES", "lat": 28.52074, "lon": -16.38527, "page": "https://en.wikipedia.org/wiki/San_Crist%C3%B3bal_de_La_Laguna", "cur": "https://upload.wikimedia.org/wikipedia/commons/b/ba/Collage_San_Crist%C3%B3bal_de_La_Laguna.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 1}
+{"slug": "besiktas-tr", "name": "Beşiktaş", "admin1": "", "country": "Türkiye", "cc": "TR", "lat": 41.04755, "lon": 29.0246, "page": "https://en.wikipedia.org/wiki/Be%C5%9Fikta%C5%9F", "cur": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/13/Besiktas_Montage.jpg/1280px-Besiktas_Montage.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail", "hc": 1}
+{"slug": "larisa-gr", "name": "Larisa", "admin1": "", "country": "Greece", "cc": "GR", "lat": 39.63967, "lon": 22.41531, "page": "https://en.wikipedia.org/wiki/Larissa", "cur": "https://upload.wikimedia.org/wikipedia/commons/b/bd/Larissa_Montage_L.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 1}
+{"slug": "toulon-fr", "name": "Toulon", "admin1": "", "country": "France", "cc": "FR", "lat": 43.12775, "lon": 5.92963, "page": "https://en.wikipedia.org/wiki/Toulon", "cur": "https://upload.wikimedia.org/wikipedia/commons/b/b3/Montage_Toulon.JPG?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 1}
+{"slug": "szentendre-hu", "name": "Szentendre", "admin1": "", "country": "Hungary", "cc": "HU", "lat": 47.66541, "lon": 19.07483, "page": "https://en.wikipedia.org/wiki/Szentendre", "cur": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/cd/Szentendre_montage1.jpg/1280px-Szentendre_montage1.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail", "hc": 1}
+{"slug": "nesebar-bg", "name": "Nesebar", "admin1": "", "country": "Bulgaria", "cc": "BG", "lat": 42.65882, "lon": 27.73594, "page": "https://en.wikipedia.org/wiki/Nesebar", "cur": "https://upload.wikimedia.org/wikipedia/commons/1/13/Nessebar_lead_collage.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 2}
+{"slug": "gyor-hu", "name": "Győr", "admin1": "", "country": "Hungary", "cc": "HU", "lat": 47.67619, "lon": 17.63061, "page": "https://en.wikipedia.org/wiki/Gy%C5%91r", "cur": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e2/Gy%C5%91r_montage1.jpg/1280px-Gy%C5%91r_montage1.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail", "hc": 1}
+{"slug": "gossolengo-it", "name": "Gossolengo", "admin1": "", "country": "Italy", "cc": "IT", "lat": 44.96498, "lon": 9.61639, "page": "https://en.wikipedia.org/wiki/Gossolengo", "cur": "https://upload.wikimedia.org/wikipedia/en/4/47/Gossolengo-Stemma.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 1}
+{"slug": "lotzorai-it", "name": "Lotzorai", "admin1": "", "country": "Italy", "cc": "IT", "lat": 39.97073, "lon": 9.6608, "page": "https://it.wikipedia.org/wiki/Lotzorai", "cur": "https://upload.wikimedia.org/wikipedia/it/8/8c/Lotzorai-Gonfalone.png?utm_source=it.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 1}
+{"slug": "esztergom-hu", "name": "Esztergom", "admin1": "", "country": "Hungary", "cc": "HU", "lat": 47.79457, "lon": 18.73838, "page": "https://en.wikipedia.org/wiki/Esztergom", "cur": "https://upload.wikimedia.org/wikipedia/commons/c/ca/EsztergomMontage2.JPG?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 1}
+{"slug": "saguenay-ca", "name": "Saguenay", "admin1": "", "country": "Canada", "cc": "CA", "lat": 48.44235, "lon": -71.00854, "page": "https://en.wikipedia.org/wiki/Saguenay,_Quebec", "cur": "https://upload.wikimedia.org/wikipedia/commons/f/fe/Ville_saguenay_montage.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 1}
+{"slug": "loreto-it", "name": "Loreto", "admin1": "", "country": "Italy", "cc": "IT", "lat": 43.44073, "lon": 13.61123, "page": "https://it.wikipedia.org/wiki/Loreto", "cur": "https://upload.wikimedia.org/wikipedia/it/d/da/Loreto-Gonfalone.png?utm_source=it.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 1}
+{"slug": "orzivecchi-it", "name": "Orzivecchi", "admin1": "", "country": "Italy", "cc": "IT", "lat": 45.42434, "lon": 9.9723, "page": "https://it.wikipedia.org/wiki/Orzivecchi", "cur": "https://upload.wikimedia.org/wikipedia/it/0/0a/Orzivecchi-Gonfalone.png?utm_source=it.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 1}
+{"slug": "vantaa-fi", "name": "Vantaa", "admin1": "", "country": "Finland", "cc": "FI", "lat": 60.27061, "lon": 24.7873, "page": "https://en.wikipedia.org/wiki/Vantaa", "cur": "https://upload.wikimedia.org/wikipedia/commons/e/e7/VantaaMontage1%28jpg%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 1}
+{"slug": "kassandra-gr", "name": "Kassandra", "admin1": "", "country": "Greece", "cc": "GR", "lat": 40.04144, "lon": 23.36433, "page": "https://en.wikipedia.org/wiki/Kassandra%2C_Chalkidiki", "cur": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5d/Dimos_Kassandras_Topo.png/1280px-Dimos_Kassandras_Topo.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail", "hc": 1}
+{"slug": "tykocin-pl", "name": "Tykocin", "admin1": "", "country": "Poland", "cc": "PL", "lat": 53.20388, "lon": 22.71052, "page": "https://en.wikipedia.org/wiki/Tykocin", "cur": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/42/Tykocin_Montage.jpg/1280px-Tykocin_Montage.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail", "hc": 1}
+{"slug": "villa-guardia-it", "name": "Villa Guardia", "admin1": "", "country": "Italy", "cc": "IT", "lat": 45.77214, "lon": 9.03588, "page": "https://it.wikipedia.org/wiki/Villa_Guardia", "cur": "https://upload.wikimedia.org/wikipedia/it/b/be/Villa_Guardia-Gonfalone.png?utm_source=it.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 2}
+{"slug": "vetralla-it", "name": "Vetralla", "admin1": "", "country": "Italy", "cc": "IT", "lat": 42.32291, "lon": 12.0559, "page": "https://it.wikipedia.org/wiki/Vetralla", "cur": "https://upload.wikimedia.org/wikipedia/it/1/17/Vetralla-Gonfalone.png?utm_source=it.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 1}
+{"slug": "pragelato-it", "name": "Pragelato", "admin1": "", "country": "Italy", "cc": "IT", "lat": 45.00895, "lon": 6.93442, "page": "https://it.wikipedia.org/wiki/Pragelato", "cur": "https://upload.wikimedia.org/wikipedia/it/b/b8/Pragelato-Gonfalone.png?utm_source=it.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 1}
+{"slug": "oulu-fi", "name": "Oulu", "admin1": "", "country": "Finland", "cc": "FI", "lat": 65.0204, "lon": 25.48694, "page": "https://en.wikipedia.org/wiki/Oulu", "cur": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/59/Montage_Pokkinen_Oulu.jpg/1280px-Montage_Pokkinen_Oulu.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail", "hc": 1}
+{"slug": "mysuru-in", "name": "Mysuru", "admin1": "", "country": "India", "cc": "IN", "lat": 12.29807, "lon": 76.66528, "page": "https://en.wikipedia.org/wiki/Mysore", "cur": "https://upload.wikimedia.org/wikipedia/commons/5/56/Mysuru_Montage.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 1}
+{"slug": "atena-lucana-it", "name": "Atena Lucana", "admin1": "", "country": "Italy", "cc": "IT", "lat": 40.43699, "lon": 15.55295, "page": "https://it.wikipedia.org/wiki/Atena_Lucana", "cur": "https://upload.wikimedia.org/wikipedia/it/c/cd/Atena_Lucana-Gonfalone.png?utm_source=it.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 1}
+{"slug": "san-venanzo-it", "name": "San Venanzo", "admin1": "", "country": "Italy", "cc": "IT", "lat": 42.88473, "lon": 12.28483, "page": "https://en.wikipedia.org/wiki/San_Venanzo", "cur": "https://upload.wikimedia.org/wikipedia/commons/1/14/CollageSanVenanzo.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 1}
+{"slug": "montescudo-monte-colombo-it", "name": "Montescudo-Monte Colombo", "admin1": "", "country": "Italy", "cc": "IT", "lat": 43.93037, "lon": 12.58908, "page": "https://en.wikipedia.org/wiki/Montescudo-Monte_Colombo", "cur": "https://upload.wikimedia.org/wikipedia/commons/e/e4/Torre_civica_di_montescudo.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 1}
+{"slug": "ermoupoli-gr", "name": "Ermoupoli", "admin1": "", "country": "Greece", "cc": "GR", "lat": 37.44569, "lon": 24.94474, "page": "https://en.wikipedia.org/wiki/Ermoupoli", "cur": "https://upload.wikimedia.org/wikipedia/commons/0/02/Ermoupolis_Montage_L.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 1}
+{"slug": "pontecagnano-faiano-it", "name": "Pontecagnano Faiano", "admin1": "", "country": "Italy", "cc": "IT", "lat": 40.64541, "lon": 14.87444, "page": "https://it.wikipedia.org/wiki/Pontecagnano_Faiano", "cur": "https://upload.wikimedia.org/wikipedia/it/4/43/Pontecagnano_Faiano-Gonfalone.png?utm_source=it.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 1}
+{"slug": "le-mans-fr", "name": "Le Mans", "admin1": "", "country": "France", "cc": "FR", "lat": 48.00537, "lon": 0.21355, "page": "https://en.wikipedia.org/wiki/Le_Mans", "cur": "https://upload.wikimedia.org/wikipedia/commons/6/6f/Montage_du_Mans.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 1}
+{"slug": "prayagraj-in", "name": "Prayagraj", "admin1": "", "country": "India", "cc": "IN", "lat": 25.46467, "lon": 81.82877, "page": "https://en.wikipedia.org/wiki/Prayagraj", "cur": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f2/Allahabad_Montage_II_Dec_2014.jpg/1280px-Allahabad_Montage_II_Dec_2014.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail", "hc": 1}
+{"slug": "mikonos-gr", "name": "Míkonos", "admin1": "", "country": "Greece", "cc": "GR", "lat": 37.40854, "lon": 25.31089, "page": "https://en.wikipedia.org/wiki/Mykonos", "cur": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b2/2011_Dimos_Mykonou.png/1280px-2011_Dimos_Mykonou.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail", "hc": 1}
+{"slug": "parabiago-it", "name": "Parabiago", "admin1": "", "country": "Italy", "cc": "IT", "lat": 45.57224, "lon": 8.95999, "page": "https://en.wikipedia.org/wiki/Parabiago", "cur": "https://upload.wikimedia.org/wikipedia/commons/c/c2/Parabiagocollage.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 1}
+{"slug": "frederikshavn-dk", "name": "Frederikshavn", "admin1": "", "country": "Denmark", "cc": "DK", "lat": 57.41881, "lon": 10.52184, "page": "https://en.wikipedia.org/wiki/Frederikshavn", "cur": "https://upload.wikimedia.org/wikipedia/commons/1/1b/Frederikshavn_collage.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 1}
+{"slug": "seinajoki-fi", "name": "Seinäjoki", "admin1": "", "country": "Finland", "cc": "FI", "lat": 62.78834, "lon": 22.84737, "page": "https://en.wikipedia.org/wiki/Sein%C3%A4joki", "cur": "https://upload.wikimedia.org/wikipedia/commons/a/a3/Seinajoki_Montage2022.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 1}
+{"slug": "castel-san-pietro-terme-it", "name": "Castel San Pietro Terme", "admin1": "", "country": "Italy", "cc": "IT", "lat": 44.4021, "lon": 11.5095, "page": "https://it.wikipedia.org/wiki/Castel_San_Pietro_Terme", "cur": "https://upload.wikimedia.org/wikipedia/it/7/76/Castel_San_Pietro_Terme-Gonfalone.png?utm_source=it.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 1}
+{"slug": "gavle-se", "name": "Gävle", "admin1": "", "country": "Sweden", "cc": "SE", "lat": 60.67566, "lon": 17.15016, "page": "https://en.wikipedia.org/wiki/G%C3%A4vle", "cur": "https://upload.wikimedia.org/wikipedia/commons/6/68/Gavle_montage_2013.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 1}
+{"slug": "santo-stefano-in-aspromonte-it", "name": "Santo Stefano in Aspromonte", "admin1": "", "country": "Italy", "cc": "IT", "lat": 38.16543, "lon": 15.83946, "page": "https://it.wikipedia.org/wiki/Santo_Stefano_in_Aspromonte", "cur": "https://upload.wikimedia.org/wikipedia/it/9/9c/Santo_Stefano_in_Aspromonte-Gonfalone.png?utm_source=it.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 1}
+{"slug": "ula-tr", "name": "Ula", "admin1": "", "country": "Türkiye", "cc": "TR", "lat": 37.05616, "lon": 28.3368, "page": "https://en.wikipedia.org/wiki/Ula,_Mu%C4%9Fla", "cur": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/40/Montage_of_Ula%2C_2022.jpg/1280px-Montage_of_Ula%2C_2022.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail", "hc": 1}
+{"slug": "winchester-gb", "name": "Winchester", "admin1": "", "country": "United Kingdom", "cc": "GB", "lat": 51.0637, "lon": -1.31496, "page": "https://en.wikipedia.org/wiki/Winchester", "cur": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d2/Winchester_Montage.jpg/1280px-Winchester_Montage.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail", "hc": 1}
+{"slug": "gerik-my", "name": "Gerik", "admin1": "", "country": "Malaysia", "cc": "MY", "lat": 5.44235, "lon": 101.13629, "page": "https://en.wikipedia.org/wiki/Gerik", "cur": "https://upload.wikimedia.org/wikipedia/en/0/03/The_Seal_of_Gerik_District_Council.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 1}
+{"slug": "portoviejo-ec", "name": "Portoviejo", "admin1": "", "country": "Ecuador", "cc": "EC", "lat": -1.05385, "lon": -80.45074, "page": "https://en.wikipedia.org/wiki/Portoviejo", "cur": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a0/Collage_Portoviejo.png/1280px-Collage_Portoviejo.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail", "hc": 1}
+{"slug": "caramagna-piemonte-it", "name": "Caramagna Piemonte", "admin1": "", "country": "Italy", "cc": "IT", "lat": 44.77463, "lon": 7.73006, "page": "https://it.wikipedia.org/wiki/Caramagna_Piemonte", "cur": "https://upload.wikimedia.org/wikipedia/it/f/f4/Caramagna_Piemonte-Gonfalone.png?utm_source=it.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 1}
+{"slug": "riolunato-it", "name": "Riolunato", "admin1": "", "country": "Italy", "cc": "IT", "lat": 44.23248, "lon": 10.62486, "page": "https://it.wikipedia.org/wiki/Riolunato", "cur": "https://upload.wikimedia.org/wikipedia/it/f/f0/Riolunato-Gonfalone.png?utm_source=it.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 1}
+{"slug": "moliterno-it", "name": "Moliterno", "admin1": "", "country": "Italy", "cc": "IT", "lat": 40.20593, "lon": 15.87682, "page": "https://it.wikipedia.org/wiki/Moliterno", "cur": "https://upload.wikimedia.org/wikipedia/it/1/1b/Moliterno-Gonfalone.png?utm_source=it.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 1}
+{"slug": "cuenca-ec", "name": "Cuenca", "admin1": "", "country": "Ecuador", "cc": "EC", "lat": -2.87892, "lon": -79.02424, "page": "https://en.wikipedia.org/wiki/Cuenca%2C_Ecuador", "cur": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/87/Collage_Cuenca.png/1280px-Collage_Cuenca.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail", "hc": 1}
+{"slug": "selvazzano-dentro-it", "name": "Selvazzano Dentro", "admin1": "", "country": "Italy", "cc": "IT", "lat": 45.39056, "lon": 11.80285, "page": "https://it.wikipedia.org/wiki/Selvazzano_Dentro", "cur": "https://upload.wikimedia.org/wikipedia/it/b/b3/Selvazzano_Dentro-Gonfalone.png?utm_source=it.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 1}
+{"slug": "miskolc-hu", "name": "Miskolc", "admin1": "", "country": "Hungary", "cc": "HU", "lat": 48.06263, "lon": 20.74687, "page": "https://en.wikipedia.org/wiki/Miskolc", "cur": "https://upload.wikimedia.org/wikipedia/commons/8/80/Miskolc_Montage.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 1}
+{"slug": "vasteras-se", "name": "Västerås", "admin1": "", "country": "Sweden", "cc": "SE", "lat": 59.60984, "lon": 16.54601, "page": "https://en.wikipedia.org/wiki/V%C3%A4ster%C3%A5s", "cur": "https://upload.wikimedia.org/wikipedia/commons/c/cb/V%C3%A4ster%C3%A5s_collage_2025.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 1}
+{"slug": "muden-mosel-de", "name": "Müden (Mosel)", "admin1": "", "country": "Germany", "cc": "DE", "lat": 50.18426, "lon": 7.34002, "page": "https://en.wikipedia.org/wiki/M%C3%BCden_(Mosel)", "cur": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a9/Wappen_Mueden_Mosel.jpg/1280px-Wappen_Mueden_Mosel.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail", "hc": 1}
+{"slug": "vannes-fr", "name": "Vannes", "admin1": "", "country": "France", "cc": "FR", "lat": 47.65489, "lon": -2.75455, "page": "https://en.wikipedia.org/wiki/Vannes", "cur": "https://upload.wikimedia.org/wikipedia/commons/5/51/Vannes_montage.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 1}
+{"slug": "hamilton-nz", "name": "Hamilton", "admin1": "", "country": "New Zealand", "cc": "NZ", "lat": -37.77857, "lon": 175.27385, "page": "https://en.wikipedia.org/wiki/Hamilton%2C_New_Zealand", "cur": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9d/Hamilton_montage.jpg/1280px-Hamilton_montage.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail", "hc": 1}
+{"slug": "daytona-beach-us", "name": "Daytona Beach", "admin1": "", "country": "United States", "cc": "US", "lat": 29.23361, "lon": -81.01112, "page": "https://en.wikipedia.org/wiki/Daytona_Beach%2C_Florida", "cur": "https://upload.wikimedia.org/wikipedia/commons/d/de/DaytonaBeach_Collage-2009-26-04.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 1}
+{"slug": "palmerston-north-nz", "name": "Palmerston North", "admin1": "", "country": "New Zealand", "cc": "NZ", "lat": -40.36435, "lon": 175.57936, "page": "https://en.wikipedia.org/wiki/Palmerston_North", "cur": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e3/Palmerston_North_Collage_2015.jpg/1280px-Palmerston_North_Collage_2015.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail", "hc": 1}
+{"slug": "thurles-ie", "name": "Thurles", "admin1": "", "country": "Ireland", "cc": "IE", "lat": 52.61539, "lon": -7.77595, "page": "https://en.wikipedia.org/wiki/Thurles", "cur": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b3/ThurlesMontage.png/1280px-ThurlesMontage.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail", "hc": 1}
+{"slug": "maitland-au", "name": "Maitland", "admin1": "", "country": "Australia", "cc": "AU", "lat": -32.73047, "lon": 151.55312, "page": "https://en.wikipedia.org/wiki/Maitland,_New_South_Wales", "cur": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b6/Maitland_Photomontage.jpg/1280px-Maitland_Photomontage.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail", "hc": 1}
+{"slug": "maidstone-gb", "name": "Maidstone", "admin1": "", "country": "United Kingdom", "cc": "GB", "lat": 51.28562, "lon": 0.54616, "page": "https://en.wikipedia.org/wiki/Maidstone", "cur": "https://upload.wikimedia.org/wikipedia/commons/a/a0/Maidstone%2C_Kent_montage.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled", "hc": 1}
+{"slug": "kutchan-jp", "name": "Kutchan", "admin1": "", "country": "Japan", "cc": "JP", "lat": 42.87839, "lon": 140.70101, "page": "https://en.wikipedia.org/wiki/Kutchan", "cur": "https://upload.wikimedia.org/wikipedia/commons/4/45/Kutchan_Montage.jpg", "hc": 2}
+{"slug": "koriyama-jp", "name": "Koriyama", "admin1": "", "country": "Japan", "cc": "JP", "lat": 37.40176, "lon": 140.38767, "page": "https://en.wikipedia.org/wiki/K%C5%8Driyama", "cur": "https://upload.wikimedia.org/wikipedia/commons/4/42/Koriyama_Montage.jpg", "hc": 1}
+{"slug": "yonago-jp", "name": "Yonago", "admin1": "", "country": "Japan", "cc": "JP", "lat": 35.4259, "lon": 133.32869, "page": "https://en.wikipedia.org/wiki/Yonago", "cur": "https://upload.wikimedia.org/wikipedia/commons/8/80/Yonago_montage_2017.jpg", "hc": 1}
+{"slug": "nago-jp", "name": "Nago", "admin1": "", "country": "Japan", "cc": "JP", "lat": 26.53771, "lon": 127.93648, "page": "https://en.wikipedia.org/wiki/Nago", "cur": "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a2/Nago_montage.jpg/1280px-Nago_montage.jpg", "hc": 1}
+{"slug": "nachikatsuura-jp", "name": "Nachikatsuura", "admin1": "", "country": "Japan", "cc": "JP", "lat": 33.67641, "lon": 135.8455, "page": "https://en.wikipedia.org/wiki/Nachikatsuura", "cur": "https://upload.wikimedia.org/wikipedia/commons/4/4e/Nachikatsuura_montage.JPG", "hc": 1}
+{"slug": "shirahama-jp", "name": "Shirahama", "admin1": "", "country": "Japan", "cc": "JP", "lat": 33.67549, "lon": 135.34268, "page": "https://en.wikipedia.org/wiki/Shirahama,_Wakayama", "cur": "https://upload.wikimedia.org/wikipedia/commons/a/a5/Shirahama_montages.JPG", "hc": 1}
+{"slug": "highland-gb", "name": "Highland", "admin1": "", "country": "United Kingdom", "cc": "GB", "lat": 57.66832, "lon": -4.57097, "page": "", "cur": "", "hc": 9}
+{"slug": "pollenca-es", "name": "Pollença", "admin1": "", "country": "Spain", "cc": "ES", "lat": 39.89829, "lon": 3.06189, "page": "", "cur": "", "hc": 4}
+{"slug": "llucmajor-es", "name": "Llucmajor", "admin1": "", "country": "Spain", "cc": "ES", "lat": 39.52323, "lon": 2.68556, "page": "", "cur": "", "hc": 4}
+{"slug": "cobano-cr", "name": "Cobano", "admin1": "", "country": "Costa Rica", "cc": "CR", "lat": 9.65102, "lon": -85.17271, "page": "", "cur": "", "hc": 4}
+{"slug": "achilleioi-gr", "name": "Achilleioi", "admin1": "", "country": "Greece", "cc": "GR", "lat": 39.56442, "lon": 19.89651, "page": "", "cur": "", "hc": 4}
+{"slug": "nea-kydonia-gr", "name": "Nea Kydonia", "admin1": "", "country": "Greece", "cc": "GR", "lat": 35.51494, "lon": 23.95472, "page": "", "cur": "", "hc": 4}
+{"slug": "santa-fe-us", "name": "Santa Fe", "admin1": "", "country": "United States", "cc": "US", "lat": 35.65602, "lon": -105.92795, "page": "", "cur": "", "hc": 4}
+{"slug": "richmond-gb", "name": "Richmond", "admin1": "", "country": "United Kingdom", "cc": "GB", "lat": 54.40458, "lon": -1.8463, "page": "", "cur": "", "hc": 4}
+{"slug": "serrara-fontana-it", "name": "Serrara Fontana", "admin1": "", "country": "Italy", "cc": "IT", "lat": 40.70052, "lon": 13.88965, "page": "", "cur": "", "hc": 4}
+{"slug": "sudbury-gb", "name": "Sudbury", "admin1": "", "country": "United Kingdom", "cc": "GB", "lat": 52.09288, "lon": 0.75694, "page": "", "cur": "", "hc": 4}
+{"slug": "stanley-au", "name": "Stanley", "admin1": "", "country": "Australia", "cc": "AU", "lat": -40.76327, "lon": 145.29289, "page": "", "cur": "", "hc": 4}
+{"slug": "ballina-connaught-ie", "name": "Ballina", "admin1": "Connaught", "country": "Ireland", "cc": "IE", "lat": 54.16604, "lon": -9.37467, "page": "", "cur": "", "hc": 4}
+{"slug": "king-s-lynn-gb", "name": "King's Lynn", "admin1": "", "country": "United Kingdom", "cc": "GB", "lat": 52.84122, "lon": 0.53165, "page": "", "cur": "", "hc": 4}
+{"slug": "pals-es", "name": "Pals", "admin1": "", "country": "Spain", "cc": "ES", "lat": 41.97868, "lon": 3.16459, "page": "", "cur": "", "hc": 3}
+{"slug": "south-rhodes-gr", "name": "South Rhodes", "admin1": "", "country": "Greece", "cc": "GR", "lat": 36.04694, "lon": 27.96657, "page": "", "cur": "", "hc": 3}
+{"slug": "thinalio-gr", "name": "Thinalio", "admin1": "", "country": "Greece", "cc": "GR", "lat": 39.79568, "lon": 19.82172, "page": "", "cur": "", "hc": 3}
+{"slug": "irakleides-gr", "name": "Irakleides", "admin1": "", "country": "Greece", "cc": "GR", "lat": 36.78041, "lon": 27.11583, "page": "", "cur": "", "hc": 3}
+{"slug": "baunei-it", "name": "Baunei", "admin1": "", "country": "Italy", "cc": "IT", "lat": 39.98979, "lon": 9.68774, "page": "", "cur": "", "hc": 3}
+{"slug": "ba-fj", "name": "Ba", "admin1": "", "country": "Fiji", "cc": "FJ", "lat": -17.03198, "lon": 177.30114, "page": "", "cur": "", "hc": 3}
+{"slug": "palau-it", "name": "Palau", "admin1": "", "country": "Italy", "cc": "IT", "lat": 41.17525, "lon": 9.37089, "page": "", "cur": "", "hc": 3}
+{"slug": "capo-d-orlando-it", "name": "Capo D'Orlando", "admin1": "", "country": "Italy", "cc": "IT", "lat": 38.14882, "lon": 14.73103, "page": "", "cur": "", "hc": 3}
+{"slug": "central-coast-au", "name": "Central Coast", "admin1": "", "country": "Australia", "cc": "AU", "lat": -33.3853, "lon": 151.4312, "page": "", "cur": "", "hc": 3}
+{"slug": "groveland-us", "name": "Groveland", "admin1": "", "country": "United States", "cc": "US", "lat": 37.83391, "lon": -119.93553, "page": "", "cur": "", "hc": 3}
+{"slug": "donegal-ie", "name": "Donegal", "admin1": "", "country": "Ireland", "cc": "IE", "lat": 54.54756, "lon": -8.20955, "page": "", "cur": "", "hc": 3}
+{"slug": "alwar-sub-district-in", "name": "Alwar Sub-District", "admin1": "", "country": "India", "cc": "IN", "lat": 27.1356, "lon": 76.20985, "page": "", "cur": "", "hc": 3}
+{"slug": "saint-barthelemy-bl", "name": "Saint-Barthélemy", "admin1": "", "country": "Saint Barthélemy", "cc": "BL", "lat": 17.91475, "lon": -62.83882, "page": "", "cur": "", "hc": 3}
+{"slug": "sabinanigo-es", "name": "Sabiñánigo", "admin1": "", "country": "Spain", "cc": "ES", "lat": 42.54195, "lon": -0.3764, "page": "", "cur": "", "hc": 3}
+{"slug": "rome-au", "name": "Rome", "admin1": "", "country": "Australia", "cc": "AU", "lat": -26.31755, "lon": 148.65722, "page": "", "cur": "", "hc": 2}
+{"slug": "dimos-rethymnis-gr", "name": "Dimos Rethymnis", "admin1": "", "country": "Greece", "cc": "GR", "lat": 35.37199, "lon": 24.56089, "page": "", "cur": "", "hc": 3}
+{"slug": "lladurs-es", "name": "Lladurs", "admin1": "", "country": "Spain", "cc": "ES", "lat": 42.04987, "lon": 1.46773, "page": "", "cur": "", "hc": 2}
+{"slug": "spalding-gb", "name": "Spalding", "admin1": "", "country": "United Kingdom", "cc": "GB", "lat": 52.77426, "lon": 0.0037, "page": "", "cur": "", "hc": 2}
+{"slug": "quan-hoan-kiem-vn", "name": "Quan Hoan Kiem", "admin1": "", "country": "Viet Nam", "cc": "VN", "lat": 21.03339, "lon": 105.84955, "page": "", "cur": "", "hc": 2}
+{"slug": "sodankyla-fi", "name": "Sodankylä", "admin1": "", "country": "Finland", "cc": "FI", "lat": 67.87322, "lon": 26.99127, "page": "", "cur": "", "hc": 2}
+{"slug": "saint-paul-re", "name": "Saint-Paul", "admin1": "", "country": "Réunion", "cc": "RE", "lat": -21.09469, "lon": 55.23585, "page": "", "cur": "", "hc": 2}
+{"slug": "woodbury-us", "name": "Woodbury", "admin1": "", "country": "United States", "cc": "US", "lat": 41.17365, "lon": -73.34567, "page": "", "cur": "", "hc": 2}
+{"slug": "puigcerda-es", "name": "Puigcerdà", "admin1": "", "country": "Spain", "cc": "ES", "lat": 42.43639, "lon": 1.93545, "page": "", "cur": "", "hc": 2}
+{"slug": "bahia-ballena-cr", "name": "Bahia Ballena", "admin1": "", "country": "Costa Rica", "cc": "CR", "lat": 9.19718, "lon": -83.73201, "page": "", "cur": "", "hc": 2}
+{"slug": "colorado-cr", "name": "Colorado", "admin1": "", "country": "Costa Rica", "cc": "CR", "lat": 10.55613, "lon": -83.51096, "page": "", "cur": "", "hc": 2}
+{"slug": "dorchester-gb", "name": "Dorchester", "admin1": "", "country": "United Kingdom", "cc": "GB", "lat": 50.77779, "lon": -2.5011, "page": "", "cur": "", "hc": 2}
+{"slug": "cayo-district-bz", "name": "Cayo District", "admin1": "", "country": "Belize", "cc": "BZ", "lat": 17.1245, "lon": -88.83165, "page": "", "cur": "", "hc": 2}
+{"slug": "san-massimo-it", "name": "San Massimo", "admin1": "", "country": "Italy", "cc": "IT", "lat": 41.46253, "lon": 14.39155, "page": "", "cur": "", "hc": 2}
+{"slug": "enontekio-troms-fi", "name": "Enontekiö", "admin1": "Troms", "country": "Finland", "cc": "FI", "lat": 69.03052, "lon": 20.843, "page": "", "cur": "", "hc": 2}
+{"slug": "bijagua-cr", "name": "Bijagua", "admin1": "", "country": "Costa Rica", "cc": "CR", "lat": 10.71888, "lon": -85.03352, "page": "", "cur": "", "hc": 2}
+{"slug": "altea-es", "name": "Altea", "admin1": "", "country": "Spain", "cc": "ES", "lat": 38.61537, "lon": -0.04013, "page": "", "cur": "", "hc": 2}
+{"slug": "isle-of-skye-gb", "name": "Isle of Skye", "admin1": "", "country": "United Kingdom", "cc": "GB", "lat": 57.25702, "lon": -5.82151, "page": "", "cur": "", "hc": 2}
+{"slug": "kingston-and-saint-andrew-corporation-jm", "name": "Kingston and Saint Andrew Corporation", "admin1": "", "country": "Jamaica", "cc": "JM", "lat": 18.05665, "lon": -76.7215, "page": "", "cur": "", "hc": 2}
+{"slug": "los-cabos-mx", "name": "Los Cabos", "admin1": "", "country": "Mexico", "cc": "MX", "lat": 22.88556, "lon": -109.91508, "page": "", "cur": "", "hc": 2}
+{"slug": "aguas-negras-ec", "name": "Aguas Negras", "admin1": "", "country": "Ecuador", "cc": "EC", "lat": -0.05585, "lon": -76.16707, "page": "", "cur": "", "hc": 2}
+{"slug": "royston-gb", "name": "Royston", "admin1": "", "country": "United Kingdom", "cc": "GB", "lat": 52.10965, "lon": 0.0014, "page": "", "cur": "", "hc": 2}
+{"slug": "nusa-tenggara-west-nusa-tenggara-id", "name": "Nusa Tenggara", "admin1": "West Nusa Tenggara", "country": "Indonesia", "cc": "ID", "lat": -8.72962, "lon": 117.88681, "page": "", "cur": "", "hc": 2}
+{"slug": "newbridge-gb", "name": "Newbridge", "admin1": "", "country": "United Kingdom", "cc": "GB", "lat": 55.94362, "lon": -3.36727, "page": "", "cur": "", "hc": 2}
+{"slug": "veintisiete-de-abril-cr", "name": "Veintisiete de Abril", "admin1": "", "country": "Costa Rica", "cc": "CR", "lat": 10.18155, "lon": -85.81934, "page": "", "cur": "", "hc": 2}
+{"slug": "bilbo-es", "name": "Bilbo", "admin1": "", "country": "Spain", "cc": "ES", "lat": 43.26238, "lon": -2.92346, "page": "", "cur": "", "hc": 2}
+{"slug": "tayutic-cr", "name": "Tayutic", "admin1": "", "country": "Costa Rica", "cc": "CR", "lat": 9.81833, "lon": -83.57408, "page": "", "cur": "", "hc": 2}
+{"slug": "baa-mv", "name": "Baa", "admin1": "", "country": "Maldives", "cc": "MV", "lat": 5.15981, "lon": 73.1291, "page": "", "cur": "", "hc": 2}
+{"slug": "rodengo-it", "name": "Rodengo", "admin1": "", "country": "Italy", "cc": "IT", "lat": 46.78527, "lon": 11.69221, "page": "", "cur": "", "hc": 2}
+{"slug": "tola-ni", "name": "Tola", "admin1": "", "country": "Nicaragua", "cc": "NI", "lat": 11.42924, "lon": -86.07469, "page": "", "cur": "", "hc": 2}
+{"slug": "rocha-uy", "name": "Rocha", "admin1": "", "country": "Uruguay", "cc": "UY", "lat": -34.16189, "lon": -53.66126, "page": "", "cur": "", "hc": 2}
+{"slug": "strathcarron-gb", "name": "Strathcarron", "admin1": "", "country": "United Kingdom", "cc": "GB", "lat": 57.41334, "lon": -5.66106, "page": "", "cur": "", "hc": 2}
+{"slug": "bridport-au", "name": "Bridport", "admin1": "", "country": "Australia", "cc": "AU", "lat": -41.00242, "lon": 147.3933, "page": "", "cur": "", "hc": 2}
+{"slug": "cakaudrove-fj", "name": "Cakaudrove", "admin1": "", "country": "Fiji", "cc": "FJ", "lat": -16.75456, "lon": 179.61081, "page": "", "cur": "", "hc": 2}
+{"slug": "herefordshire-county-of-gb", "name": "Herefordshire, County of", "admin1": "", "country": "United Kingdom", "cc": "GB", "lat": 52.03431, "lon": -2.51202, "page": "", "cur": "", "hc": 2}
+{"slug": "stann-creek-district-bz", "name": "Stann Creek District", "admin1": "", "country": "Belize", "cc": "BZ", "lat": 16.57314, "lon": -88.35966, "page": "", "cur": "", "hc": 2}
+{"slug": "prince-ca", "name": "Prince", "admin1": "", "country": "Canada", "cc": "CA", "lat": 46.61702, "lon": -63.94281, "page": "", "cur": "", "hc": 2}
+{"slug": "torri-del-benaco-it", "name": "Torri del Benaco", "admin1": "", "country": "Italy", "cc": "IT", "lat": 45.63156, "lon": 10.70498, "page": "", "cur": "", "hc": 2}
+{"slug": "newport-wales-gb", "name": "Newport", "admin1": "Wales", "country": "United Kingdom", "cc": "GB", "lat": 51.78864, "lon": -3.93385, "page": "", "cur": "", "hc": 2}
+{"slug": "bagnolo-san-vito-it", "name": "Bagnolo San Vito", "admin1": "", "country": "Italy", "cc": "IT", "lat": 45.09005, "lon": 10.87672, "page": "", "cur": "", "hc": 2}
+{"slug": "praiano-it", "name": "Praiano", "admin1": "", "country": "Italy", "cc": "IT", "lat": 40.61115, "lon": 14.53296, "page": "", "cur": "", "hc": 2}
+{"slug": "sankt-blasien-de", "name": "Sankt Blasien", "admin1": "", "country": "Germany", "cc": "DE", "lat": 47.79632, "lon": 8.09844, "page": "", "cur": "", "hc": 2}
+{"slug": "santa-eularia-des-riu-es", "name": "Santa Eulària des Riu", "admin1": "", "country": "Spain", "cc": "ES", "lat": 38.99398, "lon": 1.56143, "page": "", "cur": "", "hc": 3}
+{"slug": "arkadioi-gr", "name": "Arkadioi", "admin1": "", "country": "Greece", "cc": "GR", "lat": 37.78951, "lon": 20.89892, "page": "", "cur": "", "hc": 2}
+{"slug": "cumberland-ca", "name": "Cumberland", "admin1": "", "country": "Canada", "cc": "CA", "lat": 45.40537, "lon": -64.32881, "page": "", "cur": "", "hc": 2}
+{"slug": "paquera-cr", "name": "Paquera", "admin1": "", "country": "Costa Rica", "cc": "CR", "lat": 9.84121, "lon": -84.97701, "page": "", "cur": "", "hc": 2}
+{"slug": "shefa-vu", "name": "Shefa", "admin1": "", "country": "Vanuatu", "cc": "VU", "lat": -17.73851, "lon": 168.24339, "page": "", "cur": "", "hc": 2}
+{"slug": "galle-district-lk", "name": "Galle District", "admin1": "", "country": "Sri Lanka", "cc": "LK", "lat": 6.05474, "lon": 80.29899, "page": "", "cur": "", "hc": 2}
+{"slug": "st-paul-us", "name": "St Paul", "admin1": "", "country": "United States", "cc": "US", "lat": 44.96079, "lon": -93.13168, "page": "", "cur": "", "hc": 2}
+{"slug": "torroella-de-montgri-es", "name": "Torroella de Montgrí", "admin1": "", "country": "Spain", "cc": "ES", "lat": 42.03293, "lon": 3.19292, "page": "", "cur": "", "hc": 2}
+{"slug": "leimen-de", "name": "Leimen", "admin1": "", "country": "Germany", "cc": "DE", "lat": 49.34328, "lon": 8.71799, "page": "", "cur": "", "hc": 2}
+{"slug": "rangarthing-ytra-is", "name": "Rangárþing ytra", "admin1": "", "country": "Iceland", "cc": "IS", "lat": 63.98869, "lon": -19.79309, "page": "", "cur": "", "hc": 2}
+{"slug": "belle-baie-ca", "name": "Belle-Baie", "admin1": "", "country": "Canada", "cc": "CA", "lat": 47.82377, "lon": -65.74381, "page": "", "cur": "", "hc": 2}
+{"slug": "kununurra-au", "name": "Kununurra", "admin1": "", "country": "Australia", "cc": "AU", "lat": -16.6646, "lon": 128.36072, "page": "", "cur": "", "hc": 2}
+{"slug": "willingen-de", "name": "Willingen", "admin1": "", "country": "Germany", "cc": "DE", "lat": 51.29545, "lon": 8.60983, "page": "", "cur": "", "hc": 2}
+{"slug": "curacao-cw", "name": "Curacao", "admin1": "", "country": "Curaçao", "cc": "CW", "lat": 12.21965, "lon": -69.05819, "page": "", "cur": "", "hc": 2}
+{"slug": "morpeth-gb", "name": "Morpeth", "admin1": "", "country": "United Kingdom", "cc": "GB", "lat": 55.32805, "lon": -1.61299, "page": "", "cur": "", "hc": 2}
+{"slug": "st-martin-gg", "name": "St Martin", "admin1": "", "country": "Guernsey", "cc": "GG", "lat": 49.43202, "lon": -2.56638, "page": "", "cur": "", "hc": 2}
+{"slug": "prospect-us", "name": "Prospect", "admin1": "", "country": "United States", "cc": "US", "lat": 38.34359, "lon": -85.56586, "page": "", "cur": "", "hc": 2}
+{"slug": "greenville-new-york-us", "name": "Greenville", "admin1": "New York", "country": "United States", "cc": "US", "lat": 42.38863, "lon": -74.02268, "page": "", "cur": "", "hc": 2}
+{"slug": "sankt-leonhard-in-passeier-it", "name": "Sankt Leonhard in Passeier", "admin1": "", "country": "Italy", "cc": "IT", "lat": 46.79231, "lon": 11.23633, "page": "", "cur": "", "hc": 2}
+{"slug": "pallini-gr", "name": "Pallini", "admin1": "", "country": "Greece", "cc": "GR", "lat": 40.01705, "lon": 23.52729, "page": "", "cur": "", "hc": 2}
+{"slug": "stann-creek-bz", "name": "Stann Creek", "admin1": "", "country": "Belize", "cc": "BZ", "lat": 16.57505, "lon": -88.35665, "page": "", "cur": "", "hc": 2}
+{"slug": "narok-narok-ke", "name": "Narok", "admin1": "Narok", "country": "Kenya", "cc": "KE", "lat": -1.08837, "lon": 35.86814, "page": "", "cur": "", "hc": 2}
+{"slug": "abingdon-gb", "name": "Abingdon", "admin1": "", "country": "United Kingdom", "cc": "GB", "lat": 51.64022, "lon": -1.32563, "page": "", "cur": "", "hc": 2}
+{"slug": "laganas-gr", "name": "Laganas", "admin1": "", "country": "Greece", "cc": "GR", "lat": 37.72664, "lon": 20.86403, "page": "", "cur": "", "hc": 2}
+{"slug": "quan-1-vn", "name": "Quan 1", "admin1": "", "country": "Viet Nam", "cc": "VN", "lat": 10.78194, "lon": 106.70364, "page": "", "cur": "", "hc": 2}
+{"slug": "l-ampolla-es", "name": "l'Ampolla", "admin1": "", "country": "Spain", "cc": "ES", "lat": 40.82014, "lon": 0.73045, "page": "", "cur": "", "hc": 2}
+{"slug": "moguer-es", "name": "Moguer", "admin1": "", "country": "Spain", "cc": "ES", "lat": 37.1181, "lon": -6.78517, "page": "", "cur": "", "hc": 2}
+{"slug": "solares-es", "name": "Solares", "admin1": "", "country": "Spain", "cc": "ES", "lat": 43.38629, "lon": -3.73212, "page": "", "cur": "", "hc": 2}
+{"slug": "santa-rufina-it", "name": "Santa Rufina", "admin1": "", "country": "Italy", "cc": "IT", "lat": 42.40878, "lon": 12.91565, "page": "", "cur": "", "hc": 1}
+{"slug": "alfredo-v-bonfil-mx", "name": "Alfredo V. Bonfil", "admin1": "", "country": "Mexico", "cc": "MX", "lat": 20.95745, "lon": -86.83523, "page": "", "cur": "", "hc": 2}
+{"slug": "maskall-bz", "name": "Maskall", "admin1": "", "country": "Belize", "cc": "BZ", "lat": 17.90036, "lon": -88.32817, "page": "", "cur": "", "hc": 1}
+{"slug": "distrito-ciudad-de-lujan-de-cuyo-ar", "name": "Distrito Ciudad de Luján de Cuyo", "admin1": "", "country": "Argentina", "cc": "AR", "lat": -33.03708, "lon": -68.86086, "page": "", "cur": "", "hc": 1}
+{"slug": "warpe-de", "name": "Warpe", "admin1": "", "country": "Germany", "cc": "DE", "lat": 52.74084, "lon": 9.10411, "page": "", "cur": "", "hc": 1}
+{"slug": "amco-area-metropolitana-centro-occidente-co", "name": "AMCO, Area Metropolitana Centro Occidente", "admin1": "", "country": "Colombia", "cc": "CO", "lat": 4.86595, "lon": -75.74529, "page": "", "cur": "", "hc": 1}
+{"slug": "tatla-lake-ca", "name": "Tatla Lake", "admin1": "", "country": "Canada", "cc": "CA", "lat": 51.89657, "lon": -124.4358, "page": "", "cur": "", "hc": 1}
+{"slug": "mantineia-gr", "name": "Mantineia", "admin1": "", "country": "Greece", "cc": "GR", "lat": 37.6167, "lon": 22.46697, "page": "", "cur": "", "hc": 1}
+{"slug": "edremit-tr", "name": "Edremit", "admin1": "", "country": "Türkiye", "cc": "TR", "lat": 39.58539, "lon": 26.89152, "page": "", "cur": "", "hc": 1}
+{"slug": "hochenschwand-de", "name": "Höchenschwand", "admin1": "", "country": "Germany", "cc": "DE", "lat": 47.73407, "lon": 8.16779, "page": "", "cur": "", "hc": 1}
+{"slug": "parkers-lake-us", "name": "Parkers Lake", "admin1": "", "country": "United States", "cc": "US", "lat": 36.8861, "lon": -84.3301, "page": "", "cur": "", "hc": 1}
+{"slug": "robinsonville-us", "name": "Robinsonville", "admin1": "", "country": "United States", "cc": "US", "lat": 34.84646, "lon": -90.33477, "page": "", "cur": "", "hc": 1}
+{"slug": "skaftarhreppur-is", "name": "Skaftárhreppur", "admin1": "", "country": "Iceland", "cc": "IS", "lat": 63.78633, "lon": -18.05984, "page": "", "cur": "", "hc": 1}
+{"slug": "st-michel-des-saints-ca", "name": "St-Michel-des-Saints", "admin1": "", "country": "Canada", "cc": "CA", "lat": 46.76146, "lon": -73.89289, "page": "", "cur": "", "hc": 1}
+{"slug": "cuauhtemoc-mx", "name": "Cuauhtémoc", "admin1": "", "country": "Mexico", "cc": "MX", "lat": 19.42405, "lon": -99.16495, "page": "", "cur": "", "hc": 1}
+{"slug": "distrito-tonosi-pa", "name": "Distrito Tonosí", "admin1": "", "country": "Panama", "cc": "PA", "lat": 7.25016, "lon": -80.50324, "page": "", "cur": "", "hc": 1}
+{"slug": "nhulunbuy-au", "name": "Nhulunbuy", "admin1": "", "country": "Australia", "cc": "AU", "lat": -12.0823, "lon": 136.82236, "page": "", "cur": "", "hc": 1}
+{"slug": "st-agathon-fr", "name": "St-Agathon", "admin1": "", "country": "France", "cc": "FR", "lat": 48.56044, "lon": -3.12779, "page": "", "cur": "", "hc": 1}
+{"slug": "daniels-us", "name": "Daniels", "admin1": "", "country": "United States", "cc": "US", "lat": 37.71885, "lon": -81.07284, "page": "", "cur": "", "hc": 1}
+{"slug": "nohfelden-de", "name": "Nohfelden", "admin1": "", "country": "Germany", "cc": "DE", "lat": 49.56178, "lon": 7.07289, "page": "", "cur": "", "hc": 1}
+{"slug": "sharpa-gewog-bt", "name": "Sharpa Gewog", "admin1": "", "country": "Bhutan", "cc": "BT", "lat": 27.38339, "lon": 89.47122, "page": "", "cur": "", "hc": 1}
+{"slug": "dikaio-gr", "name": "Dikaio", "admin1": "", "country": "Greece", "cc": "GR", "lat": 36.86489, "lon": 27.12755, "page": "", "cur": "", "hc": 1}
+{"slug": "queens-ca", "name": "Queens", "admin1": "", "country": "Canada", "cc": "CA", "lat": 43.95436, "lon": -64.81439, "page": "", "cur": "", "hc": 1}
+{"slug": "dimos-kentrikis-kerkyras-kai-diapontion-nison-gr", "name": "Dimos Kentrikis Kerkyras Kai Diapontion Nison", "admin1": "", "country": "Greece", "cc": "GR", "lat": 39.6661, "lon": 19.84925, "page": "", "cur": "", "hc": 1}
+{"slug": "siana-ward-ke", "name": "Siana ward", "admin1": "", "country": "Kenya", "cc": "KE", "lat": -1.51082, "lon": 35.36156, "page": "", "cur": "", "hc": 1}
+{"slug": "cisnes-cl", "name": "Cisnes", "admin1": "", "country": "Chile", "cc": "CL", "lat": -43.97093, "lon": -72.40027, "page": "", "cur": "", "hc": 1}
+{"slug": "schenectady-us", "name": "Schenectady", "admin1": "", "country": "United States", "cc": "US", "lat": 43.22836, "lon": -73.69189, "page": "", "cur": "", "hc": 1}
+{"slug": "the-municipal-district-of-adare-rathkeale-ie", "name": "The Municipal District Of Adare -- Rathkeale", "admin1": "", "country": "Ireland", "cc": "IE", "lat": 52.60371, "lon": -8.87758, "page": "", "cur": "", "hc": 1}
+{"slug": "rajkot-sub-district-in", "name": "Rajkot Sub-District", "admin1": "", "country": "India", "cc": "IN", "lat": 22.23954, "lon": 70.8964, "page": "", "cur": "", "hc": 1}
+{"slug": "talpe-lk", "name": "Talpe", "admin1": "", "country": "Sri Lanka", "cc": "LK", "lat": 6.00611, "lon": 80.2961, "page": "", "cur": "", "hc": 1}
+{"slug": "buttelborn-de", "name": "Büttelborn", "admin1": "", "country": "Germany", "cc": "DE", "lat": 49.90354, "lon": 8.52305, "page": "", "cur": "", "hc": 1}
+{"slug": "nacascolo-cr", "name": "Nacascolo", "admin1": "", "country": "Costa Rica", "cc": "CR", "lat": 10.64411, "lon": -85.64857, "page": "", "cur": "", "hc": 1}
+{"slug": "diana-mg", "name": "Diana", "admin1": "", "country": "Madagascar", "cc": "MG", "lat": -13.31325, "lon": 48.15452, "page": "", "cur": "", "hc": 1}
+{"slug": "dimos-voreias-kynourias-gr", "name": "Dimos Voreias Kynourias", "admin1": "", "country": "Greece", "cc": "GR", "lat": 37.41399, "lon": 22.76199, "page": "", "cur": "", "hc": 1}
+{"slug": "esteribar-es", "name": "Esteribar", "admin1": "", "country": "Spain", "cc": "ES", "lat": 42.93067, "lon": -1.50438, "page": "", "cur": "", "hc": 1}
+{"slug": "eldred-us", "name": "Eldred", "admin1": "", "country": "United States", "cc": "US", "lat": 41.53203, "lon": -74.92629, "page": "", "cur": "", "hc": 1}
+{"slug": "limes-es", "name": "Limés", "admin1": "", "country": "Spain", "cc": "ES", "lat": 40.10927, "lon": -5.90496, "page": "", "cur": "", "hc": 1}
+{"slug": "kamsack-ca", "name": "Kamsack", "admin1": "", "country": "Canada", "cc": "CA", "lat": 51.56499, "lon": -101.9032, "page": "", "cur": "", "hc": 1}
+{"slug": "woodside-us", "name": "Woodside", "admin1": "", "country": "United States", "cc": "US", "lat": 37.39136, "lon": -122.28576, "page": "", "cur": "", "hc": 1}
+{"slug": "manafaru-mv", "name": "Manafaru", "admin1": "", "country": "Maldives", "cc": "MV", "lat": 6.99868, "lon": 72.93909, "page": "", "cur": "", "hc": 1}
+{"slug": "new-territories-hk", "name": "New Territories", "admin1": "", "country": "Hong Kong", "cc": "HK", "lat": 22.33224, "lon": 114.26635, "page": "", "cur": "", "hc": 1}
+{"slug": "bejuco-cr", "name": "Bejuco", "admin1": "", "country": "Costa Rica", "cc": "CR", "lat": 9.78929, "lon": -85.27534, "page": "", "cur": "", "hc": 1}
+{"slug": "san-giovanni-lupatoto-it", "name": "San Giovanni Lupatoto", "admin1": "", "country": "Italy", "cc": "IT", "lat": 45.39886, "lon": 11.0159, "page": "", "cur": "", "hc": 1}
+{"slug": "aksu-tr", "name": "Aksu", "admin1": "", "country": "Türkiye", "cc": "TR", "lat": 36.85549, "lon": 30.86396, "page": "", "cur": "", "hc": 1}
+{"slug": "woodburn-north-au", "name": "Woodburn (North)", "admin1": "", "country": "Australia", "cc": "AU", "lat": -29.07178, "lon": 153.34309, "page": "", "cur": "", "hc": 1}
+{"slug": "bahia-de-banderas-mx", "name": "Bahía de Banderas", "admin1": "", "country": "Mexico", "cc": "MX", "lat": 22.9813, "lon": -109.76394, "page": "", "cur": "", "hc": 1}
+{"slug": "mulberry-us", "name": "Mulberry", "admin1": "", "country": "United States", "cc": "US", "lat": 37.545, "lon": -94.65246, "page": "", "cur": "", "hc": 1}
+{"slug": "hicaco-pa", "name": "Hicaco", "admin1": "", "country": "Panama", "cc": "PA", "lat": 7.67881, "lon": -81.20515, "page": "", "cur": "", "hc": 1}
+{"slug": "naumburg-de", "name": "Naumburg", "admin1": "", "country": "Germany", "cc": "DE", "lat": 51.24983, "lon": 9.1658, "page": "", "cur": "", "hc": 1}
+{"slug": "acton-park-au", "name": "Acton Park", "admin1": "", "country": "Australia", "cc": "AU", "lat": -33.77341, "lon": 115.36731, "page": "", "cur": "", "hc": 1}
+{"slug": "valentano-it", "name": "Valentano", "admin1": "", "country": "Italy", "cc": "IT", "lat": 42.60898, "lon": 11.77603, "page": "", "cur": "", "hc": 1}
+{"slug": "velies-gr", "name": "Velies", "admin1": "", "country": "Greece", "cc": "GR", "lat": 36.71108, "lon": 22.94648, "page": "", "cur": "", "hc": 1}
+{"slug": "padang-id", "name": "Padang", "admin1": "", "country": "Indonesia", "cc": "ID", "lat": -1.77883, "lon": 99.24663, "page": "", "cur": "", "hc": 1}
+{"slug": "thi-xa-dien-ban-vn", "name": "Thi Xa Dien Ban", "admin1": "", "country": "Viet Nam", "cc": "VN", "lat": 15.93224, "lon": 108.31339, "page": "", "cur": "", "hc": 1}
+{"slug": "streamsong-us", "name": "Streamsong", "admin1": "", "country": "United States", "cc": "US", "lat": 27.68819, "lon": -81.94013, "page": "", "cur": "", "hc": 1}
+{"slug": "petersburg-indiana-us", "name": "Petersburg", "admin1": "Indiana", "country": "United States", "cc": "US", "lat": 39.09065, "lon": -84.80772, "page": "", "cur": "", "hc": 1}
+{"slug": "irving-us", "name": "Irving", "admin1": "", "country": "United States", "cc": "US", "lat": 42.56437, "lon": -79.13822, "page": "", "cur": "", "hc": 0}
+{"slug": "milovaig-gb", "name": "Milovaig", "admin1": "", "country": "United Kingdom", "cc": "GB", "lat": 57.4521, "lon": -6.75175, "page": "", "cur": "", "hc": 1}
+{"slug": "eydhafushi-mv", "name": "Eydhafushi", "admin1": "", "country": "Maldives", "cc": "MV", "lat": 5.28617, "lon": 73.11228, "page": "", "cur": "", "hc": 1}
+{"slug": "san-lorenzo-cr", "name": "San Lorenzo", "admin1": "", "country": "Costa Rica", "cc": "CR", "lat": 10.27215, "lon": -84.52392, "page": "", "cur": "", "hc": 1}
+{"slug": "nadroga-navosa-fj", "name": "Nadroga-Navosa", "admin1": "", "country": "Fiji", "cc": "FJ", "lat": -17.78093, "lon": 177.18824, "page": "", "cur": "", "hc": 1}
+{"slug": "patra-gr", "name": "Patra", "admin1": "", "country": "Greece", "cc": "GR", "lat": 38.29206, "lon": 21.76718, "page": "", "cur": "", "hc": 1}
+{"slug": "kodaikanal-sub-district-in", "name": "Kodaikanal Sub-District", "admin1": "", "country": "India", "cc": "IN", "lat": 9.55403, "lon": 78.34969, "page": "", "cur": "", "hc": 1}
+{"slug": "garrigues-ste-eulalie-fr", "name": "Garrigues-Ste-Eulalie", "admin1": "", "country": "France", "cc": "FR", "lat": 43.99326, "lon": 4.30612, "page": "", "cur": "", "hc": 1}
+{"slug": "la-somone-sn", "name": "La Somone", "admin1": "", "country": "Senegal", "cc": "SN", "lat": 14.49092, "lon": -17.08518, "page": "", "cur": "", "hc": 1}
+{"slug": "martin-de-yeltes-es", "name": "Martín de Yeltes", "admin1": "", "country": "Spain", "cc": "ES", "lat": 40.48868, "lon": -6.10757, "page": "", "cur": "", "hc": 1}
+{"slug": "tamarindos-es", "name": "Tamarindos", "admin1": "", "country": "Spain", "cc": "ES", "lat": 40.39212, "lon": 0.41301, "page": "", "cur": "", "hc": 1}
+{"slug": "ardmalin-ed-ie", "name": "Ardmalin ED", "admin1": "", "country": "Ireland", "cc": "IE", "lat": 55.35385, "lon": -7.34081, "page": "", "cur": "", "hc": 1}
+{"slug": "st-wenceslas-ca", "name": "St-Wenceslas", "admin1": "", "country": "Canada", "cc": "CA", "lat": 46.15784, "lon": -72.33519, "page": "", "cur": "", "hc": 1}
+{"slug": "chavannes-pres-renes-ch", "name": "Chavannes-Près-Renes", "admin1": "", "country": "Switzerland", "cc": "CH", "lat": 46.53278, "lon": 6.574, "page": "", "cur": "", "hc": 1}
+{"slug": "hanstedt-de", "name": "Hanstedt", "admin1": "", "country": "Germany", "cc": "DE", "lat": 53.25811, "lon": 10.01926, "page": "", "cur": "", "hc": 1}
+{"slug": "northeastern-ontario-ca", "name": "Northeastern Ontario", "admin1": "", "country": "Canada", "cc": "CA", "lat": 46.01013, "lon": -81.76567, "page": "", "cur": "", "hc": 1}
+{"slug": "burdett-us", "name": "Burdett", "admin1": "", "country": "United States", "cc": "US", "lat": 42.47126, "lon": -76.85552, "page": "", "cur": "", "hc": 1}
+{"slug": "grande-pointe-aux-piments-mu", "name": "Grande Pointe aux Piments", "admin1": "", "country": "Mauritius", "cc": "MU", "lat": -20.08681, "lon": 57.51627, "page": "", "cur": "", "hc": 1}
+{"slug": "tierra-oscura-pa", "name": "Tierra Oscura", "admin1": "", "country": "Panama", "cc": "PA", "lat": 9.23818, "lon": -82.22098, "page": "", "cur": "", "hc": 1}
+{"slug": "valladolid-mx", "name": "Valladolid", "admin1": "", "country": "Mexico", "cc": "MX", "lat": 20.84147, "lon": -88.01096, "page": "", "cur": "", "hc": 1}
+{"slug": "pont-de-molins-es", "name": "Pont de Molins", "admin1": "", "country": "Spain", "cc": "ES", "lat": 42.31856, "lon": 2.90462, "page": "", "cur": "", "hc": 1}
+{"slug": "plymouth-minnesota-us", "name": "Plymouth", "admin1": "Minnesota", "country": "United States", "cc": "US", "lat": 45.01607, "lon": -93.45248, "page": "", "cur": "", "hc": 1}
+{"slug": "marling-it", "name": "Marling", "admin1": "", "country": "Italy", "cc": "IT", "lat": 46.65951, "lon": 11.13713, "page": "", "cur": "", "hc": 1}
+{"slug": "jangchen-koomboo-bt", "name": "Jangchen Koomboo", "admin1": "", "country": "Bhutan", "cc": "BT", "lat": 27.49219, "lon": 90.16589, "page": "", "cur": "", "hc": 1}
+{"slug": "waldoboro-us", "name": "Waldoboro", "admin1": "", "country": "United States", "cc": "US", "lat": 44.09653, "lon": -69.38348, "page": "", "cur": "", "hc": 1}
+{"slug": "rio-naranjo-cr", "name": "Río Naranjo", "admin1": "", "country": "Costa Rica", "cc": "CR", "lat": 10.66279, "lon": -85.09531, "page": "", "cur": "", "hc": 1}
+{"slug": "peruibe-br", "name": "Peruíbe", "admin1": "", "country": "Brazil", "cc": "BR", "lat": -24.10692, "lon": -46.64146, "page": "", "cur": "", "hc": 1}
+{"slug": "batesville-us", "name": "Batesville", "admin1": "", "country": "United States", "cc": "US", "lat": 39.37734, "lon": -85.16138, "page": "", "cur": "", "hc": 1}
+{"slug": "tempate-distric-cr", "name": "Tempate (Distric)", "admin1": "", "country": "Costa Rica", "cc": "CR", "lat": 10.4783, "lon": -85.7846, "page": "", "cur": "", "hc": 1}
+{"slug": "dragonea-it", "name": "Dragonea", "admin1": "", "country": "Italy", "cc": "IT", "lat": 40.68889, "lon": 14.71408, "page": "", "cur": "", "hc": 1}
+{"slug": "mchenry-us", "name": "McHenry", "admin1": "", "country": "United States", "cc": "US", "lat": 39.55669, "lon": -79.35748, "page": "", "cur": "", "hc": 1}
+{"slug": "highampton-gb", "name": "Highampton", "admin1": "", "country": "United Kingdom", "cc": "GB", "lat": 50.82806, "lon": -4.13704, "page": "", "cur": "", "hc": 1}
+{"slug": "poste-de-flacq-mu", "name": "Poste de Flacq", "admin1": "", "country": "Mauritius", "cc": "MU", "lat": -20.1135, "lon": 57.74947, "page": "", "cur": "", "hc": 1}
+{"slug": "schomberg-de", "name": "Schömberg", "admin1": "", "country": "Germany", "cc": "DE", "lat": 48.80555, "lon": 8.69144, "page": "", "cur": "", "hc": 1}
+{"slug": "weiler-bei-monzingen-de", "name": "Weiler bei Monzingen", "admin1": "", "country": "Germany", "cc": "DE", "lat": 49.80866, "lon": 7.5596, "page": "", "cur": "", "hc": 1}
+{"slug": "neo-chorio-cy", "name": "Neo Chorio", "admin1": "", "country": "Cyprus", "cc": "CY", "lat": 35.04352, "lon": 32.37043, "page": "", "cur": "", "hc": 1}
+{"slug": "pinto-cl", "name": "Pinto", "admin1": "", "country": "Chile", "cc": "CL", "lat": -36.91504, "lon": -71.49359, "page": "", "cur": "", "hc": 1}
+{"slug": "dimotiki-enotita-sithonias-gr", "name": "Dimotiki Enotita Sithonias", "admin1": "", "country": "Greece", "cc": "GR", "lat": 40.22798, "lon": 23.62861, "page": "", "cur": "", "hc": 1}
+{"slug": "afantou-gr", "name": "Afantou", "admin1": "", "country": "Greece", "cc": "GR", "lat": 36.25088, "lon": 28.15701, "page": "", "cur": "", "hc": 1}
+{"slug": "quan-7-vn", "name": "Quan 7", "admin1": "", "country": "Viet Nam", "cc": "VN", "lat": 10.72453, "lon": 106.71991, "page": "", "cur": "", "hc": 1}
+{"slug": "ampitiya-south-lk", "name": "Ampitiya South", "admin1": "", "country": "Sri Lanka", "cc": "LK", "lat": 7.28517, "lon": 80.64611, "page": "", "cur": "", "hc": 1}
+{"slug": "davis-us", "name": "Davis", "admin1": "", "country": "United States", "cc": "US", "lat": 39.01904, "lon": -79.42175, "page": "", "cur": "", "hc": 1}
+{"slug": "alberta-ca", "name": "Alberta", "admin1": "", "country": "Canada", "cc": "CA", "lat": 49.05849, "lon": -113.90388, "page": "", "cur": "", "hc": 1}
+{"slug": "vohrenbach-de", "name": "Vöhrenbach", "admin1": "", "country": "Germany", "cc": "DE", "lat": 48.04604, "lon": 8.30354, "page": "", "cur": "", "hc": 1}
+{"slug": "st-benoit-du-sault-fr", "name": "St-Benoît-Du-Sault", "admin1": "", "country": "France", "cc": "FR", "lat": 46.44021, "lon": 1.38923, "page": "", "cur": "", "hc": 1}
+{"slug": "sardinal-cr", "name": "Sardinal", "admin1": "", "country": "Costa Rica", "cc": "CR", "lat": 10.57778, "lon": -85.67654, "page": "", "cur": "", "hc": 1}
+{"slug": "dimos-androu-gr", "name": "Dimos Androu", "admin1": "", "country": "Greece", "cc": "GR", "lat": 37.89107, "lon": 24.94606, "page": "", "cur": "", "hc": 1}
+{"slug": "mollet-del-valles-es", "name": "Mollet del Vallès", "admin1": "", "country": "Spain", "cc": "ES", "lat": 41.5417, "lon": 2.22299, "page": "", "cur": "", "hc": 1}
+{"slug": "san-onofre-co", "name": "San Onofre", "admin1": "", "country": "Colombia", "cc": "CO", "lat": 9.78349, "lon": -75.87062, "page": "", "cur": "", "hc": 1}
+{"slug": "nurmaa-fi", "name": "Nurmaa", "admin1": "", "country": "Finland", "cc": "FI", "lat": 61.28956, "lon": 26.66525, "page": "", "cur": "", "hc": 1}
+{"slug": "val-masino-it", "name": "Val Masino", "admin1": "", "country": "Italy", "cc": "IT", "lat": 46.24216, "lon": 9.62811, "page": "", "cur": "", "hc": 1}
+{"slug": "vadodara-sub-district-in", "name": "Vadodara Sub-District", "admin1": "", "country": "India", "cc": "IN", "lat": 21.9854, "lon": 73.44625, "page": "", "cur": "", "hc": 1}
+{"slug": "siderno-it", "name": "Siderno", "admin1": "", "country": "Italy", "cc": "IT", "lat": 38.25396, "lon": 16.28092, "page": "", "cur": "", "hc": 1}
+{"slug": "san-pawl-il-bahar-mt", "name": "San Pawl il-Baħar", "admin1": "", "country": "Malta", "cc": "MT", "lat": 35.94691, "lon": 14.41218, "page": "", "cur": "", "hc": 1}
+{"slug": "sierpe-cr", "name": "Sierpe", "admin1": "", "country": "Costa Rica", "cc": "CR", "lat": 8.68917, "lon": -83.66276, "page": "", "cur": "", "hc": 1}
+{"slug": "wirral-gb", "name": "Wirral", "admin1": "", "country": "United Kingdom", "cc": "GB", "lat": 53.39145, "lon": -3.18399, "page": "", "cur": "", "hc": 1}
+{"slug": "sveitarfelagid-hornafjordur-is", "name": "Sveitarfélagið Hornafjörður", "admin1": "", "country": "Iceland", "cc": "IS", "lat": 64.3029, "lon": -15.2104, "page": "", "cur": "", "hc": 1}
+{"slug": "rosario-ph", "name": "Rosario", "admin1": "", "country": "Philippines", "cc": "PH", "lat": 13.84011, "lon": 121.17018, "page": "", "cur": "", "hc": 1}
+{"slug": "caorle-trentino-alto-adige-it", "name": "Caorle", "admin1": "Trentino-Alto Adige", "country": "Italy", "cc": "IT", "lat": 45.88271, "lon": 10.85368, "page": "", "cur": "", "hc": 1}
+{"slug": "montreat-us", "name": "Montreat", "admin1": "", "country": "United States", "cc": "US", "lat": 35.64782, "lon": -82.29925, "page": "", "cur": "", "hc": 1}
+{"slug": "dimotiki-enotita-leonidiou-gr", "name": "Dimotiki Enotita Leonidiou", "admin1": "", "country": "Greece", "cc": "GR", "lat": 37.19183, "lon": 22.90697, "page": "", "cur": "", "hc": 1}
+{"slug": "soucheres-basses-it", "name": "Souchères-Basses", "admin1": "", "country": "Italy", "cc": "IT", "lat": 45.04081, "lon": 6.97837, "page": "", "cur": "", "hc": 1}
+{"slug": "waimate-nz", "name": "Waimate", "admin1": "", "country": "New Zealand", "cc": "NZ", "lat": -44.63244, "lon": 171.14088, "page": "", "cur": "", "hc": 1}
+{"slug": "minburn-county-no-27-ca", "name": "Minburn County No 27", "admin1": "", "country": "Canada", "cc": "CA", "lat": 53.36043, "lon": -111.60757, "page": "", "cur": "", "hc": 1}
+{"slug": "tongeren-borgloon-be", "name": "Tongeren-Borgloon", "admin1": "", "country": "Belgium", "cc": "BE", "lat": 50.78456, "lon": 5.471, "page": "", "cur": "", "hc": 1}
+{"slug": "east-new-britain-province-pg", "name": "East New Britain Province", "admin1": "", "country": "Papua New Guinea", "cc": "PG", "lat": -4.19975, "lon": 152.18028, "page": "", "cur": "", "hc": 1}
+{"slug": "andrekareka-mg", "name": "Andrekareka", "admin1": "", "country": "Madagascar", "cc": "MG", "lat": -13.44992, "lon": 48.33115, "page": "", "cur": "", "hc": 1}
+{"slug": "long-barn-us", "name": "Long Barn", "admin1": "", "country": "United States", "cc": "US", "lat": 38.09542, "lon": -120.12724, "page": "", "cur": "", "hc": 1}
+{"slug": "witzenberg-local-municipality-za", "name": "Witzenberg Local Municipality", "admin1": "", "country": "South Africa", "cc": "ZA", "lat": -33.25142, "lon": 19.11359, "page": "", "cur": "", "hc": 1}
+{"slug": "bwejuu-tz", "name": "Bwejuu", "admin1": "", "country": "Tanzania, United Republic of", "cc": "TZ", "lat": -6.20301, "lon": 39.53444, "page": "", "cur": "", "hc": 1}
+{"slug": "puerto-cortes-cr", "name": "Puerto Cortes", "admin1": "", "country": "Costa Rica", "cc": "CR", "lat": 9.06853, "lon": -83.64878, "page": "", "cur": "", "hc": 1}
+{"slug": "baru-cr", "name": "Barú", "admin1": "", "country": "Costa Rica", "cc": "CR", "lat": 9.31643, "lon": -83.83211, "page": "", "cur": "", "hc": 1}
+{"slug": "gurteen-ie", "name": "Gurteen", "admin1": "", "country": "Ireland", "cc": "IE", "lat": 52.27714, "lon": -7.63405, "page": "", "cur": "", "hc": 1}
+{"slug": "st-cirgues-en-montagne-fr", "name": "St-Cirgues-En-Montagne", "admin1": "", "country": "France", "cc": "FR", "lat": 44.75424, "lon": 4.09581, "page": "", "cur": "", "hc": 1}
+{"slug": "savegre-de-aguirre-cr", "name": "Savegre de Aguirre", "admin1": "", "country": "Costa Rica", "cc": "CR", "lat": 9.31614, "lon": -83.89846, "page": "", "cur": "", "hc": 1}
+{"slug": "nambiti-game-reserve-za", "name": "Nambiti Game Reserve", "admin1": "", "country": "South Africa", "cc": "ZA", "lat": -28.4406, "lon": 30.0189, "page": "", "cur": "", "hc": 1}
+{"slug": "idleyld-park-us", "name": "Idleyld Park", "admin1": "", "country": "United States", "cc": "US", "lat": 43.34068, "lon": -122.7436, "page": "", "cur": "", "hc": 1}
+{"slug": "milki-pl", "name": "Miłki", "admin1": "", "country": "Poland", "cc": "PL", "lat": 53.88966, "lon": 21.9642, "page": "", "cur": "", "hc": 1}
+{"slug": "lakeville-us", "name": "Lakeville", "admin1": "", "country": "United States", "cc": "US", "lat": 41.93157, "lon": -73.36663, "page": "", "cur": "", "hc": 1}
+{"slug": "merelbeke-melle-be", "name": "Merelbeke-Melle", "admin1": "", "country": "Belgium", "cc": "BE", "lat": 51.01678, "lon": 3.78199, "page": "", "cur": "", "hc": 1}
+{"slug": "clarenville-ca", "name": "Clarenville", "admin1": "", "country": "Canada", "cc": "CA", "lat": 48.14905, "lon": -53.97312, "page": "", "cur": "", "hc": 1}
+{"slug": "rabland-it", "name": "Rabland", "admin1": "", "country": "Italy", "cc": "IT", "lat": 46.67216, "lon": 11.06277, "page": "", "cur": "", "hc": 1}
+{"slug": "scottsville-us", "name": "Scottsville", "admin1": "", "country": "United States", "cc": "US", "lat": 37.95812, "lon": -78.46533, "page": "", "cur": "", "hc": 1}
+{"slug": "coniston-gb", "name": "Coniston", "admin1": "", "country": "United Kingdom", "cc": "GB", "lat": 51.09916, "lon": 1.12117, "page": "", "cur": "", "hc": 1}
+{"slug": "cederberg-local-municipality-za", "name": "Cederberg Local Municipality", "admin1": "", "country": "South Africa", "cc": "ZA", "lat": -31.86025, "lon": 18.98266, "page": "", "cur": "", "hc": 1}
+{"slug": "vimercate-it", "name": "Vimercate", "admin1": "", "country": "Italy", "cc": "IT", "lat": 45.59674, "lon": 9.36171, "page": "", "cur": "", "hc": 1}
+{"slug": "maruleng-local-municipality-za", "name": "Maruleng Local Municipality", "admin1": "", "country": "South Africa", "cc": "ZA", "lat": -24.19818, "lon": 30.88698, "page": "", "cur": "", "hc": 1}
+{"slug": "richmond-downs-nz", "name": "Richmond Downs", "admin1": "", "country": "New Zealand", "cc": "NZ", "lat": -37.7332, "lon": 175.69805, "page": "", "cur": "", "hc": 1}
+{"slug": "shahapur-in", "name": "Shahapur", "admin1": "", "country": "India", "cc": "IN", "lat": 19.35465, "lon": 73.52016, "page": "", "cur": "", "hc": 1}
+{"slug": "magharibi-a-tz", "name": "Magharibi A", "admin1": "", "country": "Tanzania, United Republic of", "cc": "TZ", "lat": -6.07476, "lon": 39.21256, "page": "", "cur": "", "hc": 1}
+{"slug": "tenants-harbor-us", "name": "Tenants Harbor", "admin1": "", "country": "United States", "cc": "US", "lat": 43.9658, "lon": -69.2083, "page": "", "cur": "", "hc": 1}
+{"slug": "engaruka-tz", "name": "Engaruka", "admin1": "", "country": "Tanzania, United Republic of", "cc": "TZ", "lat": -3.35729, "lon": 36.69844, "page": "", "cur": "", "hc": 1}
+{"slug": "acraquia-pe", "name": "Acraquia", "admin1": "", "country": "Peru", "cc": "PE", "lat": -12.39535, "lon": -74.91211, "page": "", "cur": "", "hc": 1}
+{"slug": "grafendhron-de", "name": "Gräfendhron", "admin1": "", "country": "Germany", "cc": "DE", "lat": 49.79416, "lon": 6.99213, "page": "", "cur": "", "hc": 1}
+{"slug": "castillejo-de-robledo-es", "name": "Castillejo de Robledo", "admin1": "", "country": "Spain", "cc": "ES", "lat": 41.55942, "lon": -3.49774, "page": "", "cur": "", "hc": 1}
+{"slug": "warora-in", "name": "Warora", "admin1": "", "country": "India", "cc": "IN", "lat": 20.4291, "lon": 79.15237, "page": "", "cur": "", "hc": 1}
+{"slug": "leykimmaioi-gr", "name": "Leykimmaioi", "admin1": "", "country": "Greece", "cc": "GR", "lat": 39.38634, "lon": 20.10772, "page": "", "cur": "", "hc": 1}
+{"slug": "tver-ru", "name": "Tver", "admin1": "", "country": "Russian Federation", "cc": "RU", "lat": 56.59481, "lon": 36.52133, "page": "", "cur": "", "hc": 1}
+{"slug": "east-middlebury-us", "name": "East Middlebury", "admin1": "", "country": "United States", "cc": "US", "lat": 43.97153, "lon": -73.09211, "page": "", "cur": "", "hc": 1}
+{"slug": "almudevar-es", "name": "Almudévar", "admin1": "", "country": "Spain", "cc": "ES", "lat": 42.04296, "lon": -0.58005, "page": "", "cur": "", "hc": 1}
+{"slug": "jay-us", "name": "Jay", "admin1": "", "country": "United States", "cc": "US", "lat": 36.43136, "lon": -94.781, "page": "", "cur": "", "hc": 1}
+{"slug": "varmdo-se", "name": "Värmdö", "admin1": "", "country": "Sweden", "cc": "SE", "lat": 59.40036, "lon": 18.44231, "page": "", "cur": "", "hc": 1}
+{"slug": "garita-cr", "name": "Garita", "admin1": "", "country": "Costa Rica", "cc": "CR", "lat": 10.00995, "lon": -84.27383, "page": "", "cur": "", "hc": 1}
+{"slug": "trou-d-eau-douce-vca-mu", "name": "Trou D'Eau Douce Vca", "admin1": "", "country": "Mauritius", "cc": "MU", "lat": -20.23714, "lon": 57.80045, "page": "", "cur": "", "hc": 1}
+{"slug": "tavagnacco-it", "name": "Tavagnacco", "admin1": "", "country": "Italy", "cc": "IT", "lat": 46.11169, "lon": 13.21401, "page": "", "cur": "", "hc": 1}
+{"slug": "la-velilla-es", "name": "La Velilla", "admin1": "", "country": "Spain", "cc": "ES", "lat": 41.14222, "lon": -3.82527, "page": "", "cur": "", "hc": 1}
+{"slug": "braintree-gb", "name": "Braintree", "admin1": "", "country": "United Kingdom", "cc": "GB", "lat": 51.94825, "lon": 0.43683, "page": "", "cur": "", "hc": 1}
+{"slug": "middletown-pennsylvania-us", "name": "Middletown", "admin1": "Pennsylvania", "country": "United States", "cc": "US", "lat": 40.22702, "lon": -76.79441, "page": "", "cur": "", "hc": 1}
+{"slug": "low-lands-sx", "name": "Low Lands", "admin1": "", "country": "Sint Maarten (Dutch part)", "cc": "SX", "lat": 18.04177, "lon": -63.12125, "page": "", "cur": "", "hc": 1}
+{"slug": "rosta-it", "name": "Rosta", "admin1": "", "country": "Italy", "cc": "IT", "lat": 45.06963, "lon": 7.46494, "page": "", "cur": "", "hc": 1}
+{"slug": "phagwara-in", "name": "Phagwara", "admin1": "", "country": "India", "cc": "IN", "lat": 31.23001, "lon": 75.7898, "page": "", "cur": "", "hc": 1}
+{"slug": "gazi-gr", "name": "Gazi", "admin1": "", "country": "Greece", "cc": "GR", "lat": 35.41491, "lon": 25.01871, "page": "", "cur": "", "hc": 1}
+{"slug": "oristano-it", "name": "Oristano", "admin1": "", "country": "Italy", "cc": "IT", "lat": 39.90447, "lon": 8.58603, "page": "", "cur": "", "hc": 1}
+{"slug": "upper-marlboro-us", "name": "Upper Marlboro", "admin1": "", "country": "United States", "cc": "US", "lat": 38.88029, "lon": -76.80776, "page": "", "cur": "", "hc": 1}
+{"slug": "faber-us", "name": "Faber", "admin1": "", "country": "United States", "cc": "US", "lat": 37.86934, "lon": -78.85153, "page": "", "cur": "", "hc": 1}
+{"slug": "graun-im-vinschgau-it", "name": "Graun Im Vinschgau", "admin1": "", "country": "Italy", "cc": "IT", "lat": 46.83714, "lon": 10.65402, "page": "", "cur": "", "hc": 1}
+{"slug": "mc-gregor-us", "name": "Mc Gregor", "admin1": "", "country": "United States", "cc": "US", "lat": 43.02504, "lon": -91.17439, "page": "", "cur": "", "hc": 0}
+{"slug": "inlet-beach-us", "name": "Inlet Beach", "admin1": "", "country": "United States", "cc": "US", "lat": 30.29726, "lon": -86.0401, "page": "", "cur": "", "hc": 1}
+{"slug": "old-forge-us", "name": "Old Forge", "admin1": "", "country": "United States", "cc": "US", "lat": 43.75841, "lon": -74.85886, "page": "", "cur": "", "hc": 1}
+{"slug": "ostrhauderfehn-de", "name": "Ostrhauderfehn", "admin1": "", "country": "Germany", "cc": "DE", "lat": 53.16222, "lon": 7.62158, "page": "", "cur": "", "hc": 1}
+{"slug": "kullu-sub-district-in", "name": "Kullu Sub-District", "admin1": "", "country": "India", "cc": "IN", "lat": 32.11174, "lon": 77.16501, "page": "", "cur": "", "hc": 1}
+{"slug": "aurora-us", "name": "Aurora", "admin1": "", "country": "United States", "cc": "US", "lat": 39.73953, "lon": -104.82182, "page": "", "cur": "", "hc": 1}
+{"slug": "yaddehimulla-lk", "name": "Yaddehimulla", "admin1": "", "country": "Sri Lanka", "cc": "LK", "lat": 6.00821, "lon": 80.25122, "page": "", "cur": "", "hc": 1}
+{"slug": "bengkayang-id", "name": "Bengkayang", "admin1": "", "country": "Indonesia", "cc": "ID", "lat": 0.70598, "lon": 108.89504, "page": "", "cur": "", "hc": 1}
+{"slug": "inverness-ca", "name": "Inverness", "admin1": "", "country": "Canada", "cc": "CA", "lat": 46.01274, "lon": -61.52709, "page": "", "cur": "", "hc": 1}
+{"slug": "san-fiorano-it", "name": "San Fiorano", "admin1": "", "country": "Italy", "cc": "IT", "lat": 45.13587, "lon": 9.72346, "page": "", "cur": "", "hc": 1}
+{"slug": "arusha-mara-tz", "name": "Arusha", "admin1": "Mara", "country": "Tanzania, United Republic of", "cc": "TZ", "lat": -2.43435, "lon": 34.88888, "page": "", "cur": "", "hc": 1}
+{"slug": "western-sb", "name": "Western", "admin1": "", "country": "Solomon Islands", "cc": "SB", "lat": -8.77055, "lon": 158.21359, "page": "", "cur": "", "hc": 1}
+{"slug": "distrito-las-paredes-ar", "name": "Distrito Las Paredes", "admin1": "", "country": "Argentina", "cc": "AR", "lat": -34.58948, "lon": -68.38277, "page": "", "cur": "", "hc": 1}
+{"slug": "st-pierre-jolys-ca", "name": "St-Pierre-Jolys", "admin1": "", "country": "Canada", "cc": "CA", "lat": 49.44025, "lon": -96.98654, "page": "", "cur": "", "hc": 1}
+{"slug": "breno-it", "name": "Breno", "admin1": "", "country": "Italy", "cc": "IT", "lat": 45.92169, "lon": 10.45716, "page": "", "cur": "", "hc": 1}
+{"slug": "amirante-islands-sc", "name": "Amirante Islands", "admin1": "", "country": "Seychelles", "cc": "SC", "lat": -5.69736, "lon": 53.65109, "page": "", "cur": "", "hc": 1}
+{"slug": "kithalella-lk", "name": "Kithalella", "admin1": "", "country": "Sri Lanka", "cc": "LK", "lat": 6.86971, "lon": 81.04173, "page": "", "cur": "", "hc": 1}
+{"slug": "kings-ca", "name": "Kings", "admin1": "", "country": "Canada", "cc": "CA", "lat": 46.46143, "lon": -62.29119, "page": "", "cur": "", "hc": 1}
+{"slug": "ternate-it", "name": "Ternate", "admin1": "", "country": "Italy", "cc": "IT", "lat": 45.77992, "lon": 8.69797, "page": "", "cur": "", "hc": 1}
+{"slug": "stora-fro-se", "name": "Stora Frö", "admin1": "", "country": "Sweden", "cc": "SE", "lat": 56.5744, "lon": 16.41046, "page": "", "cur": "", "hc": 1}
+{"slug": "hangzhou-cn", "name": "Hangzhou", "admin1": "", "country": "China", "cc": "CN", "lat": 29.5871, "lon": 119.09504, "page": "", "cur": "", "hc": 1}
+{"slug": "nusa-tenggara-east-nusa-tenggara-id", "name": "Nusa Tenggara", "admin1": "East Nusa Tenggara", "country": "Indonesia", "cc": "ID", "lat": -8.51677, "lon": 119.71445, "page": "", "cur": "", "hc": 1}
+{"slug": "konigsheim-de", "name": "Königsheim", "admin1": "", "country": "Germany", "cc": "DE", "lat": 48.10093, "lon": 8.86169, "page": "", "cur": "", "hc": 1}
+{"slug": "bethesda-us", "name": "Bethesda", "admin1": "", "country": "United States", "cc": "US", "lat": 39.00687, "lon": -77.16171, "page": "", "cur": "", "hc": 1}
+{"slug": "savegre-cr", "name": "Savegre", "admin1": "", "country": "Costa Rica", "cc": "CR", "lat": 9.27122, "lon": -83.88106, "page": "", "cur": "", "hc": 1}
+{"slug": "san-gabriele-it", "name": "San Gabriele", "admin1": "", "country": "Italy", "cc": "IT", "lat": 44.66702, "lon": 11.58219, "page": "", "cur": "", "hc": 1}
+{"slug": "villa-el-carmen-municipio-ni", "name": "Villa El Carmen (Municipio)", "admin1": "", "country": "Nicaragua", "cc": "NI", "lat": 11.89925, "lon": -86.6087, "page": "", "cur": "", "hc": 1}
+{"slug": "kelsterbach-de", "name": "Kelsterbach", "admin1": "", "country": "Germany", "cc": "DE", "lat": 50.05007, "lon": 8.53111, "page": "", "cur": "", "hc": 1}
+{"slug": "lephalale-local-municipality-za", "name": "Lephalale Local Municipality", "admin1": "", "country": "South Africa", "cc": "ZA", "lat": -24.28114, "lon": 27.81799, "page": "", "cur": "", "hc": 1}
+{"slug": "zeltingen-rachtig-de", "name": "Zeltingen-Rachtig", "admin1": "", "country": "Germany", "cc": "DE", "lat": 49.96137, "lon": 7.00083, "page": "", "cur": "", "hc": 1}
+{"slug": "miguel-hidalgo-mx", "name": "Miguel Hidalgo", "admin1": "", "country": "Mexico", "cc": "MX", "lat": 19.43063, "lon": -99.20535, "page": "", "cur": "", "hc": 1}
+{"slug": "union-us", "name": "Union", "admin1": "", "country": "United States", "cc": "US", "lat": 45.35245, "lon": -117.63625, "page": "", "cur": "", "hc": 1}
+{"slug": "phu-tho-vn", "name": "Phu Tho", "admin1": "", "country": "Viet Nam", "cc": "VN", "lat": 20.67269, "lon": 104.95931, "page": "", "cur": "", "hc": 1}
+{"slug": "penas-blancas-cr", "name": "Peñas Blancas", "admin1": "", "country": "Costa Rica", "cc": "CR", "lat": 10.42081, "lon": -84.75417, "page": "", "cur": "", "hc": 1}
+{"slug": "manuel-alberti-ar", "name": "Manuel Alberti", "admin1": "", "country": "Argentina", "cc": "AR", "lat": -34.4403, "lon": -58.77494, "page": "", "cur": "", "hc": 1}
+{"slug": "labastide-de-penne-fr", "name": "Labastide-de-Penne", "admin1": "", "country": "France", "cc": "FR", "lat": 44.26771, "lon": 1.5797, "page": "", "cur": "", "hc": 1}
+{"slug": "belvidere-ed-ie", "name": "Belvidere ED", "admin1": "", "country": "Ireland", "cc": "IE", "lat": 53.48755, "lon": -7.36231, "page": "", "cur": "", "hc": 1}
+{"slug": "bulgakovo-ru", "name": "Bulgakovo", "admin1": "", "country": "Russian Federation", "cc": "RU", "lat": 54.56709, "lon": 55.88526, "page": "", "cur": "", "hc": 1}
+{"slug": "okanagan-similkameen-ca", "name": "Okanagan-Similkameen", "admin1": "", "country": "Canada", "cc": "CA", "lat": 49.60127, "lon": -119.57359, "page": "", "cur": "", "hc": 1}
+{"slug": "pregnana-milanese-it", "name": "Pregnana Milanese", "admin1": "", "country": "Italy", "cc": "IT", "lat": 45.51019, "lon": 9.01373, "page": "", "cur": "", "hc": 1}
+{"slug": "cathedral-city-us", "name": "Cathedral City", "admin1": "", "country": "United States", "cc": "US", "lat": 33.84323, "lon": -116.47746, "page": "", "cur": "", "hc": 1}
+{"slug": "vinodolska-opcina-hr", "name": "Vinodolska Općina", "admin1": "", "country": "Croatia", "cc": "HR", "lat": 45.22531, "lon": 14.67976, "page": "", "cur": "", "hc": 1}
+{"slug": "oberasbach-de", "name": "Oberasbach", "admin1": "", "country": "Germany", "cc": "DE", "lat": 49.43198, "lon": 10.95609, "page": "", "cur": "", "hc": 1}
+{"slug": "palase-in", "name": "Palase", "admin1": "", "country": "India", "cc": "IN", "lat": 18.47868, "lon": 73.49907, "page": "", "cur": "", "hc": 1}
+{"slug": "dimos-chanion-gr", "name": "Dimos Chanion", "admin1": "", "country": "Greece", "cc": "GR", "lat": 35.59034, "lon": 24.07947, "page": "", "cur": "", "hc": 1}
+{"slug": "pittsboro-us", "name": "Pittsboro", "admin1": "", "country": "United States", "cc": "US", "lat": 35.801, "lon": -79.0922, "page": "", "cur": "", "hc": 1}
+{"slug": "wella-odaya-lk", "name": "Wella Odaya", "admin1": "", "country": "Sri Lanka", "cc": "LK", "lat": 6.06097, "lon": 80.87414, "page": "", "cur": "", "hc": 1}
+{"slug": "carson-city-us", "name": "Carson City", "admin1": "", "country": "United States", "cc": "US", "lat": 43.17713, "lon": -84.84496, "page": "", "cur": "", "hc": 1}
+{"slug": "san-martino-buon-albergo-it", "name": "San Martino Buon Albergo", "admin1": "", "country": "Italy", "cc": "IT", "lat": 45.42121, "lon": 11.10823, "page": "", "cur": "", "hc": 1}
+{"slug": "wicko-pl", "name": "Wicko", "admin1": "", "country": "Poland", "cc": "PL", "lat": 54.74302, "lon": 17.57896, "page": "", "cur": "", "hc": 1}
+{"slug": "dimos-zagoriou-gr", "name": "Dimos Zagoriou", "admin1": "", "country": "Greece", "cc": "GR", "lat": 39.87299, "lon": 20.74821, "page": "", "cur": "", "hc": 1}
+{"slug": "doneraile-ie", "name": "Doneraile", "admin1": "", "country": "Ireland", "cc": "IE", "lat": 52.22708, "lon": -8.52389, "page": "", "cur": "", "hc": 1}
+{"slug": "s-agata-sui-due-golfi-it", "name": "S. Agata Sui Due Golfi", "admin1": "", "country": "Italy", "cc": "IT", "lat": 40.6077, "lon": 14.3738, "page": "", "cur": "", "hc": 1}
+{"slug": "solomons-us", "name": "Solomons", "admin1": "", "country": "United States", "cc": "US", "lat": 38.31958, "lon": -76.45463, "page": "", "cur": "", "hc": 1}
+{"slug": "pleasanton-us", "name": "Pleasanton", "admin1": "", "country": "United States", "cc": "US", "lat": 38.16675, "lon": -94.6242, "page": "", "cur": "", "hc": 1}
+{"slug": "elk-us", "name": "Elk", "admin1": "", "country": "United States", "cc": "US", "lat": 39.12701, "lon": -123.71443, "page": "", "cur": "", "hc": 1}
+{"slug": "appenweier-de", "name": "Appenweier", "admin1": "", "country": "Germany", "cc": "DE", "lat": 48.519, "lon": 8.0051, "page": "", "cur": "", "hc": 1}
+{"slug": "gayle-jm", "name": "Gayle", "admin1": "", "country": "Jamaica", "cc": "JM", "lat": 18.41218, "lon": -77.01873, "page": "", "cur": "", "hc": 1}
+{"slug": "kongernheim-de", "name": "Köngernheim", "admin1": "", "country": "Germany", "cc": "DE", "lat": 49.85249, "lon": 8.24327, "page": "", "cur": "", "hc": 1}
+{"slug": "maiolo-it", "name": "Maiolo", "admin1": "", "country": "Italy", "cc": "IT", "lat": 43.87907, "lon": 12.30904, "page": "", "cur": "", "hc": 1}
+{"slug": "alhama-de-almeria-es", "name": "Alhama de Almería", "admin1": "", "country": "Spain", "cc": "ES", "lat": 36.96002, "lon": -2.57243, "page": "", "cur": "", "hc": 1}
+{"slug": "fludir-is", "name": "Flúðir", "admin1": "", "country": "Iceland", "cc": "IS", "lat": 64.68322, "lon": -19.30017, "page": "", "cur": "", "hc": 1}
+{"slug": "grafenweg-at", "name": "Grafenweg", "admin1": "", "country": "Austria", "cc": "AT", "lat": 47.8181, "lon": 13.01042, "page": "", "cur": "", "hc": 1}
+{"slug": "ockfen-de", "name": "Ockfen", "admin1": "", "country": "Germany", "cc": "DE", "lat": 49.62486, "lon": 6.57857, "page": "", "cur": "", "hc": 1}
+{"slug": "doluwa-lk", "name": "Doluwa", "admin1": "", "country": "Sri Lanka", "cc": "LK", "lat": 8.06049, "lon": 80.18642, "page": "", "cur": "", "hc": 1}
+{"slug": "vunisea-fj", "name": "Vunisea", "admin1": "", "country": "Fiji", "cc": "FJ", "lat": -19.04536, "lon": 178.39895, "page": "", "cur": "", "hc": 1}
+{"slug": "municipio-de-sonsonate-sv", "name": "Municipio de Sonsonate", "admin1": "", "country": "El Salvador", "cc": "SV", "lat": 13.53191, "lon": -89.75891, "page": "", "cur": "", "hc": 1}
+{"slug": "lairg-gb", "name": "Lairg", "admin1": "", "country": "United Kingdom", "cc": "GB", "lat": 58.47668, "lon": -4.41911, "page": "", "cur": "", "hc": 1}
+{"slug": "kireys-gr", "name": "Kireys", "admin1": "", "country": "Greece", "cc": "GR", "lat": 38.76509, "lon": 23.59564, "page": "", "cur": "", "hc": 1}
+{"slug": "nandayure-cr", "name": "Nandayure", "admin1": "", "country": "Costa Rica", "cc": "CR", "lat": 9.86011, "lon": -85.31449, "page": "", "cur": "", "hc": 1}
+{"slug": "san-pablo-cr", "name": "San Pablo", "admin1": "", "country": "Costa Rica", "cc": "CR", "lat": 9.90699, "lon": -84.44031, "page": "", "cur": "", "hc": 1}
+{"slug": "triggiano-it", "name": "Triggiano", "admin1": "", "country": "Italy", "cc": "IT", "lat": 41.06893, "lon": 16.93273, "page": "", "cur": "", "hc": 1}
+{"slug": "palalla-lk", "name": "Palalla", "admin1": "", "country": "Sri Lanka", "cc": "LK", "lat": 5.9728, "lon": 80.42763, "page": "", "cur": "", "hc": 1}
+{"slug": "wanchawala-lk", "name": "Wanchawala", "admin1": "", "country": "Sri Lanka", "cc": "LK", "lat": 6.02543, "lon": 80.25573, "page": "", "cur": "", "hc": 1}
+{"slug": "balianta-in", "name": "Balianta", "admin1": "", "country": "India", "cc": "IN", "lat": 20.36197, "lon": 85.8896, "page": "", "cur": "", "hc": 1}
+{"slug": "lampung-selatan-id", "name": "Lampung Selatan", "admin1": "", "country": "Indonesia", "cc": "ID", "lat": -5.64595, "lon": 105.46753, "page": "", "cur": "", "hc": 1}
+{"slug": "bella-vista-ec", "name": "Bella Vista", "admin1": "", "country": "Ecuador", "cc": "EC", "lat": -0.68502, "lon": -90.37145, "page": "", "cur": "", "hc": 1}
+{"slug": "strekowizna-pl", "name": "Strękowizna", "admin1": "", "country": "Poland", "cc": "PL", "lat": 53.86601, "lon": 22.9942, "page": "", "cur": "", "hc": 1}
+{"slug": "san-gregorio-magno-it", "name": "San Gregorio Magno", "admin1": "", "country": "Italy", "cc": "IT", "lat": 40.66666, "lon": 15.41446, "page": "", "cur": "", "hc": 1}
+{"slug": "granvollen-no", "name": "Granvollen", "admin1": "", "country": "Norway", "cc": "NO", "lat": 60.36644, "lon": 10.52793, "page": "", "cur": "", "hc": 1}
+{"slug": "santu-diadoru-san-teodoro-it", "name": "Santu Diadòru/San Teodoro", "admin1": "", "country": "Italy", "cc": "IT", "lat": 40.84434, "lon": 9.68632, "page": "", "cur": "", "hc": 1}
+{"slug": "dymi-gr", "name": "Dymi", "admin1": "", "country": "Greece", "cc": "GR", "lat": 38.18239, "lon": 21.4761, "page": "", "cur": "", "hc": 1}
+{"slug": "desio-it", "name": "Desio", "admin1": "", "country": "Italy", "cc": "IT", "lat": 45.61631, "lon": 9.21283, "page": "", "cur": "", "hc": 1}
+{"slug": "mukwe-na", "name": "Mukwe", "admin1": "", "country": "Namibia", "cc": "NA", "lat": -18.10534, "lon": 21.59419, "page": "", "cur": "", "hc": 1}
+{"slug": "weston-on-the-green-gb", "name": "Weston on the Green", "admin1": "", "country": "United Kingdom", "cc": "GB", "lat": 51.50764, "lon": -0.14296, "page": "", "cur": "", "hc": 1}
+{"slug": "lombok-barat-id", "name": "Lombok Barat", "admin1": "", "country": "Indonesia", "cc": "ID", "lat": -8.74247, "lon": 115.89056, "page": "", "cur": "", "hc": 1}
+{"slug": "kastri-gr", "name": "Kastrí", "admin1": "", "country": "Greece", "cc": "GR", "lat": 39.14447, "lon": 23.30541, "page": "", "cur": "", "hc": 1}
+{"slug": "jose-santos-guardiola-hn", "name": "José Santos Guardiola", "admin1": "", "country": "Honduras", "cc": "HN", "lat": 16.39622, "lon": -86.40553, "page": "", "cur": "", "hc": 1}
+{"slug": "leykada-gr", "name": "Leykada", "admin1": "", "country": "Greece", "cc": "GR", "lat": 38.79948, "lon": 20.71814, "page": "", "cur": "", "hc": 1}
+{"slug": "schlangenbad-de", "name": "Schlangenbad", "admin1": "", "country": "Germany", "cc": "DE", "lat": 50.09577, "lon": 8.10417, "page": "", "cur": "", "hc": 1}
+{"slug": "pescantina-it", "name": "Pescantina", "admin1": "", "country": "Italy", "cc": "IT", "lat": 45.49932, "lon": 10.81863, "page": "", "cur": "", "hc": 1}
+{"slug": "alexandria-gb", "name": "Alexandria", "admin1": "", "country": "United Kingdom", "cc": "GB", "lat": 56.10055, "lon": -4.64112, "page": "", "cur": "", "hc": 1}
+{"slug": "lezayre-im", "name": "Lezayre", "admin1": "", "country": "Isle of Man", "cc": "IM", "lat": 54.31853, "lon": -4.49465, "page": "", "cur": "", "hc": 1}
+{"slug": "eisenbach-hochschwarzwald-de", "name": "Eisenbach (Hochschwarzwald)", "admin1": "", "country": "Germany", "cc": "DE", "lat": 47.96358, "lon": 8.27249, "page": "", "cur": "", "hc": 1}
+{"slug": "warnkenhagen-de", "name": "Warnkenhagen", "admin1": "", "country": "Germany", "cc": "DE", "lat": 53.90968, "lon": 11.73607, "page": "", "cur": "", "hc": 1}
+{"slug": "flagstaff-us", "name": "Flagstaff", "admin1": "", "country": "United States", "cc": "US", "lat": 35.17963, "lon": -111.66193, "page": "", "cur": "", "hc": 1}
+{"slug": "leven-gb", "name": "Leven", "admin1": "", "country": "United Kingdom", "cc": "GB", "lat": 56.21433, "lon": -2.81897, "page": "", "cur": "", "hc": 1}
+{"slug": "dimotiki-enotita-vrachasiou-gr", "name": "Dimotiki Enotita Vrachasiou", "admin1": "", "country": "Greece", "cc": "GR", "lat": 35.29821, "lon": 25.49995, "page": "", "cur": "", "hc": 1}
+{"slug": "emnambithi-ladysmith-local-municipality-za", "name": "Emnambithi/Ladysmith Local Municipality", "admin1": "", "country": "South Africa", "cc": "ZA", "lat": -28.4503, "lon": 29.99669, "page": "", "cur": "", "hc": 1}
+{"slug": "kapellen-drusweiler-de", "name": "Kapellen-Drusweiler", "admin1": "", "country": "Germany", "cc": "DE", "lat": 49.10266, "lon": 8.0278, "page": "", "cur": "", "hc": 1}
+{"slug": "dysart-dudley-harcourt-and-others-ca", "name": "Dysart, Dudley, Harcourt and Others", "admin1": "", "country": "Canada", "cc": "CA", "lat": 45.12999, "lon": -78.48201, "page": "", "cur": "", "hc": 1}
+{"slug": "pearce-us", "name": "Pearce", "admin1": "", "country": "United States", "cc": "US", "lat": 31.85075, "lon": -109.42211, "page": "", "cur": "", "hc": 1}
+{"slug": "babati-tz", "name": "Babati", "admin1": "", "country": "Tanzania, United Republic of", "cc": "TZ", "lat": -3.84522, "lon": 35.90889, "page": "", "cur": "", "hc": 1}
+{"slug": "viveiro-es", "name": "Viveiro", "admin1": "", "country": "Spain", "cc": "ES", "lat": 43.63967, "lon": -7.60201, "page": "", "cur": "", "hc": 1}
+{"slug": "dhari-in", "name": "Dhari", "admin1": "", "country": "India", "cc": "IN", "lat": 29.51333, "lon": 79.51815, "page": "", "cur": "", "hc": 1}
+{"slug": "altenpleen-de", "name": "Altenpleen", "admin1": "", "country": "Germany", "cc": "DE", "lat": 54.38409, "lon": 12.88994, "page": "", "cur": "", "hc": 1}
+{"slug": "van-etten-us", "name": "Van Etten", "admin1": "", "country": "United States", "cc": "US", "lat": 42.2186, "lon": -76.57018, "page": "", "cur": "", "hc": 1}
+{"slug": "tomball-us", "name": "Tomball", "admin1": "", "country": "United States", "cc": "US", "lat": 30.08379, "lon": -95.63753, "page": "", "cur": "", "hc": 1}
+{"slug": "nyechhu-shar-ri-bt", "name": "Nyechhu_Shar-ri", "admin1": "", "country": "Bhutan", "cc": "BT", "lat": 27.46557, "lon": 89.34407, "page": "", "cur": "", "hc": 1}
+{"slug": "chatham-kent-ca", "name": "Chatham-Kent", "admin1": "", "country": "Canada", "cc": "CA", "lat": 42.07131, "lon": -82.45686, "page": "", "cur": "", "hc": 1}
+{"slug": "lake-george-us", "name": "Lake George", "admin1": "", "country": "United States", "cc": "US", "lat": 39.19114, "lon": -105.5471, "page": "", "cur": "", "hc": 1}
+{"slug": "cook-islands-ck", "name": "Cook Islands", "admin1": "", "country": "Cook Islands", "cc": "CK", "lat": -18.85057, "lon": -159.75781, "page": "", "cur": "", "hc": 1}
+{"slug": "glashutten-de", "name": "Glashütten", "admin1": "", "country": "Germany", "cc": "DE", "lat": 50.24344, "lon": 8.40307, "page": "", "cur": "", "hc": 1}
+{"slug": "errislannan-ed-ie", "name": "Errislannan ED", "admin1": "", "country": "Ireland", "cc": "IE", "lat": 53.43803, "lon": -10.07778, "page": "", "cur": "", "hc": 1}
+{"slug": "placerville-us", "name": "Placerville", "admin1": "", "country": "United States", "cc": "US", "lat": 38.75147, "lon": -120.9364, "page": "", "cur": "", "hc": 1}
+{"slug": "yocalla-bo", "name": "Yocalla", "admin1": "", "country": "Bolivia, Plurinational State of", "cc": "BO", "lat": -19.55127, "lon": -65.88165, "page": "", "cur": "", "hc": 1}
+{"slug": "regjun-ghawdex-mt", "name": "Reġjun Għawdex", "admin1": "", "country": "Malta", "cc": "MT", "lat": 36.04856, "lon": 14.25937, "page": "", "cur": "", "hc": 1}
+{"slug": "dimotiki-enotita-gortynas-gr", "name": "Dimotiki Enotita Gortynas", "admin1": "", "country": "Greece", "cc": "GR", "lat": 34.93073, "lon": 24.92924, "page": "", "cur": "", "hc": 1}
+{"slug": "stageira-akanthos-gr", "name": "Stageira-Akanthos", "admin1": "", "country": "Greece", "cc": "GR", "lat": 40.39284, "lon": 23.89418, "page": "", "cur": "", "hc": 1}
+{"slug": "tierras-morenas-cr", "name": "Tierras Morenas", "admin1": "", "country": "Costa Rica", "cc": "CR", "lat": 10.57001, "lon": -85.02129, "page": "", "cur": "", "hc": 1}
+{"slug": "waiheke-island-nz", "name": "Waiheke Island", "admin1": "", "country": "New Zealand", "cc": "NZ", "lat": -36.83267, "lon": 175.07995, "page": "", "cur": "", "hc": 1}
+{"slug": "tolmezzo-it", "name": "Tolmezzo", "admin1": "", "country": "Italy", "cc": "IT", "lat": 46.40594, "lon": 13.00985, "page": "", "cur": "", "hc": 1}
+{"slug": "archaggelos-gr", "name": "Archaggelos", "admin1": "", "country": "Greece", "cc": "GR", "lat": 36.20452, "lon": 28.13922, "page": "", "cur": "", "hc": 1}
+{"slug": "weyhausen-de", "name": "Weyhausen", "admin1": "", "country": "Germany", "cc": "DE", "lat": 52.46198, "lon": 10.72867, "page": "", "cur": "", "hc": 1}
+{"slug": "kayonza-ug", "name": "Kayonza", "admin1": "", "country": "Uganda", "cc": "UG", "lat": -0.96788, "lon": 29.6149, "page": "", "cur": "", "hc": 1}
+{"slug": "robigana-au", "name": "Robigana", "admin1": "", "country": "Australia", "cc": "AU", "lat": -41.26238, "lon": 146.95243, "page": "", "cur": "", "hc": 1}
+{"slug": "ooij-nl", "name": "Ooij", "admin1": "", "country": "Netherlands", "cc": "NL", "lat": 51.85947, "lon": 5.88819, "page": "", "cur": "", "hc": 1}
+{"slug": "kabupaten-badung-id", "name": "Kabupaten Badung", "admin1": "", "country": "Indonesia", "cc": "ID", "lat": -8.76872, "lon": 115.22189, "page": "", "cur": "", "hc": 2}
+{"slug": "sanda-id", "name": "Sanda", "admin1": "", "country": "Indonesia", "cc": "ID", "lat": -8.37107, "lon": 115.02496, "page": "", "cur": "", "hc": 1}
+{"slug": "carmel-valley-us", "name": "Carmel Valley", "admin1": "", "country": "United States", "cc": "US", "lat": 36.34895, "lon": -121.57535, "page": "", "cur": "", "hc": 1}
+{"slug": "blairgowrie-gb", "name": "Blairgowrie", "admin1": "", "country": "United Kingdom", "cc": "GB", "lat": 56.72413, "lon": -3.50532, "page": "", "cur": "", "hc": 1}
+{"slug": "vesuvius-us", "name": "Vesuvius", "admin1": "", "country": "United States", "cc": "US", "lat": 37.88721, "lon": -79.16427, "page": "", "cur": "", "hc": 1}
+{"slug": "st-ann-jm", "name": "St Ann", "admin1": "", "country": "Jamaica", "cc": "JM", "lat": 18.46388, "lon": -77.32603, "page": "", "cur": "", "hc": 1}
+{"slug": "tanja-au", "name": "Tanja", "admin1": "", "country": "Australia", "cc": "AU", "lat": -36.63735, "lon": 150.00358, "page": "", "cur": "", "hc": 1}
+{"slug": "coleford-gb", "name": "Coleford", "admin1": "", "country": "United Kingdom", "cc": "GB", "lat": 51.80641, "lon": -2.55253, "page": "", "cur": "", "hc": 1}
+{"slug": "darby-us", "name": "Darby", "admin1": "", "country": "United States", "cc": "US", "lat": 45.87954, "lon": -114.19517, "page": "", "cur": "", "hc": 1}
+{"slug": "lacy-lakeview-us", "name": "Lacy-Lakeview", "admin1": "", "country": "United States", "cc": "US", "lat": 31.62515, "lon": -97.12557, "page": "", "cur": "", "hc": 1}
+{"slug": "manzanita-us", "name": "Manzanita", "admin1": "", "country": "United States", "cc": "US", "lat": 45.70378, "lon": -123.93753, "page": "", "cur": "", "hc": 1}
+{"slug": "angochagua-ec", "name": "Angochagua", "admin1": "", "country": "Ecuador", "cc": "EC", "lat": 0.20133, "lon": -78.08698, "page": "", "cur": "", "hc": 1}
+{"slug": "oosterblokker-nl", "name": "Oosterblokker", "admin1": "", "country": "Netherlands", "cc": "NL", "lat": 52.66724, "lon": 5.10265, "page": "", "cur": "", "hc": 1}
+{"slug": "brasilito-cr", "name": "Brasilito", "admin1": "", "country": "Costa Rica", "cc": "CR", "lat": 10.40412, "lon": -85.79626, "page": "", "cur": "", "hc": 1}
+{"slug": "karjat-sub-district-in", "name": "Karjat Sub-District", "admin1": "", "country": "India", "cc": "IN", "lat": 18.87366, "lon": 73.36325, "page": "", "cur": "", "hc": 1}
+{"slug": "wamba-ke", "name": "Wamba", "admin1": "", "country": "Kenya", "cc": "KE", "lat": 1.03834, "lon": 37.38257, "page": "", "cur": "", "hc": 1}
+{"slug": "bulgan-mn", "name": "Bulgan", "admin1": "", "country": "Mongolia", "cc": "MN", "lat": 43.89337, "lon": 103.74035, "page": "", "cur": "", "hc": 1}
+{"slug": "tishomingo-us", "name": "Tishomingo", "admin1": "", "country": "United States", "cc": "US", "lat": 34.31022, "lon": -96.60009, "page": "", "cur": "", "hc": 1}
+{"slug": "seelands-au", "name": "Seelands", "admin1": "", "country": "Australia", "cc": "AU", "lat": -29.5924, "lon": 152.91659, "page": "", "cur": "", "hc": 1}
+{"slug": "tumbaco-ec", "name": "Tumbaco", "admin1": "", "country": "Ecuador", "cc": "EC", "lat": -0.23105, "lon": -78.40095, "page": "", "cur": "", "hc": 1}
+{"slug": "idyllwild-pine-cove-us", "name": "Idyllwild-Pine Cove", "admin1": "", "country": "United States", "cc": "US", "lat": 33.75237, "lon": -116.70752, "page": "", "cur": "", "hc": 1}
+{"slug": "dickwella-east-lk", "name": "Dickwella East", "admin1": "", "country": "Sri Lanka", "cc": "LK", "lat": 5.96471, "lon": 80.69568, "page": "", "cur": "", "hc": 1}
+{"slug": "angri-it", "name": "Angri", "admin1": "", "country": "Italy", "cc": "IT", "lat": 42.61146, "lon": 13.76062, "page": "", "cur": "", "hc": 1}
+{"slug": "kamburugamuwa-north-lk", "name": "Kamburugamuwa North", "admin1": "", "country": "Sri Lanka", "cc": "LK", "lat": 5.94861, "lon": 80.5006, "page": "", "cur": "", "hc": 1}
+{"slug": "barrengarry-au", "name": "Barrengarry", "admin1": "", "country": "Australia", "cc": "AU", "lat": -34.69208, "lon": 150.5266, "page": "", "cur": "", "hc": 1}
+{"slug": "hollidaysburg-us", "name": "Hollidaysburg", "admin1": "", "country": "United States", "cc": "US", "lat": 40.431, "lon": -78.3888, "page": "", "cur": "", "hc": 1}
+{"slug": "ingleton-gb", "name": "Ingleton", "admin1": "", "country": "United Kingdom", "cc": "GB", "lat": 54.19439, "lon": -2.3416, "page": "", "cur": "", "hc": 1}
+{"slug": "littleton-us", "name": "Littleton", "admin1": "", "country": "United States", "cc": "US", "lat": 39.61197, "lon": -105.12088, "page": "", "cur": "", "hc": 1}
+{"slug": "huaran-pe", "name": "Huaran", "admin1": "", "country": "Peru", "cc": "PE", "lat": -13.30901, "lon": -72.02577, "page": "", "cur": "", "hc": 1}
+{"slug": "lanzada-it", "name": "Lanzada", "admin1": "", "country": "Italy", "cc": "IT", "lat": 46.27037, "lon": 9.87333, "page": "", "cur": "", "hc": 1}
+{"slug": "bristol-us", "name": "Bristol", "admin1": "", "country": "United States", "cc": "US", "lat": 43.76479, "lon": -69.32045, "page": "", "cur": "", "hc": 1}
+{"slug": "villanueva-de-lastra-es", "name": "Villanueva de Lastra", "admin1": "", "country": "Spain", "cc": "ES", "lat": 42.93068, "lon": -3.53662, "page": "", "cur": "", "hc": 1}
+{"slug": "nairobi-taita-taveta-ke", "name": "Nairobi", "admin1": "Taita Taveta", "country": "Kenya", "cc": "KE", "lat": -3.50088, "lon": 38.20701, "page": "", "cur": "", "hc": 1}
+{"slug": "newtown-au", "name": "Newtown", "admin1": "", "country": "Australia", "cc": "AU", "lat": -38.14572, "lon": 144.33516, "page": "", "cur": "", "hc": 1}
+{"slug": "district-de-nosy-be-mg", "name": "District de Nosy Be", "admin1": "", "country": "Madagascar", "cc": "MG", "lat": -13.27762, "lon": 48.25029, "page": "", "cur": "", "hc": 1}
+{"slug": "erfweiler-de", "name": "Erfweiler", "admin1": "", "country": "Germany", "cc": "DE", "lat": 49.16278, "lon": 7.81634, "page": "", "cur": "", "hc": 1}
+{"slug": "lewes-us", "name": "Lewes", "admin1": "", "country": "United States", "cc": "US", "lat": 38.767, "lon": -75.1994, "page": "", "cur": "", "hc": 1}
+{"slug": "carate-cr", "name": "Carate", "admin1": "", "country": "Costa Rica", "cc": "CR", "lat": 8.4598, "lon": -83.46162, "page": "", "cur": "", "hc": 1}
+{"slug": "mount-white-au", "name": "Mount White", "admin1": "", "country": "Australia", "cc": "AU", "lat": -33.46643, "lon": 151.19417, "page": "", "cur": "", "hc": 1}
+{"slug": "beestekraal-za", "name": "Beestekraal", "admin1": "", "country": "South Africa", "cc": "ZA", "lat": -25.37498, "lon": 27.59707, "page": "", "cur": "", "hc": 1}
+{"slug": "jorpati-np", "name": "Jorpati", "admin1": "", "country": "Nepal", "cc": "NP", "lat": 27.72251, "lon": 85.36531, "page": "", "cur": "", "hc": 1}
+{"slug": "lund-sn", "name": "Lund", "admin1": "", "country": "Senegal", "cc": "SN", "lat": 13.00575, "lon": -16.7349, "page": "", "cur": "", "hc": 1}
+{"slug": "belvedere-marittimo-it", "name": "Belvedere Marittimo", "admin1": "", "country": "Italy", "cc": "IT", "lat": 39.61619, "lon": 15.87505, "page": "", "cur": "", "hc": 1}
+{"slug": "vilanova-es", "name": "Vilanova", "admin1": "", "country": "Spain", "cc": "ES", "lat": 42.28111, "lon": -8.83402, "page": "", "cur": "", "hc": 1}
+{"slug": "branchport-us", "name": "Branchport", "admin1": "", "country": "United States", "cc": "US", "lat": 42.62277, "lon": -77.15606, "page": "", "cur": "", "hc": 1}
+{"slug": "yelverton-gb", "name": "Yelverton", "admin1": "", "country": "United Kingdom", "cc": "GB", "lat": 50.59496, "lon": -3.90997, "page": "", "cur": "", "hc": 1}
+{"slug": "santa-cruz-cr", "name": "Santa Cruz", "admin1": "", "country": "Costa Rica", "cc": "CR", "lat": 9.96257, "lon": -83.73734, "page": "", "cur": "", "hc": 1}
+{"slug": "gilbertsville-kentucky-us", "name": "Gilbertsville", "admin1": "Kentucky", "country": "United States", "cc": "US", "lat": 36.97746, "lon": -88.29448, "page": "", "cur": "", "hc": 1}
+{"slug": "pavon-cr", "name": "Pavón", "admin1": "", "country": "Costa Rica", "cc": "CR", "lat": 8.35643, "lon": -83.13425, "page": "", "cur": "", "hc": 1}
+{"slug": "undeloh-de", "name": "Undeloh", "admin1": "", "country": "Germany", "cc": "DE", "lat": 53.19307, "lon": 9.97643, "page": "", "cur": "", "hc": 1}
+{"slug": "area-p-rivers-and-the-peaks-ca", "name": "Area P (Rivers and the Peaks)", "admin1": "", "country": "Canada", "cc": "CA", "lat": 50.86235, "lon": -119.96792, "page": "", "cur": "", "hc": 1}
+{"slug": "timpson-us", "name": "Timpson", "admin1": "", "country": "United States", "cc": "US", "lat": 31.84623, "lon": -94.3045, "page": "", "cur": "", "hc": 1}
+{"slug": "st-david-us", "name": "St David", "admin1": "", "country": "United States", "cc": "US", "lat": 31.86424, "lon": -110.21524, "page": "", "cur": "", "hc": 1}
+{"slug": "duns-gb", "name": "Duns", "admin1": "", "country": "United Kingdom", "cc": "GB", "lat": 55.71992, "lon": -2.26511, "page": "", "cur": "", "hc": 1}
+{"slug": "rosario-cr", "name": "Rosario", "admin1": "", "country": "Costa Rica", "cc": "CR", "lat": 10.04134, "lon": -84.3872, "page": "", "cur": "", "hc": 1}
+{"slug": "waterton-park-ca", "name": "Waterton Park", "admin1": "", "country": "Canada", "cc": "CA", "lat": 52.97679, "lon": -113.38376, "page": "", "cur": "", "hc": 1}
+{"slug": "east-molesey-gb", "name": "East Molesey", "admin1": "", "country": "United Kingdom", "cc": "GB", "lat": 51.40447, "lon": -0.34226, "page": "", "cur": "", "hc": 1}
+{"slug": "comision-municipal-de-nogoli-ar", "name": "Comisión Municipal de Nogolí", "admin1": "", "country": "Argentina", "cc": "AR", "lat": -32.91219, "lon": -66.25633, "page": "", "cur": "", "hc": 1}
+{"slug": "mawal-in", "name": "Mawal", "admin1": "", "country": "India", "cc": "IN", "lat": 18.62696, "lon": 73.50317, "page": "", "cur": "", "hc": 1}
+{"slug": "orange-walk-district-bz", "name": "Orange Walk District", "admin1": "", "country": "Belize", "cc": "BZ", "lat": 17.53958, "lon": -89.11188, "page": "", "cur": "", "hc": 1}
+{"slug": "vida-us", "name": "Vida", "admin1": "", "country": "United States", "cc": "US", "lat": 44.11163, "lon": -122.43485, "page": "", "cur": "", "hc": 1}
+{"slug": "teja-my", "name": "Teja", "admin1": "", "country": "Malaysia", "cc": "MY", "lat": 4.46642, "lon": 101.17332, "page": "", "cur": "", "hc": 1}
+{"slug": "nederland-sx", "name": "Nederland", "admin1": "", "country": "Sint Maarten (Dutch part)", "cc": "SX", "lat": 18.03137, "lon": -63.02183, "page": "", "cur": "", "hc": 1}
+{"slug": "kilalla-ed-ie", "name": "Kilalla ED", "admin1": "", "country": "Ireland", "cc": "IE", "lat": 54.23762, "lon": -9.20178, "page": "", "cur": "", "hc": 1}
+{"slug": "wadduwa-lk", "name": "Wadduwa", "admin1": "", "country": "Sri Lanka", "cc": "LK", "lat": 6.64535, "lon": 79.93435, "page": "", "cur": "", "hc": 1}
+{"slug": "kosnipata-pe", "name": "Kosñipata", "admin1": "", "country": "Peru", "cc": "PE", "lat": -12.91166, "lon": -71.40421, "page": "", "cur": "", "hc": 1}
+{"slug": "golden-ca", "name": "Golden", "admin1": "", "country": "Canada", "cc": "CA", "lat": 51.42102, "lon": -117.03528, "page": "", "cur": "", "hc": 1}
+{"slug": "surgana-in", "name": "Surgana", "admin1": "", "country": "India", "cc": "IN", "lat": 20.53855, "lon": 73.75501, "page": "", "cur": "", "hc": 1}
+{"slug": "leaupani-ws", "name": "Leaupani", "admin1": "", "country": "Samoa", "cc": "WS", "lat": -13.88151, "lon": -171.8237, "page": "", "cur": "", "hc": 1}
+{"slug": "armenoi-gr", "name": "Armenoi", "admin1": "", "country": "Greece", "cc": "GR", "lat": 35.46161, "lon": 24.15996, "page": "", "cur": "", "hc": 1}
+{"slug": "vohl-de", "name": "Vöhl", "admin1": "", "country": "Germany", "cc": "DE", "lat": 51.1357, "lon": 8.84625, "page": "", "cur": "", "hc": 1}
+{"slug": "algoma-ca", "name": "Algoma", "admin1": "", "country": "Canada", "cc": "CA", "lat": 46.78661, "lon": -84.34945, "page": "", "cur": "", "hc": 1}
+{"slug": "warrenton-us", "name": "Warrenton", "admin1": "", "country": "United States", "cc": "US", "lat": 38.65244, "lon": -77.71396, "page": "", "cur": "", "hc": 1}
+{"slug": "west-union-us", "name": "West Union", "admin1": "", "country": "United States", "cc": "US", "lat": 38.87747, "lon": -83.47284, "page": "", "cur": "", "hc": 1}
+{"slug": "monticello-utah-us", "name": "Monticello", "admin1": "Utah", "country": "United States", "cc": "US", "lat": 38.28912, "lon": -109.40241, "page": "", "cur": "", "hc": 1}
+{"slug": "dogliani-it", "name": "Dogliani", "admin1": "", "country": "Italy", "cc": "IT", "lat": 44.53898, "lon": 7.96768, "page": "", "cur": "", "hc": 1}
+{"slug": "logan-us", "name": "Logan", "admin1": "", "country": "United States", "cc": "US", "lat": 39.42498, "lon": -82.52535, "page": "", "cur": "", "hc": 1}
+{"slug": "hell-ville-mg", "name": "Hell-Ville", "admin1": "", "country": "Madagascar", "cc": "MG", "lat": -13.49553, "lon": 48.34048, "page": "", "cur": "", "hc": 1}
+{"slug": "ulmet-de", "name": "Ulmet", "admin1": "", "country": "Germany", "cc": "DE", "lat": 49.58381, "lon": 7.44666, "page": "", "cur": "", "hc": 1}
+{"slug": "streefkerk-nl", "name": "Streefkerk", "admin1": "", "country": "Netherlands", "cc": "NL", "lat": 51.90231, "lon": 4.74619, "page": "", "cur": "", "hc": 1}
+{"slug": "pisgah-forest-us", "name": "Pisgah Forest", "admin1": "", "country": "United States", "cc": "US", "lat": 35.24963, "lon": -82.67819, "page": "", "cur": "", "hc": 1}
+{"slug": "ramotshere-moiloa-local-municipality-za", "name": "Ramotshere Moiloa Local Municipality", "admin1": "", "country": "South Africa", "cc": "ZA", "lat": -24.73547, "lon": 26.34951, "page": "", "cur": "", "hc": 1}
+{"slug": "hoi-an-vn", "name": "Hoi An", "admin1": "", "country": "Viet Nam", "cc": "VN", "lat": 15.87046, "lon": 108.34533, "page": "", "cur": "", "hc": 1}
+{"slug": "hannula-fi", "name": "Hannula", "admin1": "", "country": "Finland", "cc": "FI", "lat": 62.51433, "lon": 26.23181, "page": "", "cur": "", "hc": 1}
+{"slug": "seywiaka-co", "name": "Seywiaka", "admin1": "", "country": "Colombia", "cc": "CO", "lat": 11.23107, "lon": -73.57044, "page": "", "cur": "", "hc": 1}
+{"slug": "elkhorn-us", "name": "Elkhorn", "admin1": "", "country": "United States", "cc": "US", "lat": 42.76825, "lon": -88.55502, "page": "", "cur": "", "hc": 1}
+{"slug": "minahasa-id", "name": "Minahasa", "admin1": "", "country": "Indonesia", "cc": "ID", "lat": 1.4888, "lon": 124.84, "page": "", "cur": "", "hc": 1}
+{"slug": "newfield-us", "name": "Newfield", "admin1": "", "country": "United States", "cc": "US", "lat": 42.36503, "lon": -76.58599, "page": "", "cur": "", "hc": 1}
+{"slug": "zziba-ug", "name": "Zziba", "admin1": "", "country": "Uganda", "cc": "UG", "lat": 0.09165, "lon": 32.37367, "page": "", "cur": "", "hc": 1}
+{"slug": "exuma-bs", "name": "Exuma", "admin1": "", "country": "Bahamas", "cc": "BS", "lat": 24.1694, "lon": -76.44089, "page": "", "cur": "", "hc": 1}
+{"slug": "wentworth-us", "name": "Wentworth", "admin1": "", "country": "United States", "cc": "US", "lat": 43.93542, "lon": -97.00338, "page": "", "cur": "", "hc": 1}
+{"slug": "tempate-cr", "name": "Tempate", "admin1": "", "country": "Costa Rica", "cc": "CR", "lat": 10.45892, "lon": -85.77067, "page": "", "cur": "", "hc": 1}
+{"slug": "narok-migori-ke", "name": "Narok", "admin1": "Migori", "country": "Kenya", "cc": "KE", "lat": -1.39156, "lon": 35.20308, "page": "", "cur": "", "hc": 1}
+{"slug": "leh-tehsil-in", "name": "Leh Tehsil", "admin1": "", "country": "India", "cc": "IN", "lat": 34.19908, "lon": 77.3365, "page": "", "cur": "", "hc": 1}
+{"slug": "nicotera-it", "name": "Nicotera", "admin1": "", "country": "Italy", "cc": "IT", "lat": 38.56293, "lon": 15.92303, "page": "", "cur": "", "hc": 1}
+{"slug": "barut-ward-ke", "name": "Barut ward", "admin1": "", "country": "Kenya", "cc": "KE", "lat": -0.42272, "lon": 36.1301, "page": "", "cur": "", "hc": 1}
+{"slug": "doonan-au", "name": "Doonan", "admin1": "", "country": "Australia", "cc": "AU", "lat": -26.43784, "lon": 152.99947, "page": "", "cur": "", "hc": 1}
+{"slug": "magenta-au", "name": "Magenta", "admin1": "", "country": "Australia", "cc": "AU", "lat": -33.311, "lon": 151.52329, "page": "", "cur": "", "hc": 1}
+{"slug": "chemin-grenier-vca-mu", "name": "Chemin Grenier VCA", "admin1": "", "country": "Mauritius", "cc": "MU", "lat": -20.51229, "lon": 57.47128, "page": "", "cur": "", "hc": 1}
+{"slug": "overath-de", "name": "Overath", "admin1": "", "country": "Germany", "cc": "DE", "lat": 50.96274, "lon": 7.24568, "page": "", "cur": "", "hc": 1}
+{"slug": "cane-it", "name": "Canè", "admin1": "", "country": "Italy", "cc": "IT", "lat": 45.63838, "lon": 10.04242, "page": "", "cur": "", "hc": 1}
+{"slug": "dimotiki-enotita-neas-tirynthas-gr", "name": "Dimotiki Enotita Neas Tirynthas", "admin1": "", "country": "Greece", "cc": "GR", "lat": 37.5885, "lon": 22.84045, "page": "", "cur": "", "hc": 1}
+{"slug": "cuajiniquil-cr", "name": "Cuajiniquil", "admin1": "", "country": "Costa Rica", "cc": "CR", "lat": 10.03663, "lon": -85.72646, "page": "", "cur": "", "hc": 1}
+{"slug": "myrdalshreppur-is", "name": "Mýrdalshreppur", "admin1": "", "country": "Iceland", "cc": "IS", "lat": 63.41813, "lon": -18.99357, "page": "", "cur": "", "hc": 1}
+{"slug": "summerford-ca", "name": "Summerford", "admin1": "", "country": "Canada", "cc": "CA", "lat": 49.65692, "lon": -54.77598, "page": "", "cur": "", "hc": 1}
+{"slug": "tembeling-my", "name": "Tembeling", "admin1": "", "country": "Malaysia", "cc": "MY", "lat": 4.38488, "lon": 102.40074, "page": "", "cur": "", "hc": 1}
+{"slug": "hakataramea-valley-nz", "name": "Hakataramea Valley", "admin1": "", "country": "New Zealand", "cc": "NZ", "lat": -44.68739, "lon": 170.46532, "page": "", "cur": "", "hc": 1}
+{"slug": "sa-coma-es", "name": "Sa Coma", "admin1": "", "country": "Spain", "cc": "ES", "lat": 39.58541, "lon": 2.6866, "page": "", "cur": "", "hc": 1}
+{"slug": "banner-elk-us", "name": "Banner Elk", "admin1": "", "country": "United States", "cc": "US", "lat": 36.19915, "lon": -81.78491, "page": "", "cur": "", "hc": 1}
+{"slug": "monterrey-cr", "name": "Monterrey", "admin1": "", "country": "Costa Rica", "cc": "CR", "lat": 10.51923, "lon": -84.6882, "page": "", "cur": "", "hc": 1}
+{"slug": "nayplio-gr", "name": "Nayplio", "admin1": "", "country": "Greece", "cc": "GR", "lat": 37.56425, "lon": 22.79899, "page": "", "cur": "", "hc": 1}
+{"slug": "area-b-cortes-island-ca", "name": "Area B (Cortes Island)", "admin1": "", "country": "Canada", "cc": "CA", "lat": 50.04113, "lon": -124.98998, "page": "", "cur": "", "hc": 1}
+{"slug": "markt-nordheim-de", "name": "Markt Nordheim", "admin1": "", "country": "Germany", "cc": "DE", "lat": 49.55871, "lon": 10.29787, "page": "", "cur": "", "hc": 1}
+{"slug": "waterford-us", "name": "Waterford", "admin1": "", "country": "United States", "cc": "US", "lat": 41.37239, "lon": -72.12112, "page": "", "cur": "", "hc": 1}
+{"slug": "erro-es", "name": "Erro", "admin1": "", "country": "Spain", "cc": "ES", "lat": 42.96213, "lon": -1.43784, "page": "", "cur": "", "hc": 1}
+{"slug": "sawai-madhopur-uttar-pradesh-in", "name": "Sawai Madhopur", "admin1": "Uttar Pradesh", "country": "India", "cc": "IN", "lat": 26.2179, "lon": 79.32274, "page": "", "cur": "", "hc": 1}
+{"slug": "amashangana-za", "name": "Amashangana", "admin1": "", "country": "South Africa", "cc": "ZA", "lat": -24.72022, "lon": 31.19542, "page": "", "cur": "", "hc": 1}
+{"slug": "north-ayrshire-gb", "name": "North Ayrshire", "admin1": "", "country": "United Kingdom", "cc": "GB", "lat": 55.48815, "lon": -5.10286, "page": "", "cur": "", "hc": 1}
+{"slug": "kupferzell-de", "name": "Kupferzell", "admin1": "", "country": "Germany", "cc": "DE", "lat": 49.17685, "lon": 9.6816, "page": "", "cur": "", "hc": 1}
+{"slug": "hofen-an-der-enz-de", "name": "Höfen an der Enz", "admin1": "", "country": "Germany", "cc": "DE", "lat": 48.80008, "lon": 8.58246, "page": "", "cur": "", "hc": 1}
+{"slug": "gralum-no", "name": "Grålum", "admin1": "", "country": "Norway", "cc": "NO", "lat": 59.29616, "lon": 11.06471, "page": "", "cur": "", "hc": 1}
+{"slug": "neuenkirchen-de", "name": "Neuenkirchen", "admin1": "", "country": "Germany", "cc": "DE", "lat": 52.23497, "lon": 7.36052, "page": "", "cur": "", "hc": 1}
+{"slug": "kampung-tekek-my", "name": "Kampung Tekek", "admin1": "", "country": "Malaysia", "cc": "MY", "lat": 2.51815, "lon": 106.04759, "page": "", "cur": "", "hc": 1}
+{"slug": "leticia-co", "name": "Leticia", "admin1": "", "country": "Colombia", "cc": "CO", "lat": -3.74367, "lon": -70.24384, "page": "", "cur": "", "hc": 1}
+{"slug": "santa-marta-co", "name": "Santa Marta", "admin1": "", "country": "Colombia", "cc": "CO", "lat": 11.25545, "lon": -73.79129, "page": "", "cur": "", "hc": 1}
+{"slug": "el-tapado-co", "name": "El Tapado", "admin1": "", "country": "Colombia", "cc": "CO", "lat": 5.61297, "lon": -75.84123, "page": "", "cur": "", "hc": 1}
+{"slug": "st-herblain-fr", "name": "St-Herblain", "admin1": "", "country": "France", "cc": "FR", "lat": 47.23126, "lon": -1.61109, "page": "", "cur": "", "hc": 1}
+{"slug": "las-calles-ar", "name": "Las Calles", "admin1": "", "country": "Argentina", "cc": "AR", "lat": -31.8278, "lon": -64.97868, "page": "", "cur": "", "hc": 1}
+{"slug": "swinford-ie", "name": "Swinford", "admin1": "", "country": "Ireland", "cc": "IE", "lat": 52.39105, "lon": -6.37122, "page": "", "cur": "", "hc": 1}
+{"slug": "st-nazaire-d-aude-fr", "name": "St-Nazaire-D'Aude", "admin1": "", "country": "France", "cc": "FR", "lat": 43.26661, "lon": 2.90214, "page": "", "cur": "", "hc": 1}
+{"slug": "tynagh-ie", "name": "Tynagh", "admin1": "", "country": "Ireland", "cc": "IE", "lat": 53.15034, "lon": -8.37386, "page": "", "cur": "", "hc": 1}
+{"slug": "tredyffrin-twp-us", "name": "Tredyffrin Twp", "admin1": "", "country": "United States", "cc": "US", "lat": 40.06202, "lon": -75.47866, "page": "", "cur": "", "hc": 1}
+{"slug": "martinsville-us", "name": "Martinsville", "admin1": "", "country": "United States", "cc": "US", "lat": 36.62364, "lon": -80.00739, "page": "", "cur": "", "hc": 1}
+{"slug": "unity-twp-us", "name": "Unity Twp", "admin1": "", "country": "United States", "cc": "US", "lat": 40.29957, "lon": -79.474, "page": "", "cur": "", "hc": 1}
+{"slug": "santa-rosa-ec", "name": "Santa Rosa", "admin1": "", "country": "Ecuador", "cc": "EC", "lat": -0.6182, "lon": -90.42583, "page": "", "cur": "", "hc": 1}
+{"slug": "marmari-gr", "name": "Marmari", "admin1": "", "country": "Greece", "cc": "GR", "lat": 36.86986, "lon": 27.13588, "page": "", "cur": "", "hc": 1}
+{"slug": "port-blair-in", "name": "Port Blair", "admin1": "", "country": "India", "cc": "IN", "lat": 12.0365, "lon": 92.98648, "page": "", "cur": "", "hc": 1}
+{"slug": "nakuru-ke", "name": "Nakuru", "admin1": "", "country": "Kenya", "cc": "KE", "lat": -0.72574, "lon": 36.44456, "page": "", "cur": "", "hc": 1}
+{"slug": "caprie-it", "name": "Caprie", "admin1": "", "country": "Italy", "cc": "IT", "lat": 45.11729, "lon": 7.36286, "page": "", "cur": "", "hc": 1}
+{"slug": "nairobi-bomet-ke", "name": "Nairobi", "admin1": "Bomet", "country": "Kenya", "cc": "KE", "lat": -1.2891, "lon": 35.20735, "page": "", "cur": "", "hc": 1}
+{"slug": "kabupaten-gianyar-id", "name": "Kabupaten Gianyar", "admin1": "", "country": "Indonesia", "cc": "ID", "lat": -8.42261, "lon": 115.27519, "page": "", "cur": "", "hc": 1}
+{"slug": "kancoona-au", "name": "Kancoona", "admin1": "", "country": "Australia", "cc": "AU", "lat": -36.59758, "lon": 147.00007, "page": "", "cur": "", "hc": 1}
+{"slug": "lapu-lapu-ph", "name": "Lapu-Lapu", "admin1": "", "country": "Philippines", "cc": "PH", "lat": 7.44955, "lon": 125.86412, "page": "", "cur": "", "hc": 1}
+{"slug": "san-bartolo-pe", "name": "San Bartolo", "admin1": "", "country": "Peru", "cc": "PE", "lat": -12.38511, "lon": -76.78413, "page": "", "cur": "", "hc": 1}
+{"slug": "marcelli-it", "name": "Marcelli", "admin1": "", "country": "Italy", "cc": "IT", "lat": 43.48155, "lon": 13.63429, "page": "", "cur": "", "hc": 1}
+{"slug": "militello-di-rosmarino-it", "name": "Militello di Rosmarino", "admin1": "", "country": "Italy", "cc": "IT", "lat": 38.01732, "lon": 14.4514, "page": "", "cur": "", "hc": 1}
+{"slug": "st-andrews-ca", "name": "St Andrews", "admin1": "", "country": "Canada", "cc": "CA", "lat": 45.07329, "lon": -67.046, "page": "", "cur": "", "hc": 1}
+{"slug": "calulu-au", "name": "Calulu", "admin1": "", "country": "Australia", "cc": "AU", "lat": -37.77929, "lon": 147.49888, "page": "", "cur": "", "hc": 1}
+{"slug": "saint-david-parish-dm", "name": "Saint David Parish", "admin1": "", "country": "Dominica", "cc": "DM", "lat": 15.37145, "lon": -61.25394, "page": "", "cur": "", "hc": 1}
+{"slug": "west-lothian-gb", "name": "West Lothian", "admin1": "", "country": "United Kingdom", "cc": "GB", "lat": 55.96074, "lon": -3.64161, "page": "", "cur": "", "hc": 1}
+{"slug": "leivatho-gr", "name": "Leivatho", "admin1": "", "country": "Greece", "cc": "GR", "lat": 38.11517, "lon": 20.63725, "page": "", "cur": "", "hc": 1}
+{"slug": "taminanquito-co", "name": "Taminanqüito", "admin1": "", "country": "Colombia", "cc": "CO", "lat": 1.5875, "lon": -77.2911, "page": "", "cur": "", "hc": 1}
+{"slug": "kavaje-al", "name": "Kavajë", "admin1": "", "country": "Albania", "cc": "AL", "lat": 41.2328, "lon": 19.51733, "page": "", "cur": "", "hc": 1}
+{"slug": "hettstedt-de", "name": "Hettstedt", "admin1": "", "country": "Germany", "cc": "DE", "lat": 51.63863, "lon": 11.50365, "page": "", "cur": "", "hc": 1}
+{"slug": "southwest-rd-ca", "name": "Southwest RD", "admin1": "", "country": "Canada", "cc": "CA", "lat": 45.18319, "lon": -66.96175, "page": "", "cur": "", "hc": 1}
+{"slug": "oltza-zendea-es", "name": "Oltza Zendea", "admin1": "", "country": "Spain", "cc": "ES", "lat": 42.83282, "lon": -1.78844, "page": "", "cur": "", "hc": 1}
+{"slug": "udawalawa-lk", "name": "Udawalawa", "admin1": "", "country": "Sri Lanka", "cc": "LK", "lat": 6.42032, "lon": 80.8127, "page": "", "cur": "", "hc": 1}
+{"slug": "ankpa-ng", "name": "Ankpa", "admin1": "", "country": "Nigeria", "cc": "NG", "lat": 7.39532, "lon": 7.63042, "page": "", "cur": "", "hc": 1}
+{"slug": "tsoukalades-gr", "name": "Tsoukaládes", "admin1": "", "country": "Greece", "cc": "GR", "lat": 38.82458, "lon": 20.66938, "page": "", "cur": "", "hc": 1}
+{"slug": "agia-anna-cy", "name": "Agia Anna", "admin1": "", "country": "Cyprus", "cc": "CY", "lat": 34.94289, "lon": 33.48215, "page": "", "cur": "", "hc": 1}
+{"slug": "mazcuerras-es", "name": "Mazcuerras", "admin1": "", "country": "Spain", "cc": "ES", "lat": 43.31643, "lon": -4.16038, "page": "", "cur": "", "hc": 1}
+{"slug": "archi-it", "name": "Archi", "admin1": "", "country": "Italy", "cc": "IT", "lat": 38.19219, "lon": 15.2767, "page": "", "cur": "", "hc": 1}
+{"slug": "central-kootenay-ca", "name": "Central Kootenay", "admin1": "", "country": "Canada", "cc": "CA", "lat": 49.57196, "lon": -117.23343, "page": "", "cur": "", "hc": 1}
+{"slug": "mersing-my", "name": "Mersing", "admin1": "", "country": "Malaysia", "cc": "MY", "lat": 2.22603, "lon": 104.06503, "page": "", "cur": "", "hc": 1}
+{"slug": "dimos-ilidas-gr", "name": "Dimos Ilidas", "admin1": "", "country": "Greece", "cc": "GR", "lat": 37.75127, "lon": 21.30877, "page": "", "cur": "", "hc": 1}
+{"slug": "greater-tzaneen-za", "name": "Greater Tzaneen", "admin1": "", "country": "South Africa", "cc": "ZA", "lat": -23.9, "lon": 29.94877, "page": "", "cur": "", "hc": 1}
+{"slug": "sigiriya-lk", "name": "Sigiriya", "admin1": "", "country": "Sri Lanka", "cc": "LK", "lat": 7.36247, "lon": 80.5957, "page": "", "cur": "", "hc": 1}
+{"slug": "roxby-downs-au", "name": "Roxby Downs", "admin1": "", "country": "Australia", "cc": "AU", "lat": -31.12644, "lon": 136.26343, "page": "", "cur": "", "hc": 1}
+{"slug": "lavarone-it", "name": "Lavarone", "admin1": "", "country": "Italy", "cc": "IT", "lat": 45.9405, "lon": 11.26816, "page": "", "cur": "", "hc": 1}
+{"slug": "thalfang-de", "name": "Thalfang", "admin1": "", "country": "Germany", "cc": "DE", "lat": 49.75033, "lon": 6.99754, "page": "", "cur": "", "hc": 1}
+{"slug": "sujangarh-sub-district-in", "name": "Sujangarh Sub-District", "admin1": "", "country": "India", "cc": "IN", "lat": 27.72579, "lon": 74.7233, "page": "", "cur": "", "hc": 1}
+{"slug": "kiester-us", "name": "Kiester", "admin1": "", "country": "United States", "cc": "US", "lat": 43.53668, "lon": -93.70927, "page": "", "cur": "", "hc": 1}
+{"slug": "sexau-de", "name": "Sexau", "admin1": "", "country": "Germany", "cc": "DE", "lat": 48.12761, "lon": 7.94302, "page": "", "cur": "", "hc": 1}
+{"slug": "ngaparou-sn", "name": "Ngaparou", "admin1": "", "country": "Senegal", "cc": "SN", "lat": 14.4608, "lon": -17.0548, "page": "", "cur": "", "hc": 1}
+{"slug": "tomahawk-us", "name": "Tomahawk", "admin1": "", "country": "United States", "cc": "US", "lat": 45.56891, "lon": -89.7232, "page": "", "cur": "", "hc": 1}
+{"slug": "san-lorenzo-ni", "name": "San Lorenzo", "admin1": "", "country": "Nicaragua", "cc": "NI", "lat": 12.36474, "lon": -85.67164, "page": "", "cur": "", "hc": 1}
+{"slug": "suffolk-gb", "name": "Suffolk", "admin1": "", "country": "United Kingdom", "cc": "GB", "lat": 52.46835, "lon": 1.74685, "page": "", "cur": "", "hc": 1}
+{"slug": "khusts-kii-raion-ua", "name": "Khusts'Kii Raion", "admin1": "", "country": "Ukraine", "cc": "UA", "lat": 48.05844, "lon": 23.3298, "page": "", "cur": "", "hc": 1}
+{"slug": "pitkiarantskii-raion-ru", "name": "Pitkiarantskii Raion", "admin1": "", "country": "Russian Federation", "cc": "RU", "lat": 61.74855, "lon": 30.79417, "page": "", "cur": "", "hc": 1}
+{"slug": "revsnes-no", "name": "Revsnes", "admin1": "", "country": "Norway", "cc": "NO", "lat": 64.03893, "lon": 10.0622, "page": "", "cur": "", "hc": 1}
+{"slug": "vik-no", "name": "Vik", "admin1": "", "country": "Norway", "cc": "NO", "lat": 65.31042, "lon": 12.16661, "page": "", "cur": "", "hc": 1}
+{"slug": "kiievo-sviatoshins-kii-raion-ua", "name": "Kiievo-Sviatoshins'Kii Raion", "admin1": "", "country": "Ukraine", "cc": "UA", "lat": 50.42373, "lon": 30.3634, "page": "", "cur": "", "hc": 1}
+{"slug": "chacras-de-coria-ar", "name": "Chacras de Coria", "admin1": "", "country": "Argentina", "cc": "AR", "lat": -32.99838, "lon": -68.89073, "page": "", "cur": "", "hc": 1}
+{"slug": "turks-and-caicos-tc", "name": "Turks and Caicos", "admin1": "", "country": "Turks and Caicos Islands", "cc": "TC", "lat": 21.79642, "lon": -72.1769, "page": "", "cur": "", "hc": 1}
+{"slug": "navalafuente-es", "name": "Navalafuente", "admin1": "", "country": "Spain", "cc": "ES", "lat": 40.8128, "lon": -3.69775, "page": "", "cur": "", "hc": 1}
+{"slug": "arkadii-gr", "name": "Arkadii", "admin1": "", "country": "Greece", "cc": "GR", "lat": 37.83105, "lon": 20.83638, "page": "", "cur": "", "hc": 1}
+{"slug": "fagelmara-se", "name": "Fågelmara", "admin1": "", "country": "Sweden", "cc": "SE", "lat": 56.25453, "lon": 16.04252, "page": "", "cur": "", "hc": 1}
+{"slug": "mentese-tr", "name": "Menteşe", "admin1": "", "country": "Türkiye", "cc": "TR", "lat": 37.21556, "lon": 28.36334, "page": "", "cur": "", "hc": 1}
+{"slug": "los-naranjos-pa", "name": "Los Naranjos", "admin1": "", "country": "Panama", "cc": "PA", "lat": 8.79277, "lon": -82.42864, "page": "", "cur": "", "hc": 1}
+{"slug": "maritsa-bg", "name": "Maritsa", "admin1": "", "country": "Bulgaria", "cc": "BG", "lat": 42.23373, "lon": 24.72451, "page": "", "cur": "", "hc": 1}
+{"slug": "mals-im-vinschgau-it", "name": "Mals im Vinschgau", "admin1": "", "country": "Italy", "cc": "IT", "lat": 46.70882, "lon": 10.53003, "page": "", "cur": "", "hc": 1}
+{"slug": "thompson-nicola-ca", "name": "Thompson-Nicola", "admin1": "", "country": "Canada", "cc": "CA", "lat": 50.75323, "lon": -120.84179, "page": "", "cur": "", "hc": 1}
+{"slug": "lachhmangarh-in", "name": "Lachhmangarh", "admin1": "", "country": "India", "cc": "IN", "lat": 27.79334, "lon": 75.04252, "page": "", "cur": "", "hc": 1}
+{"slug": "achslach-de", "name": "Achslach", "admin1": "", "country": "Germany", "cc": "DE", "lat": 48.96263, "lon": 12.91485, "page": "", "cur": "", "hc": 1}
+{"slug": "urliki-by", "name": "Urliki", "admin1": "", "country": "Belarus", "cc": "BY", "lat": 54.90301, "lon": 26.67749, "page": "", "cur": "", "hc": 1}
+{"slug": "riesburg-de", "name": "Riesbürg", "admin1": "", "country": "Germany", "cc": "DE", "lat": 48.82958, "lon": 10.43917, "page": "", "cur": "", "hc": 1}
+{"slug": "jezersko-si", "name": "Jezersko", "admin1": "", "country": "Slovenia", "cc": "SI", "lat": 46.39298, "lon": 14.49823, "page": "https://en.wikipedia.org/wiki/Municipality_of_Jezersko", "cur": "", "hc": 1}
+{"slug": "saki-ua", "name": "Saki", "admin1": "", "country": "Ukraine", "cc": "UA", "lat": 44.9658, "lon": 33.60322, "page": "", "cur": "", "hc": 1}
+{"slug": "dimotiki-enotita-leykimmaion-gr", "name": "Dimotiki Enotita Leykimmaion", "admin1": "", "country": "Greece", "cc": "GR", "lat": 39.39586, "lon": 20.10405, "page": "", "cur": "", "hc": 1}
+{"slug": "st-brevin-les-pins-fr", "name": "St-Brevin-Les-Pins", "admin1": "", "country": "France", "cc": "FR", "lat": 47.22682, "lon": -2.16219, "page": "", "cur": "", "hc": 1}
+{"slug": "longos-gr", "name": "Longós", "admin1": "", "country": "Greece", "cc": "GR", "lat": 38.76303, "lon": 22.92624, "page": "", "cur": "", "hc": 1}
+{"slug": "san-miguel-ar", "name": "San Miguel", "admin1": "", "country": "Argentina", "cc": "AR", "lat": -27.98827, "lon": -57.54033, "page": "", "cur": "", "hc": 1}
+{"slug": "banjar-gunungpande-id", "name": "Banjar Gunungpande", "admin1": "", "country": "Indonesia", "cc": "ID", "lat": -8.64005, "lon": 115.14025, "page": "", "cur": "", "hc": 1}
+{"slug": "taufers-im-muenstertal-it", "name": "Taufers Im Muenstertal", "admin1": "", "country": "Italy", "cc": "IT", "lat": 46.64655, "lon": 10.46496, "page": "", "cur": "", "hc": 1}
+{"slug": "zislow-de", "name": "Zislow", "admin1": "", "country": "Germany", "cc": "DE", "lat": 53.44001, "lon": 12.33772, "page": "", "cur": "", "hc": 1}
+{"slug": "ilawa-gmina-pl", "name": "Iława (Gmina)", "admin1": "", "country": "Poland", "cc": "PL", "lat": 53.6672, "lon": 19.62176, "page": "", "cur": "", "hc": 1}
+{"slug": "sonnenbuhl-de", "name": "Sonnenbühl", "admin1": "", "country": "Germany", "cc": "DE", "lat": 48.35055, "lon": 9.1942, "page": "", "cur": "", "hc": 1}
+{"slug": "zabia-wola-pl", "name": "Żabia Wola", "admin1": "", "country": "Poland", "cc": "PL", "lat": 52.01192, "lon": 20.76553, "page": "", "cur": "", "hc": 1}
+{"slug": "hoedspruit-za", "name": "Hoedspruit", "admin1": "", "country": "South Africa", "cc": "ZA", "lat": -24.17819, "lon": 28.86571, "page": "", "cur": "", "hc": 1}
+{"slug": "caderzone-terme-it", "name": "Caderzone Terme", "admin1": "", "country": "Italy", "cc": "IT", "lat": 46.13371, "lon": 10.75885, "page": "", "cur": "", "hc": 1}
+{"slug": "wornitz-de", "name": "Wörnitz", "admin1": "", "country": "Germany", "cc": "DE", "lat": 49.25509, "lon": 10.24422, "page": "", "cur": "", "hc": 1}
+{"slug": "momlingen-de", "name": "Mömlingen", "admin1": "", "country": "Germany", "cc": "DE", "lat": 49.85813, "lon": 9.08393, "page": "", "cur": "", "hc": 1}
+{"slug": "lagoiski-sel-ski-savet-by", "name": "Lagoiski Sel'Ski Savet", "admin1": "", "country": "Belarus", "cc": "BY", "lat": 54.1763, "lon": 27.79713, "page": "", "cur": "", "hc": 1}
+{"slug": "alykes-gr", "name": "Alykes", "admin1": "", "country": "Greece", "cc": "GR", "lat": 37.84255, "lon": 20.76685, "page": "", "cur": "", "hc": 1}
+{"slug": "moyrus-ed-ie", "name": "Moyrus ED", "admin1": "", "country": "Ireland", "cc": "IE", "lat": 53.4195, "lon": -9.80805, "page": "", "cur": "", "hc": 1}
+{"slug": "tsumeb-na", "name": "Tsumeb", "admin1": "", "country": "Namibia", "cc": "NA", "lat": -18.81432, "lon": 17.12882, "page": "", "cur": "", "hc": 1}
+{"slug": "fjellerup-dk", "name": "Fjellerup", "admin1": "", "country": "Denmark", "cc": "DK", "lat": 56.50513, "lon": 10.58995, "page": "", "cur": "", "hc": 1}
+{"slug": "bello-es", "name": "Bello", "admin1": "", "country": "Spain", "cc": "ES", "lat": 40.92373, "lon": -1.49566, "page": "", "cur": "", "hc": 1}
+{"slug": "victoria-nova-scotia-ca", "name": "Victoria", "admin1": "Nova Scotia", "country": "Canada", "cc": "CA", "lat": 46.10071, "lon": -60.82563, "page": "", "cur": "", "hc": 1}
+{"slug": "dimotiki-enotita-sipiados-gr", "name": "Dimotiki Enotita Sipiados", "admin1": "", "country": "Greece", "cc": "GR", "lat": 39.14178, "lon": 23.27495, "page": "", "cur": "", "hc": 1}
+{"slug": "bentota-lk", "name": "Bentota", "admin1": "", "country": "Sri Lanka", "cc": "LK", "lat": 6.0402, "lon": 80.22064, "page": "", "cur": "", "hc": 1}
+{"slug": "akheloi-bg", "name": "Akheloi", "admin1": "", "country": "Bulgaria", "cc": "BG", "lat": 42.6383, "lon": 27.64205, "page": "", "cur": "", "hc": 1}
+{"slug": "pawlow-pl", "name": "Pawłów", "admin1": "", "country": "Poland", "cc": "PL", "lat": 50.93557, "lon": 21.01148, "page": "", "cur": "", "hc": 1}
+{"slug": "neuberg-an-der-murz-at", "name": "Neuberg An Der Mürz", "admin1": "", "country": "Austria", "cc": "AT", "lat": 47.74238, "lon": 15.48484, "page": "", "cur": "", "hc": 1}
+{"slug": "arsenal-mu", "name": "Arsenal", "admin1": "", "country": "Mauritius", "cc": "MU", "lat": -20.08735, "lon": 57.51663, "page": "", "cur": "", "hc": 1}
+{"slug": "wiesensteig-de", "name": "Wiesensteig", "admin1": "", "country": "Germany", "cc": "DE", "lat": 48.5615, "lon": 9.62356, "page": "", "cur": "", "hc": 1}
+{"slug": "biederbach-de", "name": "Biederbach", "admin1": "", "country": "Germany", "cc": "DE", "lat": 48.20137, "lon": 8.08172, "page": "", "cur": "", "hc": 1}
+{"slug": "mashantucket-us", "name": "Mashantucket", "admin1": "", "country": "United States", "cc": "US", "lat": 41.47405, "lon": -71.96167, "page": "", "cur": "", "hc": 1}
+{"slug": "dimos-astypalaias-gr", "name": "Dimos Astypalaias", "admin1": "", "country": "Greece", "cc": "GR", "lat": 36.54487, "lon": 26.34811, "page": "", "cur": "", "hc": 1}
+{"slug": "uriz-es", "name": "Uriz", "admin1": "", "country": "Spain", "cc": "ES", "lat": 42.90648, "lon": -1.36553, "page": "", "cur": "", "hc": 1}
+{"slug": "dabaso-ward-ke", "name": "Dabaso ward", "admin1": "", "country": "Kenya", "cc": "KE", "lat": -3.37869, "lon": 39.98617, "page": "", "cur": "", "hc": 1}
+{"slug": "oppenau-de", "name": "Oppenau", "admin1": "", "country": "Germany", "cc": "DE", "lat": 48.43941, "lon": 8.19195, "page": "", "cur": "", "hc": 1}
+{"slug": "grossenkneten-de", "name": "Großenkneten", "admin1": "", "country": "Germany", "cc": "DE", "lat": 52.94139, "lon": 8.32969, "page": "", "cur": "", "hc": 1}
+{"slug": "primera-seccion-ar", "name": "Primera Sección", "admin1": "", "country": "Argentina", "cc": "AR", "lat": -34.37282, "lon": -58.63873, "page": "", "cur": "", "hc": 1}
+{"slug": "vegsundet-no", "name": "Vegsundet", "admin1": "", "country": "Norway", "cc": "NO", "lat": 62.43299, "lon": 6.39366, "page": "", "cur": "", "hc": 1}
+{"slug": "swan-river-ca", "name": "Swan River", "admin1": "", "country": "Canada", "cc": "CA", "lat": 52.10752, "lon": -101.24698, "page": "", "cur": "", "hc": 1}
+{"slug": "uckeritz-de", "name": "Ückeritz", "admin1": "", "country": "Germany", "cc": "DE", "lat": 54.01024, "lon": 14.04449, "page": "", "cur": "", "hc": 1}
+{"slug": "immenstadt-i-allgau-de", "name": "Immenstadt i. Allgäu", "admin1": "", "country": "Germany", "cc": "DE", "lat": 47.56908, "lon": 10.19226, "page": "", "cur": "", "hc": 1}
+{"slug": "quan-hai-chau-vn", "name": "Quan Hai Chau", "admin1": "", "country": "Viet Nam", "cc": "VN", "lat": 16.0774, "lon": 108.22359, "page": "", "cur": "", "hc": 1}
+{"slug": "smithton-au", "name": "Smithton", "admin1": "", "country": "Australia", "cc": "AU", "lat": -40.85759, "lon": 145.12004, "page": "", "cur": "", "hc": 1}
+{"slug": "stabbestad-no", "name": "Stabbestad", "admin1": "", "country": "Norway", "cc": "NO", "lat": 58.84822, "lon": 9.39931, "page": "", "cur": "", "hc": 1}
+{"slug": "sant-lluis-es", "name": "Sant Lluis", "admin1": "", "country": "Spain", "cc": "ES", "lat": 39.81518, "lon": 4.27639, "page": "", "cur": "", "hc": 2}
+{"slug": "sabalito-cr", "name": "Sabalito", "admin1": "", "country": "Costa Rica", "cc": "CR", "lat": 8.80982, "lon": -82.92832, "page": "", "cur": "", "hc": 1}
+{"slug": "st-laurent-ca", "name": "St. Laurent", "admin1": "", "country": "Canada", "cc": "CA", "lat": 50.31513, "lon": -97.91058, "page": "", "cur": "", "hc": 1}
+{"slug": "rio-it", "name": "Rio", "admin1": "", "country": "Italy", "cc": "IT", "lat": 42.79367, "lon": 10.42207, "page": "", "cur": "", "hc": 1}
+{"slug": "dumfries-and-galloway-gb", "name": "Dumfries and Galloway", "admin1": "", "country": "United Kingdom", "cc": "GB", "lat": 54.85195, "lon": -4.03867, "page": "", "cur": "", "hc": 1}
+{"slug": "arsenal-vca-mu", "name": "Arsenal VCA", "admin1": "", "country": "Mauritius", "cc": "MU", "lat": -20.10005, "lon": 57.51367, "page": "", "cur": "", "hc": 1}
+{"slug": "fairfax-us", "name": "Fairfax", "admin1": "", "country": "United States", "cc": "US", "lat": 38.87365, "lon": -77.23019, "page": "", "cur": "", "hc": 1}
+{"slug": "greater-tzaneen-local-municipality-za", "name": "Greater Tzaneen Local Municipality", "admin1": "", "country": "South Africa", "cc": "ZA", "lat": -24.19435, "lon": 30.5944, "page": "", "cur": "", "hc": 1}
+{"slug": "castel-gg", "name": "Castel", "admin1": "", "country": "Guernsey", "cc": "GG", "lat": 49.47825, "lon": -2.58994, "page": "", "cur": "", "hc": 1}
+{"slug": "ronnenberg-de", "name": "Ronnenberg", "admin1": "", "country": "Germany", "cc": "DE", "lat": 52.34039, "lon": 9.62413, "page": "", "cur": "", "hc": 1}
+{"slug": "mt-pleasant-pennsylvania-us", "name": "Mt Pleasant", "admin1": "Pennsylvania", "country": "United States", "cc": "US", "lat": 40.12555, "lon": -79.5554, "page": "", "cur": "", "hc": 1}
+{"slug": "warradale-au", "name": "Warradale", "admin1": "", "country": "Australia", "cc": "AU", "lat": -35.00316, "lon": 138.53513, "page": "", "cur": "", "hc": 1}
+{"slug": "bantry-ie", "name": "Bantry", "admin1": "", "country": "Ireland", "cc": "IE", "lat": 51.75024, "lon": -9.54973, "page": "", "cur": "", "hc": 1}
+{"slug": "makapanstad-za", "name": "Makapanstad", "admin1": "", "country": "South Africa", "cc": "ZA", "lat": -25.36742, "lon": 28.34636, "page": "", "cur": "", "hc": 1}
+{"slug": "cannonville-us", "name": "Cannonville", "admin1": "", "country": "United States", "cc": "US", "lat": 37.20354, "lon": -112.20886, "page": "", "cur": "", "hc": 1}
+{"slug": "canton-us", "name": "Canton", "admin1": "", "country": "United States", "cc": "US", "lat": 35.40257, "lon": -82.75445, "page": "", "cur": "", "hc": 1}
+{"slug": "sabanas-cr", "name": "Sabanas", "admin1": "", "country": "Costa Rica", "cc": "CR", "lat": 9.93971, "lon": -84.10071, "page": "", "cur": "", "hc": 1}
+{"slug": "vistalba-ar", "name": "Vistalba", "admin1": "", "country": "Argentina", "cc": "AR", "lat": -33.58978, "lon": -69.22027, "page": "", "cur": "", "hc": 1}
+{"slug": "holt-gb", "name": "Holt", "admin1": "", "country": "United Kingdom", "cc": "GB", "lat": 52.94116, "lon": 1.12048, "page": "", "cur": "", "hc": 1}
+{"slug": "municipio-de-los-cabos-mx", "name": "Municipio de Los Cabos", "admin1": "", "country": "Mexico", "cc": "MX", "lat": 22.94722, "lon": -109.80853, "page": "", "cur": "", "hc": 1}
+{"slug": "twin-lakes-us", "name": "Twin Lakes", "admin1": "", "country": "United States", "cc": "US", "lat": 42.49898, "lon": -88.18766, "page": "", "cur": "", "hc": 1}
+{"slug": "guayacanes-do", "name": "Guayacanes", "admin1": "", "country": "Dominican Republic", "cc": "DO", "lat": 18.42808, "lon": -69.41642, "page": "", "cur": "", "hc": 1}
+{"slug": "na-h-eileanan-siar-gb", "name": "Na h-Eileanan Siar", "admin1": "", "country": "United Kingdom", "cc": "GB", "lat": 57.10511, "lon": -7.37531, "page": "", "cur": "", "hc": 1}
+{"slug": "saint-croix-district-vi", "name": "Saint Croix District", "admin1": "", "country": "Virgin Islands, U.S.", "cc": "VI", "lat": 17.75631, "lon": -64.68085, "page": "", "cur": "", "hc": 1}
+{"slug": "thurgoona-au", "name": "Thurgoona", "admin1": "", "country": "Australia", "cc": "AU", "lat": -35.52407, "lon": 144.96207, "page": "", "cur": "", "hc": 1}
+{"slug": "vinuela-es", "name": "Viñuela", "admin1": "", "country": "Spain", "cc": "ES", "lat": 36.74613, "lon": -4.11683, "page": "", "cur": "", "hc": 1}
+{"slug": "milas-tr", "name": "Milas", "admin1": "", "country": "Türkiye", "cc": "TR", "lat": 37.13761, "lon": 27.56056, "page": "", "cur": "", "hc": 1}
+{"slug": "meliteieoi-gr", "name": "Meliteieoi", "admin1": "", "country": "Greece", "cc": "GR", "lat": 39.47548, "lon": 19.93214, "page": "", "cur": "", "hc": 1}
+{"slug": "fox-harbour-ca", "name": "Fox Harbour", "admin1": "", "country": "Canada", "cc": "CA", "lat": 45.86811, "lon": -63.45388, "page": "", "cur": "", "hc": 1}
+{"slug": "mommenheim-de", "name": "Mommenheim", "admin1": "", "country": "Germany", "cc": "DE", "lat": 49.88448, "lon": 8.25758, "page": "", "cur": "", "hc": 1}
+{"slug": "roxborough-tt", "name": "Roxborough", "admin1": "", "country": "Trinidad and Tobago", "cc": "TT", "lat": 11.30714, "lon": -60.52907, "page": "", "cur": "", "hc": 1}
+{"slug": "kilmacanoge-ed-ie", "name": "Kilmacanoge ED", "admin1": "", "country": "Ireland", "cc": "IE", "lat": 53.14229, "lon": -6.12704, "page": "", "cur": "", "hc": 1}
+{"slug": "west-forks-us", "name": "West Forks", "admin1": "", "country": "United States", "cc": "US", "lat": 45.32936, "lon": -69.96817, "page": "", "cur": "", "hc": 1}
+{"slug": "marrangaroo-au", "name": "Marrangaroo", "admin1": "", "country": "Australia", "cc": "AU", "lat": -33.44165, "lon": 150.11575, "page": "", "cur": "", "hc": 1}
+{"slug": "darlowo-gmina-pl", "name": "Darłowo (Gmina)", "admin1": "", "country": "Poland", "cc": "PL", "lat": 54.37813, "lon": 16.31099, "page": "", "cur": "", "hc": 1}
+{"slug": "ji-an-xiang-tw", "name": "Ji'an", "admin1": "", "country": "Taiwan, Province of China", "cc": "TW", "lat": 23.94646, "lon": 121.54414, "page": "", "cur": "", "hc": 1}
+{"slug": "ravensdale-ed-ie", "name": "Ravensdale ED", "admin1": "", "country": "Ireland", "cc": "IE", "lat": 54.10018, "lon": -6.36093, "page": "", "cur": "", "hc": 1}
+{"slug": "colonie-us", "name": "Colonie", "admin1": "", "country": "United States", "cc": "US", "lat": 42.77106, "lon": -73.75304, "page": "", "cur": "", "hc": 1}
+{"slug": "french-river-ca", "name": "French River", "admin1": "", "country": "Canada", "cc": "CA", "lat": 46.10512, "lon": -80.35269, "page": "", "cur": "", "hc": 1}
+{"slug": "winterspelt-de", "name": "Winterspelt", "admin1": "", "country": "Germany", "cc": "DE", "lat": 50.21384, "lon": 6.21255, "page": "", "cur": "", "hc": 1}
+{"slug": "saaremaa-vald-ee", "name": "Saaremaa vald", "admin1": "", "country": "Estonia", "cc": "EE", "lat": 58.14598, "lon": 22.24726, "page": "", "cur": "", "hc": 1}
+{"slug": "benafim-pt", "name": "Benafim", "admin1": "", "country": "Portugal", "cc": "PT", "lat": 37.25475, "lon": -8.13359, "page": "", "cur": "", "hc": 1}
+{"slug": "kruger-national-park-za", "name": "Kruger National Park", "admin1": "", "country": "South Africa", "cc": "ZA", "lat": -24.99292, "lon": 31.58949, "page": "", "cur": "", "hc": 1}
+{"slug": "tomaszow-mazowiecki-gmina-pl", "name": "Tomaszów Mazowiecki (Gmina)", "admin1": "", "country": "Poland", "cc": "PL", "lat": 51.46713, "lon": 20.0108, "page": "", "cur": "", "hc": 1}
+{"slug": "la-paz-mx", "name": "La Paz", "admin1": "", "country": "Mexico", "cc": "MX", "lat": 23.79691, "lon": -109.70082, "page": "", "cur": "", "hc": 1}
+{"slug": "kahangama-lk", "name": "Kahangama", "admin1": "", "country": "Sri Lanka", "cc": "LK", "lat": 6.70082, "lon": 80.36438, "page": "", "cur": "", "hc": 1}
+{"slug": "eschenbach-ch", "name": "Eschenbach", "admin1": "", "country": "Switzerland", "cc": "CH", "lat": 47.28475, "lon": 8.9962, "page": "", "cur": "", "hc": 1}
+{"slug": "novo-nikol-skoye-ru", "name": "Novo-Nikol'skoye", "admin1": "", "country": "Russian Federation", "cc": "RU", "lat": 56.60608, "lon": 37.52514, "page": "", "cur": "", "hc": 1}
+{"slug": "torre-maina-it", "name": "Torre Maina", "admin1": "", "country": "Italy", "cc": "IT", "lat": 44.49648, "lon": 10.87355, "page": "", "cur": "", "hc": 1}
+{"slug": "smolian-bg", "name": "Smolian", "admin1": "", "country": "Bulgaria", "cc": "BG", "lat": 41.61453, "lon": 24.66754, "page": "", "cur": "", "hc": 1}
+{"slug": "rosengarten-de", "name": "Rosengarten", "admin1": "", "country": "Germany", "cc": "DE", "lat": 53.40649, "lon": 9.85577, "page": "", "cur": "", "hc": 1}
+{"slug": "bagno-a-ripoli-it", "name": "Bagno A Ripoli", "admin1": "", "country": "Italy", "cc": "IT", "lat": 43.76462, "lon": 11.33359, "page": "", "cur": "", "hc": 1}
+{"slug": "hwange-zw", "name": "Hwange", "admin1": "", "country": "Zimbabwe", "cc": "ZW", "lat": -17.9014, "lon": 25.82649, "page": "", "cur": "", "hc": 1}
+{"slug": "gaaf-dhaalu-mv", "name": "Gaaf Dhaalu", "admin1": "", "country": "Maldives", "cc": "MV", "lat": 0.2787, "lon": 73.35717, "page": "", "cur": "", "hc": 1}
+{"slug": "banos-de-ledesma-es", "name": "Baños de Ledesma", "admin1": "", "country": "Spain", "cc": "ES", "lat": 41.07008, "lon": -5.8998, "page": "", "cur": "", "hc": 1}
+{"slug": "las-nieves-es", "name": "Las Nieves", "admin1": "", "country": "Spain", "cc": "ES", "lat": 39.82531, "lon": -3.95849, "page": "", "cur": "", "hc": 1}
+{"slug": "panton-es", "name": "Pantón", "admin1": "", "country": "Spain", "cc": "ES", "lat": 43.01209, "lon": -7.55585, "page": "", "cur": "", "hc": 1}
+{"slug": "a-barrela-es", "name": "A Barrela", "admin1": "", "country": "Spain", "cc": "ES", "lat": 42.53889, "lon": -7.8144, "page": "", "cur": "", "hc": 1}
+{"slug": "tramacastilla-de-tena-es", "name": "Tramacastilla de Tena", "admin1": "", "country": "Spain", "cc": "ES", "lat": 42.71395, "lon": -0.31632, "page": "", "cur": "", "hc": 1}
+{"slug": "sant-joan-despi-es", "name": "Sant Joan Despí", "admin1": "", "country": "Spain", "cc": "ES", "lat": 41.37492, "lon": 2.07222, "page": "", "cur": "", "hc": 1}
+{"slug": "villajoiosa-es", "name": "Villajoiosa", "admin1": "", "country": "Spain", "cc": "ES", "lat": 38.49768, "lon": -0.26303, "page": "", "cur": "", "hc": 1}
+{"slug": "villamayor-es", "name": "Villamayor", "admin1": "", "country": "Spain", "cc": "ES", "lat": 40.9834, "lon": -5.71136, "page": "", "cur": "", "hc": 1}
+{"slug": "el-raposo-es", "name": "El Raposo", "admin1": "", "country": "Spain", "cc": "ES", "lat": 38.38074, "lon": -6.32009, "page": "", "cur": "", "hc": 1}
+{"slug": "pujalt-sort-es", "name": "Pujalt (Sort)", "admin1": "", "country": "Spain", "cc": "ES", "lat": 42.41113, "lon": 1.12976, "page": "", "cur": "", "hc": 1}
+{"slug": "las-mestas-es", "name": "Las Mestas", "admin1": "", "country": "Spain", "cc": "ES", "lat": 40.49853, "lon": -6.11614, "page": "", "cur": "", "hc": 1}
+{"slug": "punta-umbria-es", "name": "Punta Umbría", "admin1": "", "country": "Spain", "cc": "ES", "lat": 37.18772, "lon": -6.98067, "page": "", "cur": "", "hc": 1}
+{"slug": "villarcayo-de-merindad-de-cast-lv-es", "name": "Villarcayo de Merindad de Cast. LV", "admin1": "", "country": "Spain", "cc": "ES", "lat": 42.93012, "lon": -3.57638, "page": "", "cur": "", "hc": 1}
+{"slug": "la-almunia-de-dona-godina-es", "name": "La Almunia de Doña Godina", "admin1": "", "country": "Spain", "cc": "ES", "lat": 41.47733, "lon": -1.37718, "page": "", "cur": "", "hc": 1}
+{"slug": "salas-altas-es", "name": "Salas Altas", "admin1": "", "country": "Spain", "cc": "ES", "lat": 42.13122, "lon": -0.40467, "page": "", "cur": "", "hc": 1}
+{"slug": "benavente-es", "name": "Benavente", "admin1": "", "country": "Spain", "cc": "ES", "lat": 42.00095, "lon": -5.68079, "page": "", "cur": "", "hc": 1}
+{"slug": "valverde-es", "name": "Valverde", "admin1": "", "country": "Spain", "cc": "ES", "lat": 27.71725, "lon": -17.95843, "page": "", "cur": "", "hc": 1}
+{"slug": "navarredonda-de-gredos-es", "name": "Navarredonda de Gredos", "admin1": "", "country": "Spain", "cc": "ES", "lat": 40.35496, "lon": -5.11318, "page": "", "cur": "", "hc": 1}
+{"slug": "el-espinar-es", "name": "El Espinar", "admin1": "", "country": "Spain", "cc": "ES", "lat": 40.77618, "lon": -4.20891, "page": "", "cur": "", "hc": 1}
+{"slug": "deltebre-es", "name": "Deltebre", "admin1": "", "country": "Spain", "cc": "ES", "lat": 40.72996, "lon": 0.71372, "page": "", "cur": "", "hc": 1}
+{"slug": "penaranda-de-bracamonte-es", "name": "Peñaranda de Bracamonte", "admin1": "", "country": "Spain", "cc": "ES", "lat": 40.90064, "lon": -5.20089, "page": "", "cur": "", "hc": 1}
+{"slug": "formentera-es", "name": "Formentera", "admin1": "", "country": "Spain", "cc": "ES", "lat": 38.95539, "lon": -0.13058, "page": "", "cur": "", "hc": 1}
+{"slug": "santa-cristina-d-aro-es", "name": "Santa Cristina D'aro", "admin1": "", "country": "Spain", "cc": "ES", "lat": 41.86662, "lon": 2.9748, "page": "", "cur": "", "hc": 1}
+{"slug": "alcolea-de-cinca-es", "name": "Alcolea de Cinca", "admin1": "", "country": "Spain", "cc": "ES", "lat": 41.7225, "lon": 0.11649, "page": "", "cur": "", "hc": 1}
+{"slug": "casabermeja-es", "name": "Casabermeja", "admin1": "", "country": "Spain", "cc": "ES", "lat": 36.87853, "lon": -4.42744, "page": "", "cur": "", "hc": 1}
+{"slug": "ko-yao-th", "name": "Ko Yao", "admin1": "", "country": "Thailand", "cc": "TH", "lat": 8.175, "lon": 98.63411, "page": "", "cur": "", "hc": 1}
+{"slug": "agafay-ma", "name": "Agafay", "admin1": "", "country": "Morocco", "cc": "MA", "lat": 31.43425, "lon": -8.20214, "page": "", "cur": "", "hc": 1}
+{"slug": "6th-of-october-city-eg", "name": "6th of October City", "admin1": "", "country": "Egypt", "cc": "EG", "lat": 29.94751, "lon": 30.90783, "page": "", "cur": "", "hc": 1}
+{"slug": "otari-jp", "name": "Otari", "admin1": "", "country": "Japan", "cc": "JP", "lat": 36.74957, "lon": 137.87196, "page": "", "cur": "", "hc": 1}
+{"slug": "isinlivi-ec", "name": "Isinlivi", "admin1": "", "country": "Ecuador", "cc": "EC", "lat": -0.75866692, "lon": -78.87126683, "page": "", "cur": "", "hc": 1}
+{"slug": "krungethphmhaankhr-th", "name": "Krungethphmhaankhr", "admin1": "", "country": "Thailand", "cc": "TH", "lat": 13.74304, "lon": 100.55417, "page": "", "cur": "", "hc": 1}
+{"slug": "elkhart-lake-us", "name": "Elkhart Lake", "admin1": "", "country": "United States", "cc": "US", "lat": 43.83040103, "lon": -88.01468799, "page": "", "cur": "", "hc": 1}
+{"slug": "long-beach-us", "name": "Long Beach", "admin1": "", "country": "United States", "cc": "US", "lat": 34.238542391703476, "lon": -119.02987549920228, "page": "", "cur": "", "hc": 1}
+{"slug": "new-paltz-us", "name": "New Paltz", "admin1": "", "country": "United States", "cc": "US", "lat": 41.76833079084277, "lon": -74.15600895881654, "page": "", "cur": "", "hc": 1}
+{"slug": "kathuu-th", "name": "Kathuu", "admin1": "", "country": "Thailand", "cc": "TH", "lat": 7.92467, "lon": 98.29425, "page": "", "cur": "", "hc": 2}
+{"slug": "mrksh-ma", "name": "Mrksh", "admin1": "", "country": "Morocco", "cc": "MA", "lat": 31.6183, "lon": -7.97824, "page": "", "cur": "", "hc": 1}
+{"slug": "dby-ae", "name": "Dby", "admin1": "", "country": "United Arab Emirates", "cc": "AE", "lat": 25.12014, "lon": 55.20514, "page": "", "cur": "", "hc": 1}
+{"slug": "tarano-it", "name": "Tarano", "admin1": "", "country": "Italy", "cc": "IT", "lat": 42.347154, "lon": 12.558135, "page": "", "cur": "", "hc": 1}
+{"slug": "kotor-me", "name": "Kotor", "admin1": "", "country": "Montenegro", "cc": "ME", "lat": 42.447969, "lon": 18.765767, "page": "", "cur": "", "hc": 1}
+{"slug": "anaconda-us", "name": "Anaconda", "admin1": "", "country": "United States", "cc": "US", "lat": 46.043242, "lon": -112.811764, "page": "", "cur": "", "hc": 1}
+{"slug": "vieux-fort-lc", "name": "Vieux Fort", "admin1": "", "country": "Saint Lucia", "cc": "LC", "lat": 13.709446, "lon": -60.946438, "page": "", "cur": "", "hc": 1}
+{"slug": "atua-ws", "name": "Ātua", "admin1": "", "country": "Samoa", "cc": "WS", "lat": -14.041961, "lon": -171.596152, "page": "", "cur": "", "hc": 1}
+{"slug": "kailua-kona-us", "name": "Kailua Kona", "admin1": "", "country": "United States", "cc": "US", "lat": 19.820443, "lon": -155.985166, "page": "", "cur": "", "hc": 1}
