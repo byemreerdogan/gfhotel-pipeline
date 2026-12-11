@@ -2,7 +2,10 @@ name: extra-hotels-retry
 # Okunamayan ek otel siteleri için ikinci deneme: önce canlı site (bağlantı hatası olanlar), olmazsa Common Crawl arşivi.
 # Girdi: data dalında extra/retry_all.jsonl, extra/retry_live.jsonl, extra/retry_status.jsonl. Bulunanlar verify_input'a eklenir,
 # ardından extra-hotels-label kendiliğinden çalışır.
-on: { workflow_dispatch: {} }
+on:
+  workflow_dispatch:
+    inputs:
+      tag: { description: "girdi/çıktı dosya öneki (extra/<tag>_all.jsonl ...)", default: "retry" }
 permissions: { contents: write }
 concurrency: { group: extra-archive, cancel-in-progress: false }
 jobs:
@@ -20,7 +23,7 @@ jobs:
       - env: { SHARD: "${{ matrix.shard }}", SHARDS: "4", CDX_TRIES: "8", CDX_CONC: "1", SITE_TIMEOUT: "1200" }
         run: |
           git fetch -q origin data:refs/remotes/origin/data
-          for f in retry_all retry_live retry_status; do git show origin/data:extra/$f.jsonl > /tmp/$f.jsonl; done
+          T=${{ inputs.tag || 'retry' }}; for f in all live status; do git show origin/data:extra/${T}_$f.jsonl > /tmp/retry_$f.jsonl; done
           CONC=10 timeout 40m python pipeline/fmgf_check.py /tmp/retry_live.jsonl live_${SHARD}.jsonl 20 || true
           touch live_${SHARD}.jsonl
           python3 -c "
@@ -44,11 +47,13 @@ jobs:
       - run: |
           git fetch -q origin data:refs/remotes/origin/data
           git worktree add /tmp/data origin/data && cd /tmp/data && git checkout -q -B data
-          cat /tmp/a/live_*.jsonl > extra/retry_live_out.jsonl 2>/dev/null || true
-          cat /tmp/a/archive_*.jsonl > extra/retry_archive_out.jsonl 2>/dev/null || true
+          T=${{ inputs.tag || 'retry' }}
+          cat /tmp/a/live_*.jsonl > extra/${T}_live_out.jsonl 2>/dev/null || true
+          cat /tmp/a/archive_*.jsonl > extra/${T}_archive_out.jsonl 2>/dev/null || true
+          cp extra/${T}_live_out.jsonl /tmp/lo.jsonl; cp extra/${T}_archive_out.jsonl /tmp/ao.jsonl
           python3 - <<'PY'
           import json
-          rows=[json.loads(l) for f in ('extra/retry_live_out.jsonl','extra/retry_archive_out.jsonl') for l in open(f) if l.strip()]
+          rows=[json.loads(l) for f in ('/tmp/lo.jsonl','/tmp/ao.jsonl') for l in open(f) if l.strip()]
           have={json.loads(l)['uid'] for l in open('extra/verify_input.jsonl')}
           add=[]
           for x in rows:
