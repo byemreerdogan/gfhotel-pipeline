@@ -7,9 +7,11 @@ on:
     inputs:
       only_geo: { description: "yalnızca eksik şehirler için yakın çevre fotoğrafı", default: "false" }
       only_titles: { description: "yalnızca extra/img_titles_in.jsonl'daki elle seçilmiş makaleler", default: "false" }
+      only_hotels: { description: "yalnızca oteller (şehir/ülke işi atlanır)", default: "false" }
 permissions: { contents: write }
 jobs:
   wiki:
+    if: ${{ inputs.only_hotels != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
