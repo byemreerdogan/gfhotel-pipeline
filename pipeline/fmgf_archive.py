@@ -32,7 +32,7 @@ def warc_html(raw):
 
 async def cdx(s, c, pat, sem):
     async with sem:
-        for a in range(5):
+        for a in range(int(os.environ.get('CDX_TRIES', '5'))):
             try:
                 async with s.get(CDX.format(c=c, u=quote(pat, safe="/*:.")), timeout=aiohttp.ClientTimeout(total=90)) as r:
                     if r.status == 404: return []
@@ -115,12 +115,12 @@ async def main(inp, live, out, maxp):
     async with aiohttp.ClientSession(headers={"User-Agent": UA}, trust_env=True) as s:
         async with s.get("https://index.commoncrawl.org/collinfo.json", timeout=aiohttp.ClientTimeout(total=60)) as r:
             crawls = [c["id"] for c in await r.json()][:3]
-        sem_cdx, sem_w, sem_site = asyncio.Semaphore(2), asyncio.Semaphore(8), asyncio.Semaphore(4)
+        sem_cdx, sem_w, sem_site = asyncio.Semaphore(int(os.environ.get('CDX_CONC', '2'))), asyncio.Semaphore(8), asyncio.Semaphore(4)
         k = f_ = 0
         with open(out, "a") as fo:
             async def safe(h):
                 try:
-                    async with sem_site: return await asyncio.wait_for(one(s, h, crawls, maxp, sem_cdx, sem_w), 600)
+                    async with sem_site: return await asyncio.wait_for(one(s, h, crawls, maxp, sem_cdx, sem_w), int(os.environ.get('SITE_TIMEOUT', '600')))
                 except Exception as e: return dict(id=h["id"], name=h.get("name"), found=False, status="err:" + type(e).__name__, contexts=[])
             for c in asyncio.as_completed([safe(h) for h in hs]):
                 r = await c; k += 1; f_ += bool(r.get("found"))

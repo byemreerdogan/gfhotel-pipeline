@@ -101,6 +101,9 @@ async def main(inp, out, maxp):
     if os.path.exists(out):
         done = {json.loads(l)["id"] for l in open(out) if l.strip()}
     hs = [h for h in hs if h["id"] not in done]
+    if os.environ.get("SHARDS"):
+        k, n = int(os.environ["SHARD"]), int(os.environ["SHARDS"])
+        hs = [h for i, h in enumerate(sorted(hs, key=lambda x: x["id"])) if i % n == k]
     sem, robots = asyncio.Semaphore(int(os.environ.get("CONC", "40"))), {}
     conn = aiohttp.TCPConnector(limit=80, limit_per_host=2, ttl_dns_cache=600)
     async with aiohttp.ClientSession(connector=conn, trust_env=True, headers={

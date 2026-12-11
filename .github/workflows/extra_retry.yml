@@ -1,0 +1,64 @@
+name: extra-hotels-retry
+# Okunamayan ek otel siteleri için ikinci deneme: önce canlı site (bağlantı hatası olanlar), olmazsa Common Crawl arşivi.
+# Girdi: data dalında extra/retry_all.jsonl, extra/retry_live.jsonl, extra/retry_status.jsonl. Bulunanlar verify_input'a eklenir,
+# ardından extra-hotels-label kendiliğinden çalışır.
+on: { workflow_dispatch: {} }
+permissions: { contents: write }
+concurrency: { group: extra-archive, cancel-in-progress: false }
+jobs:
+  retry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix: { shard: [0, 1, 2, 3] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -q aiohttp selectolax
+      - env: { SHARD: "${{ matrix.shard }}", SHARDS: "4", CDX_TRIES: "8", CDX_CONC: "1", SITE_TIMEOUT: "1200" }
+        run: |
+          git fetch -q origin data:refs/remotes/origin/data
+          for f in retry_all retry_live retry_status; do git show origin/data:extra/$f.jsonl > /tmp/$f.jsonl; done
+          CONC=10 timeout 40m python pipeline/fmgf_check.py /tmp/retry_live.jsonl live_${SHARD}.jsonl 20 || true
+          touch live_${SHARD}.jsonl
+          python3 -c "
+          import json
+          st={json.loads(l)['id']:json.loads(l) for l in open('/tmp/retry_status.jsonl')}
+          for l in open('live_${SHARD}.jsonl'):
+              x=json.loads(l); st[x['id']]=x
+          open('/tmp/status.jsonl','w').write(''.join(json.dumps(v)+'\n' for v in st.values()))"
+          timeout 250m python pipeline/fmgf_archive.py /tmp/retry_all.jsonl /tmp/status.jsonl archive_${SHARD}.jsonl 12 || true
+          touch archive_${SHARD}.jsonl
+      - uses: actions/upload-artifact@v4
+        with: { name: "retry_${{ matrix.shard }}", path: "*_${{ matrix.shard }}.jsonl", retention-days: 5 }
+  save:
+    needs: retry
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: "retry_*", path: /tmp/a, merge-multiple: true }
+      - run: |
+          git fetch -q origin data:refs/remotes/origin/data
+          git worktree add /tmp/data origin/data && cd /tmp/data && git checkout -q -B data
+          cat /tmp/a/live_*.jsonl > extra/retry_live_out.jsonl 2>/dev/null || true
+          cat /tmp/a/archive_*.jsonl > extra/retry_archive_out.jsonl 2>/dev/null || true
+          python3 - <<'PY'
+          import json
+          rows=[json.loads(l) for f in ('extra/retry_live_out.jsonl','extra/retry_archive_out.jsonl') for l in open(f) if l.strip()]
+          have={json.loads(l)['uid'] for l in open('extra/verify_input.jsonl')}
+          add=[]
+          for x in rows:
+              if x.get('found') and x['id'] not in have:
+                  have.add(x['id'])
+                  add.append({"uid": x["id"], "name": x.get("name"), "country": x.get("country"), "locality": x.get("city"),
+                              "website": x.get("website"), "source": x.get("source", "live_retry"),
+                              "items": [{"url": x.get("page") or "", "snippet": f"{c['before']} [[{c['match']}]] {c['after']}".strip()} for c in x["contexts"][:3]]})
+          open('extra/verify_input.jsonl','a').write(''.join(json.dumps(y,ensure_ascii=False)+'\n' for y in add))
+          print('rows', len(rows), 'found', sum(1 for x in rows if x.get('found')), 'added', len(add))
+          PY
+          git config user.name "gf-bot" && git config user.email "gf-bot@users.noreply.github.com"
+          git add -A extra && git commit -qm "extra retry ${{ github.run_id }}" && for i in 1 2 3; do git pull -q --rebase origin data && git push -q origin data && break; sleep 5; done || true
