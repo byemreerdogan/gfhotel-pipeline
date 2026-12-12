@@ -93,7 +93,7 @@ async def crawl(inp, out, shard, nshards, maxp=18):
 
 # ---------------------------------------------------------------- judge
 API = "https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent"
-MODELS = [os.environ.get("M1", "gemini-3.1-flash-lite"), os.environ.get("M2", "gemini-3.5-flash-lite"), "gemini-2.5-flash-lite"]
+MODELS = [os.environ.get("M1", "gemini-3.1-flash-lite"), os.environ.get("M2", "gemini-3.5-flash-lite"), "gemini-3.1-flash-lite-preview"]
 PROMPT = """You check hotels for travellers with coeliac disease. A wrong "yes" can make someone ill, so be strict.
 For each item you get the hotel (name, town) and up to 6 text snippets found on pages of the HOTEL'S OWN WEBSITE (page URL given).
 Answer "yes" ONLY if a snippet is the hotel itself saying that THIS property offers gluten-free / coeliac food or products
@@ -135,7 +135,11 @@ def ask(model, key, batch):
     body = "\n\n".join(parts)
     payload = {"contents": [{"role": "user", "parts": [{"text": PROMPT + "\n\n" + body}]}],
                "generationConfig": {"temperature": 0, "responseMimeType": "application/json", "responseSchema": SCHEMA}}
-    resp = requests.post(API.format(m=model), params={"key": key}, json=payload, timeout=120)
+    for wait in (0, 20, 60, 120):
+        time.sleep(wait)
+        resp = requests.post(API.format(m=model), params={"key": key}, json=payload, timeout=120)
+        if resp.status_code not in (500, 502, 503, 504):
+            break
     if resp.status_code == 429:
         raise RuntimeError("quota")
     resp.raise_for_status()
