@@ -1,0 +1,63 @@
+name: selfcheck
+# Öz-beyan kontrolü: dernek listesinde / sertifikalı / beklemedeki otellerin KENDİ siteleri glutensiz sunduğunu açıkça söylüyor mu?
+# robots.txt'ye uyar (GFHotelIndexBot), OTA ve FMGF taranmaz. Karar: Gemini (iki model sırayla), alıntı birebir doğrulanır.
+# Girdi şifreli (main: selfcheck/in.jsonl.gz.age), çıktı şifreli (data dalı: selfcheck/out/).
+# Bu iş deep_audit'ten bağımsızdır; onun dosyalarına ve test D1'e dokunmaz.
+on:
+  workflow_dispatch:
+    inputs:
+      step: { description: "all | crawl | judge", default: "all" }
+  schedule:
+    - cron: "41 9,13,17 * * *"   # yarım kalan karar adımı (kota) kendiliğinden devam eder
+permissions: { contents: write }
+concurrency: { group: selfcheck, cancel-in-progress: false }
+env:
+  AGE_RECIPIENT: age1g76m28pwsjp5xmsnnyj3hkvhxu3y2tr3v23ma3g82ztksx7try3sn273wp
+  INPUT_RECIPIENT: age1782zp6juna96rv3cluxt5m66mtmsgaghhstnf86786lecld7vqyq253m2a
+jobs:
+  crawl:
+    if: github.event_name == 'workflow_dispatch' && inputs.step != 'judge'
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy: { fail-fast: false, matrix: { shard: [0, 1, 2, 3, 4, 5] } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get install -y -qq age && pip install -q aiohttp selectolax
+      - env: { INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}" }
+        run: |
+          echo "$INPUT_AGE_KEY" > /tmp/in.key
+          age -d -i /tmp/in.key selfcheck/in.jsonl.gz.age | gunzip > /tmp/in.jsonl
+          rm /tmp/in.key
+          python3 pipeline/selfcheck.py crawl /tmp/in.jsonl /tmp/raw_${{ matrix.shard }}.jsonl ${{ matrix.shard }} 6
+      - uses: ./.github/actions/commit-data
+        with: { file: "/tmp/raw_${{ matrix.shard }}.jsonl", dest: "selfcheck/out/raw_${{ matrix.shard }}.jsonl.gz.age" }
+
+  judge:
+    needs: [crawl]
+    if: always() && (github.event_name == 'schedule' || inputs.step != 'crawl')
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get install -y -qq age && pip install -q requests
+      - env: { INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}", GEMINI_API_KEY: "${{ secrets.GEMINI_API_KEY }}" }
+        run: |
+          set -e
+          echo "$INPUT_AGE_KEY" > /tmp/in.key
+          git clone -q --depth 1 -b data "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" /tmp/dd
+          ls /tmp/dd/selfcheck/out/raw_*.jsonl.gz.age >/dev/null 2>&1 || { echo "no crawl output yet"; exit 0; }
+          : > /tmp/raw.jsonl
+          for f in /tmp/dd/selfcheck/out/raw_*.jsonl.gz.age; do age -d -i /tmp/in.key "$f" | gunzip >> /tmp/raw.jsonl; done
+          if [ -f /tmp/dd/selfcheck/out/judge.jsonl.gz.age ]; then age -d -i /tmp/in.key /tmp/dd/selfcheck/out/judge.jsonl.gz.age | gunzip > /tmp/judge.jsonl; fi
+          rm /tmp/in.key
+          before=$(cat /tmp/judge.jsonl 2>/dev/null | wc -l)
+          python3 pipeline/selfcheck.py judge /tmp/raw.jsonl /tmp/judge.jsonl
+          echo "judged rows: $before -> $(wc -l < /tmp/judge.jsonl) / $(wc -l < /tmp/raw.jsonl)"
+          python3 - <<'EOF'
+          import json, collections
+          j = [json.loads(l) for l in open('/tmp/judge.jsonl')]
+          print(collections.Counter(x['verdict'] for x in j))
+          EOF
+          [ "$(wc -l < /tmp/judge.jsonl)" -gt "$before" ] || { echo "nothing new; no commit"; rm /tmp/judge.jsonl; }
+      - uses: ./.github/actions/commit-data
+        with: { file: "/tmp/judge.jsonl", dest: "selfcheck/out/judge.jsonl.gz.age" }
