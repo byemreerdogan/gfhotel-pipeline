@@ -23,10 +23,8 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(__file__))
-import crawl_deep  # noqa: E402  (robots.txt + sitemap + öncelikli iç linkler)
 
 UA = "GFHotelIndexBot/1.0 (https://glutenfreehotelindex.com)"
-crawl_deep.UA = UA  # robots.txt kontrolü de bu adla yapılır
 REVIEW_URL = re.compile(r"(review|recensio|opinion|testimon|guestbook|gaestebuch|gästebuch|bewertung|avis|valoraci|feedback|tripadvisor)", re.I)
 
 
@@ -38,6 +36,8 @@ def rows(p):
 # ---------------------------------------------------------------- crawl
 async def crawl(inp, out, shard, nshards, maxp=18):
     import aiohttp
+    import crawl_deep  # robots.txt + sitemap + öncelikli iç linkler
+    crawl_deep.UA = UA  # robots.txt kontrolü de bu adla yapılır
     items = [r for i, r in enumerate(rows(inp)) if i % nshards == shard]
     sem = asyncio.Semaphore(16)
     async with aiohttp.ClientSession(headers={"User-Agent": UA, "Accept-Language": "en;q=0.8,*;q=0.6"},

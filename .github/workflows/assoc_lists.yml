@@ -1,0 +1,26 @@
+name: assoc-lists
+# Dünya geneli çölyak derneği / resmi glutensiz programı listeleri (yalnız herkese açık sayfalar, robots.txt'ye uyar,
+# girişli/uygulama içi listeler alınmaz). Çıktı şifreli: data dalı assoc/out/<kaynak>.jsonl.gz.age
+on:
+  workflow_dispatch:
+    inputs:
+      sources: { description: "boş = hepsi; ör. 'coeliac_uk gffs'", default: "" }
+  schedule:
+    - cron: "17 4 3 * *"   # ayda bir (her ayın 3'ü) yeniden topla
+permissions: { contents: write }
+env:
+  AGE_RECIPIENT: age1g76m28pwsjp5xmsnnyj3hkvhxu3y2tr3v23ma3g82ztksx7try3sn273wp
+  INPUT_RECIPIENT: age1782zp6juna96rv3cluxt5m66mtmsgaghhstnf86786lecld7vqyq253m2a
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get install -y -qq age
+      - run: |
+          python3 pipeline/assoc_lists.py /tmp/assoc ${{ inputs.sources }}
+          cat /tmp/assoc/*.jsonl > /tmp/assoc_all.jsonl
+          wc -l /tmp/assoc/*.jsonl
+      - uses: ./.github/actions/commit-data
+        with: { file: "/tmp/assoc_all.jsonl", dest: "assoc/out/assoc_all.jsonl.gz.age" }
