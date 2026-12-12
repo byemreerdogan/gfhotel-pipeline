@@ -153,6 +153,9 @@ def judge(inp, out):
     done = {}
     if os.path.exists(out):
         done = {r["id"]: r for r in rows(out)}
+        # v3: rows marked unreachable although the known evidence page gave text are judged again
+        hits_ids = {r["id"] for r in data if r.get("hits")}
+        done = {k: v for k, v in done.items() if not (v.get("verdict") == "unreachable" and k in hits_ids)}
     todo = []
     with open(out, "a", encoding="utf-8") as f:
         for r in data:
@@ -160,7 +163,7 @@ def judge(inp, out):
                 continue
             if r.get("status") == "no_site":
                 f.write(json.dumps({"id": r["id"], "verdict": "no_site"}) + "\n"); continue
-            if not r.get("pages"):
+            if not r.get("pages") and not r.get("hits"):
                 f.write(json.dumps({"id": r["id"], "verdict": "unreachable", "status": r.get("status")}) + "\n"); continue
             if not r.get("hits"):
                 f.write(json.dumps({"id": r["id"], "verdict": "no_text", "pages": r.get("pages")}) + "\n"); continue
