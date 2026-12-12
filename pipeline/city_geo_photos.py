@@ -47,7 +47,7 @@ def candidates(c, radius):
         artist = re.sub('<[^>]+>', '', (md.get('Artist', {}) or {}).get('value', '')).strip()[:120]
         co = (p.get('coordinates') or [{}])[0]
         dist = co.get('dist') if isinstance(co.get('dist'), (int, float)) else None
-        thumb = ii.get('thumburl') or ''
+        thumb = (ii.get('thumburl') or '').split('?')[0]
         if '/commons/thumb/' not in thumb: continue
         name_hit = any(x in t.lower() for x in re.findall(r'\w{4,}', c['name'].lower()))
         out.append({'title': t, 'img': thumb, 'file': ii.get('descriptionurl', ''), 'license': lic, 'artist': artist,
@@ -57,7 +57,7 @@ def candidates(c, radius):
 
 
 def thumb_bytes(u):
-    u = re.sub(r'/(\d+)px-', '/640px-', u)
+    u = re.sub(r'/(\d+)px-', '/500px-', u)
     try:
         r = S.get(u, timeout=30)
         if r.ok and r.headers.get('content-type', '').startswith('image/'): return r.content
