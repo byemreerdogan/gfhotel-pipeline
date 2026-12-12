@@ -1,0 +1,149 @@
+name: hotel-photos
+# 100% Real Hotel Photo Cleanup + Deep Recovery on gfhotel-test (snapshot -> 16 shards -> aggregate).
+on:
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: "Target worker URL (always test site, NEVER production)"
+        default: "https://gfhotel-test.byemreerdogan.workers.dev"
+      shards:
+        description: "Number of parallel shard workers"
+        default: "16"
+      hotel_limit:
+        description: "Optional per-shard hotel cap for smoke runs (0 = full 100%)"
+        default: "0"
+      enable_playwright:
+        description: "Allow polite Chromium DOM render on 200-OK robots-allowed SPAs with <3 static images"
+        default: "true"
+      run_vision_referee:
+        description: "Run Gemini Vision referee on borderline + Wikimedia + QA samples"
+        default: "true"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: "hotel-photos-${{ inputs.base_url }}"
+  cancel-in-progress: true
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q requests
+      - name: Snapshot live gfhotel-test hotels
+        run: |
+          mkdir -p photo_tmp
+          python3 pipeline/hotel_photos_audit.py snapshot \
+            --base-url "${{ inputs.base_url }}" \
+            --out-dir photo_tmp \
+            --shards "${{ inputs.shards }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: photo-snapshot
+          path: photo_tmp/manifest.json
+          retention-days: 3
+
+  photo-shard:
+    needs: snapshot
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-clip-v1
+      - name: Install CPU PyTorch, OpenCLIP, Pillow, Numpy, Playwright
+        run: |
+          pip install -q --index-url https://download.pytorch.org/whl/cpu torch torchvision
+          pip install -q open-clip-torch timm pillow numpy requests playwright
+          if [ "${{ inputs.enable_playwright }}" = "true" ]; then
+            playwright install-deps chromium || true
+            playwright install chromium
+          fi
+      - uses: actions/download-artifact@v4
+        with:
+          name: photo-snapshot
+          path: photo_tmp
+      - name: Audit & recover real hotel photos (shard ${{ matrix.shard }})
+        if: matrix.shard < fromJSON(inputs.shards)
+        env:
+          OMP_NUM_THREADS: "4"
+          MKL_NUM_THREADS: "4"
+        run: |
+          python3 pipeline/hotel_photos_audit.py shard \
+            --base-url "${{ inputs.base_url }}" \
+            --manifest photo_tmp/manifest.json \
+            --shard-idx "${{ matrix.shard }}" \
+            --num-shards "${{ inputs.shards }}" \
+            --out "photo_tmp/shard_${{ matrix.shard }}.jsonl.gz" \
+            --limit "${{ inputs.hotel_limit }}" \
+            --enable-playwright "${{ inputs.enable_playwright }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: photo-shard-${{ matrix.shard }}
+          path: photo_tmp/shard_${{ matrix.shard }}.jsonl.gz
+          if-no-files-found: ignore
+          retention-days: 3
+
+  aggregate:
+    needs: photo-shard
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-clip-v1
+      - name: Install CPU PyTorch, OpenCLIP, Pillow, Numpy, Requests
+        run: |
+          pip install -q --index-url https://download.pytorch.org/whl/cpu torch torchvision
+          pip install -q open-clip-torch timm pillow numpy requests
+      - uses: actions/download-artifact@v4
+        with:
+          name: photo-snapshot
+          path: photo_tmp
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: photo-shard-*
+          path: photo_tmp/shards
+          merge-multiple: true
+      - name: Global hash clustering, Wikimedia recovery, Gemini Vision referee & SQL dry-run
+        env:
+          GEMINI_API_KEY: "${{ secrets.GEMINI_API_KEY }}"
+          OMP_NUM_THREADS: "4"
+          MKL_NUM_THREADS: "4"
+        run: |
+          python3 pipeline/hotel_photos_audit.py aggregate \
+            --base-url "${{ inputs.base_url }}" \
+            --manifest photo_tmp/manifest.json \
+            --shards-glob "photo_tmp/shards/shard_*.jsonl.gz" \
+            --out-dir photo_out \
+            --run-vision-referee "${{ inputs.run_vision_referee }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hotel-photos-results
+          path: photo_out/
+          retention-days: 14
