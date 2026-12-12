@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get install -y -qq age && pip install -q requests
-      - env: { INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}", GEMINI_API_KEY: "${{ secrets.GEMINI_API_KEY }}" }
+      - env: { INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}", GEMINI_API_KEY: "${{ secrets.GEMINI_API_KEY }}", NOVISION: "1" }
         run: |
           echo "$INPUT_AGE_KEY" > /tmp/in.key
           age -d -i /tmp/in.key enrich/city_geo_in.jsonl.gz.age > /tmp/all.jsonl.gz

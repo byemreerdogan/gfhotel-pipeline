@@ -32,7 +32,7 @@ def get(params, tries=4):
 
 def candidates(c, radius):
     j = get({'action': 'query', 'format': 'json', 'generator': 'geosearch', 'ggscoord': f"{c['lat']}|{c['lon']}",
-             'ggsradius': radius, 'ggslimit': 80, 'ggsnamespace': 6, 'prop': 'imageinfo|coordinates',
+             'ggsradius': radius, 'ggslimit': 40, 'ggsnamespace': 6, 'prop': 'imageinfo|coordinates',
              'iiprop': 'url|size|mime|extmetadata', 'iiurlwidth': 1280, 'colimit': 'max'})
     out = []
     for p in (j.get('query', {}).get('pages', {}) or {}).values():
@@ -109,7 +109,9 @@ def main(inp, outp):
             try:
                 cands = candidates(c, 10000) or candidates(c, 25000)
                 res['n_cand'] = len(cands)
-                if cands:
+                if cands and os.environ.get('NOVISION'):
+                    res['cands'] = [{k: x[k] for k in ('img', 'file', 'license', 'artist', 'title')} for x in cands[:3]]
+                elif cands:
                     pick, why = vision(c, cands, key)
                     res['why'] = why
                     if pick: res.update({k: pick[k] for k in ('img', 'file', 'license', 'artist', 'dist_m', 'title')})
