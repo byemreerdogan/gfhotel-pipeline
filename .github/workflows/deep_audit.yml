@@ -1,0 +1,131 @@
+name: deep-audit
+# Comprehensive 12-dimension live audit on gfhotel-test (snapshot -> 16 shards -> aggregate + Gemini AI/Vision).
+on:
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: "Target worker URL (always test site, NEVER production)"
+        default: "https://gfhotel-test.byemreerdogan.workers.dev"
+      shards:
+        description: "Number of parallel shard workers"
+        default: "16"
+      run_ai:
+        description: "Run Gemini AI semantic + Vision audit in aggregate job (true/false)"
+        default: "true"
+      hotel_limit:
+        description: "Optional per-shard hotel cap for smoke runs (0 = full 100%)"
+        default: "0"
+      max_stay22:
+        description: "Max non-Booking via() Stay22 302 probes per shard"
+        default: "350"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: "deep-audit-${{ inputs.base_url }}"
+  cancel-in-progress: true
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q requests pillow
+      - name: Run live snapshot & GeoNames cities500 download
+        run: |
+          mkdir -p audit_tmp/geonames
+          python3 pipeline/deep_audit.py snapshot \
+            --base-url "${{ inputs.base_url }}" \
+            --out-dir audit_tmp \
+            --shards "${{ inputs.shards }}" \
+            --geonames-dir audit_tmp/geonames
+      - uses: actions/upload-artifact@v4
+        with:
+          name: snapshot-bundle
+          path: |
+            audit_tmp/manifest.json
+            audit_tmp/geonames/cities500.zip
+          retention-days: 3
+
+  audit-shard:
+    needs: snapshot
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q requests pillow
+      - uses: actions/download-artifact@v4
+        with:
+          name: snapshot-bundle
+          path: audit_tmp
+      - name: Run shard ${{ matrix.shard }}
+        if: matrix.shard < fromJSON(inputs.shards)
+        run: |
+          python3 pipeline/deep_audit.py shard \
+            --base-url "${{ inputs.base_url }}" \
+            --manifest audit_tmp/manifest.json \
+            --shard-idx "${{ matrix.shard }}" \
+            --num-shards "${{ inputs.shards }}" \
+            --out "audit_tmp/shard_${{ matrix.shard }}.jsonl.gz" \
+            --limit "${{ inputs.hotel_limit }}" \
+            --workers 16 \
+            --max-stay22 "${{ inputs.max_stay22 }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shard-${{ matrix.shard }}
+          path: audit_tmp/shard_${{ matrix.shard }}.jsonl.gz
+          if-no-files-found: ignore
+          retention-days: 3
+
+  aggregate:
+    needs: audit-shard
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q requests pillow
+      - uses: actions/download-artifact@v4
+        with:
+          name: snapshot-bundle
+          path: audit_tmp
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: shard-*
+          path: audit_tmp/shards
+          merge-multiple: true
+      - name: Aggregate all shards, verify GeoNames + Vision + Gemini AI, build SQL fixes
+        env:
+          GEMINI_API_KEY: "${{ secrets.GEMINI_API_KEY }}"
+          MISTRAL_API_KEY: "${{ secrets.MISTRAL_API_KEY }}"
+        run: |
+          python3 pipeline/audit_aggregate.py \
+            --manifest audit_tmp/manifest.json \
+            --shards-glob "audit_tmp/shards/shard_*.jsonl.gz" \
+            --geonames-dir audit_tmp/geonames \
+            --base-url "${{ inputs.base_url }}" \
+            --out-dir audit_out \
+            --run-ai "${{ inputs.run_ai }}" \
+            --city-covers-limit 10000
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: audit-results
+          path: audit_out/
+          retention-days: 14
