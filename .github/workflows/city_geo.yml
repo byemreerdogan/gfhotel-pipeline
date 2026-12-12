@@ -1,0 +1,28 @@
+name: city-geo-photos
+# Fotoğrafsız şehirler için konuma göre serbest lisanslı Commons fotoğrafı + Gemini Vision seçimi (pipeline/city_geo_photos.py)
+on:
+  workflow_dispatch:
+permissions: { contents: write }
+env:
+  AGE_RECIPIENT: age1g76m28pwsjp5xmsnnyj3hkvhxu3y2tr3v23ma3g82ztksx7try3sn273wp
+  INPUT_RECIPIENT: age1782zp6juna96rv3cluxt5m66mtmsgaghhstnf86786lecld7vqyq253m2a
+jobs:
+  geo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy: { fail-fast: false, matrix: { shard: [0, 1, 2] } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get install -y -qq age && pip install -q requests
+      - env: { INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}", GEMINI_API_KEY: "${{ secrets.GEMINI_API_KEY }}" }
+        run: |
+          echo "$INPUT_AGE_KEY" > /tmp/in.key
+          age -d -i /tmp/in.key enrich/city_geo_in.jsonl.gz.age > /tmp/all.jsonl.gz
+          python3 - <<'PY'
+          import gzip
+          rows=[l for l in gzip.open('/tmp/all.jsonl.gz','rt') if l.strip()]
+          with gzip.open('/tmp/in.jsonl.gz','wt') as f: f.writelines(r for i,r in enumerate(rows) if i % 3 == ${{ matrix.shard }})
+          PY
+          python3 pipeline/city_geo_photos.py /tmp/in.jsonl.gz /tmp/city_geo_${{ matrix.shard }}.jsonl
+      - uses: ./.github/actions/commit-data
+        with: { file: "/tmp/city_geo_${{ matrix.shard }}.jsonl", dest: "enrich/out/city_geo_${{ matrix.shard }}.jsonl.gz.age" }
