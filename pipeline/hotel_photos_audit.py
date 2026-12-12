@@ -106,7 +106,8 @@ WIKI_LIC_OK_RE = re.compile(r"^(?:cc0|pd|public\s+domain|cc[- ]by(?:-sa)?[- ]?[0
 WIKI_BAD_FILE_RE = re.compile(
     r"(?:coat[_ -]?of[_ -]?arms|wappen|stemma|escudo|blason|flag[_ -]?of|"
     r"(?:^|[_\-\s])map(?:[_\-\s.]|$)|karte|carte|mapa|locator|logo|seal|emblem|\.svg|"
-    r"portrait|headshot|plaque|grave|tomb|coin|stamp|signature|diagram|chart|plan|menu|poster)",
+    r"portrait|headshot|plaque|grave|tomb|coin|stamp|signature|diagram|chart|plan|menu|poster|"
+    r"church|sanctuary|basilica|cathedral|food[_ -]?court|shopping[_ -]?cent|(?:^|[_\-\s])mall(?:[_\-\s.]|$))",
     re.I,
 )
 GENERIC_LODGING_TOKENS = {
@@ -206,7 +207,7 @@ def download_image(url: str, referer: str | None = None, timeout: int = 12, max_
     tries = 2 if (is_wm or is_test_site) else 1
     for attempt in range(tries):
         _polite_wait_host(dom, 0.28 if is_wm else (0.02 if is_test_site else 0.10))
-        hdrs: dict[str, str] = {}
+        hdrs: dict[str, str] = {"Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8"}
         if referer:
             hdrs["Referer"] = referer
         elif not is_wm and not is_test_site:
@@ -1014,14 +1015,11 @@ def cmd_shard(args: argparse.Namespace) -> None:
 
                         action = "keep"
                         reason = ""
-                        if err in ("http_404", "http_410") or err.startswith("bad_mime"):
+                        if err in ("http_404", "http_410"):
                             action = "remove_hard"
-                            reason = err
-                        elif err in ("http_403", "http_429", "timeout", "conn_err", "tls_err", "dns_err") or err.startswith("http_5"):
-                            action = "keep_net_err"
                             reason = err
                         elif err:
-                            action = "remove_hard"
+                            action = "keep_net_err"
                             reason = err
                         elif px.get("hard_bad"):
                             action = "remove_hard"
@@ -1253,11 +1251,15 @@ def _wikimedia_match_for_hotel(h: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _run_gemini_vision_batches(
-    model: str,
+    models: str | list[str],
     api_key: str,
     sys_txt: str,
     items: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
+    model_pool = [models] if isinstance(models, str) else list(models or [])
+    if not model_pool:
+        return []
+    m_idx = 0
     schema = {
         "type": "ARRAY",
         "items": {
@@ -1276,7 +1278,8 @@ def _run_gemini_vision_batches(
     }
     results: list[dict[str, Any]] = []
     bsz = 6
-    for i in range(0, len(items), bsz):
+    i = 0
+    while i < len(items):
         chunk = items[i : i + bsz]
         parts: list[dict[str, Any]] = [{"text": "Inspect each image strictly and return JSON list with exact id:"}]
         meta_map: dict[str, dict[str, Any]] = {}
@@ -1296,17 +1299,24 @@ def _run_gemini_vision_batches(
             meta_map[it["id"]] = it
             parts.append({"text": f"[{it['id']}] hotel={it.get('hotel', '')} city={it.get('city', '')}"})
             parts.append({"inlineData": {"mimeType": "image/jpeg", "data": b64}})
+        i += bsz
         if not meta_map:
             continue
-        res, st = _gemini_json_call(model, api_key, sys_txt, parts, schema)
-        if isinstance(res, list):
-            for r in res:
-                mid = r.get("id", "")
-                if mid in meta_map:
-                    results.append({**meta_map[mid], **r})
-        if st in ("DAILY_QUOTA",) or (st and st.startswith("HTTP_403")):
+        while m_idx < len(model_pool):
+            res, st = _gemini_json_call(model_pool[m_idx], api_key, sys_txt, parts, schema)
+            if isinstance(res, list):
+                for r in res:
+                    mid = r.get("id", "")
+                    if mid in meta_map:
+                        results.append({**meta_map[mid], **r})
+                break
+            if st in ("DAILY_QUOTA",) or (st and st.startswith("HTTP_403")):
+                m_idx += 1
+                continue
             break
-        time.sleep(1.5)
+        if m_idx >= len(model_pool):
+            break
+        time.sleep(4.2)
     return results
 
 
@@ -1412,6 +1422,52 @@ def cmd_aggregate(args: argparse.Namespace) -> None:
     records = list(by_slug.values())
     print(f"[aggregate] Loaded {len(records)} audited hotel records", flush=True)
 
+    # 0) Normalize shard records (rescue datacenter WAF/ModSec/AVIF false errors & low-confidence map removals, apply QA keep exclusions)
+    excl_pairs: set[tuple[str, str]] = set()
+    excl_urls: set[str] = set()
+    excl_path = (getattr(args, "exclude_removal_urls_json", "") or "").strip()
+    if excl_path and os.path.exists(excl_path):
+        with open(excl_path, encoding="utf-8") as ef:
+            ex_raw = json.load(ef)
+        for item in ex_raw or []:
+            if isinstance(item, dict):
+                s_k = (item.get("slug") or "").strip()
+                u_k = (item.get("url") or "").strip()
+                if s_k and u_k:
+                    excl_pairs.add((s_k, u_k))
+                elif u_k:
+                    excl_urls.add(u_k)
+            elif isinstance(item, str) and item.strip():
+                excl_urls.add(item.strip())
+
+    waf_decode_prefixes = ("bad_mime", "http_406", "http_401", "http_405", "http_400", "decode_err", "dl_err:")
+    norm_rescued = 0
+    norm_map = 0
+    norm_excl = 0
+    for r in records:
+        slug = r["slug"]
+        for im in r.get("audited_existing", []):
+            disp = im.get("display_url") or ""
+            if (slug, disp) in excl_pairs or disp in excl_urls:
+                if im.get("action") != "keep":
+                    im["action"] = "keep"
+                    im["reason"] = "qa_verified_keep"
+                    norm_excl += 1
+                continue
+            if im.get("action") == "remove_hard" and str(im.get("reason") or "").startswith(waf_decode_prefixes):
+                im["action"] = "keep_net_err"
+                norm_rescued += 1
+            elif (
+                im.get("action") == "remove_vision"
+                and im.get("top_bad_group") == "BAD_MAP_DIAGRAM"
+                and float(im.get("p_bad") or 0.0) < 0.90
+            ):
+                im["action"] = "borderline"
+                im["reason"] = f"borderline:BAD_MAP_DIAGRAM(p_bad={im.get('p_bad')})"
+                norm_map += 1
+    if norm_rescued or norm_map or norm_excl:
+        print(f"[aggregate] Normalized existing records: waf_decode_rescued={norm_rescued}, map_downgraded={norm_map}, qa_excluded={norm_excl}", flush=True)
+
     # 1) Global Cross-Hotel sha256 & dhash clustering
     sha_hotels: dict[str, set[str]] = collections.defaultdict(set)
     sha_doms: dict[str, set[str]] = collections.defaultdict(set)
@@ -1467,57 +1523,8 @@ def cmd_aggregate(args: argparse.Namespace) -> None:
         and not surviving_existing(r)
         and not (r.get("recovery") or {}).get("accepted")
     ]
-    print(f"[aggregate] Checking Wikimedia Commons for {len(zero_after_web)} remaining 0-photo hotels...", flush=True)
+    zero_slugs = {r["slug"] for r in zero_after_web}
 
-    threads = min(4, max(1, os.cpu_count() or 2))
-    vc = VisionClassifier(num_threads=threads)
-
-    wm_candidates: list[tuple[dict[str, Any], dict[str, Any]]] = []
-    wm_done = 0
-    t_wm = time.time()
-    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as wex:
-        for h, infos in zip(zero_after_web, wex.map(_wikimedia_match_for_hotel, zero_after_web)):
-            wm_done += 1
-            for inf in infos:
-                wm_candidates.append((h, inf))
-            if wm_done % 100 == 0 or wm_done == len(zero_after_web):
-                print(f"[aggregate] Wikimedia lookup {wm_done}/{len(zero_after_web)} ({time.time() - t_wm:.1f}s) matches={len(wm_candidates)}", flush=True)
-
-    print(f"[aggregate] Downloaded metadata for {len(wm_candidates)} Wikimedia candidates; running Pixel + Vision prefilter...", flush=True)
-    wm_prefiltered: list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]] = []
-    if wm_candidates:
-        def _dl_wm(pair: tuple[dict[str, Any], dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
-            h, inf = pair
-            dl = download_image(inf["url"], timeout=12, max_bytes=6_000_000)
-            return h, inf, dl
-
-        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as wex:
-            dls = list(wex.map(_dl_wm, wm_candidates))
-
-        pils, dims, kept_idx = [], [], []
-        for idx, (h, inf, dl) in enumerate(dls):
-            if dl["err"] or not dl["raw"]:
-                continue
-            px = inspect_pixels(dl["raw"])
-            if not px["pixel_ok"]:
-                continue
-            try:
-                with Image.open(io.BytesIO(dl["raw"])) as raw_im:
-                    pils.append(ImageOps.exif_transpose(raw_im).convert("RGB").copy())
-                dims.append((px["width"], px["height"]))
-                kept_idx.append((idx, px))
-            except Exception:
-                pass
-        for idx_i in range(0, len(pils), 16):
-            vres = vc.classify_batch(pils[idx_i : idx_i + 16], dims=dims[idx_i : idx_i + 16])
-            for (orig_i, px), v in zip(kept_idx[idx_i : idx_i + 16], vres):
-                h, inf, _ = dls[orig_i]
-                if v["top_group"] in ("GOOD_EXTERIOR", "GOOD_INTERIOR") and v["p_good"] >= 0.70 and v["p_bad"] < 0.20:
-                    inf["w"] = px["width"]
-                    inf["h"] = px["height"]
-                    wm_prefiltered.append((h, inf, v))
-
-    # 2) Gemini Vision Referee & Statistical QA
     gkey = os.environ.get("GEMINI_API_KEY", "").strip()
     run_ref = str(args.run_vision_referee).lower() in ("1", "true", "yes") and bool(gkey)
     gemini_report: dict[str, Any] = {
@@ -1536,23 +1543,99 @@ def cmd_aggregate(args: argparse.Namespace) -> None:
         "wikimedia_confirmed_items": [],
     }
     wm_confirmed_by_slug: dict[str, list[dict[str, Any]]] = collections.defaultdict(list)
+    wm_prefiltered: list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]] = []
+
+    wm_verified_path = (getattr(args, "wikimedia_verified_json", "") or "").strip()
+    if wm_verified_path and os.path.exists(wm_verified_path):
+        with open(wm_verified_path, encoding="utf-8") as wf:
+            wm_verified_list = json.load(wf) or []
+        for w_it in wm_verified_list:
+            slug_w = w_it.get("slug", "")
+            if slug_w not in zero_slugs:
+                continue
+            wm_confirmed_by_slug[slug_w].append({
+                "url": w_it["url"],
+                "w": int(w_it.get("w") or 1280),
+                "h": int(w_it.get("h") or 850),
+                "page": w_it.get("page", ""),
+                "lic": w_it.get("lic", ""),
+            })
+            gemini_report["wikimedia_confirmed_items"].append({
+                "slug": slug_w,
+                "hotel": w_it.get("hotel", ""),
+                "url": w_it["url"],
+                "page": w_it.get("page", ""),
+                "lic": w_it.get("lic", ""),
+            })
+        gemini_report["wikimedia_checked"] = len(gemini_report["wikimedia_confirmed_items"])
+        gemini_report["wikimedia_confirmed"] = len(gemini_report["wikimedia_confirmed_items"])
+        print(f"[aggregate] Loaded {gemini_report['wikimedia_confirmed']} pre-verified Wikimedia photos across {len(wm_confirmed_by_slug)} zero-photo hotels", flush=True)
+    else:
+        print(f"[aggregate] Checking Wikimedia Commons for {len(zero_after_web)} remaining 0-photo hotels...", flush=True)
+        threads = min(4, max(1, os.cpu_count() or 2))
+        vc = VisionClassifier(num_threads=threads)
+
+        wm_candidates: list[tuple[dict[str, Any], dict[str, Any]]] = []
+        wm_done = 0
+        t_wm = time.time()
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as wex:
+            for h, infos in zip(zero_after_web, wex.map(_wikimedia_match_for_hotel, zero_after_web)):
+                wm_done += 1
+                for inf in infos:
+                    wm_candidates.append((h, inf))
+                if wm_done % 100 == 0 or wm_done == len(zero_after_web):
+                    print(f"[aggregate] Wikimedia lookup {wm_done}/{len(zero_after_web)} ({time.time() - t_wm:.1f}s) matches={len(wm_candidates)}", flush=True)
+
+        print(f"[aggregate] Downloaded metadata for {len(wm_candidates)} Wikimedia candidates; running Pixel + Vision prefilter...", flush=True)
+        if wm_candidates:
+            def _dl_wm(pair: tuple[dict[str, Any], dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+                h, inf = pair
+                dl = download_image(inf["url"], timeout=12, max_bytes=6_000_000)
+                return h, inf, dl
+
+            with concurrent.futures.ThreadPoolExecutor(max_workers=4) as wex:
+                dls = list(wex.map(_dl_wm, wm_candidates))
+
+            pils, dims, kept_idx = [], [], []
+            for idx, (h, inf, dl) in enumerate(dls):
+                if dl["err"] or not dl["raw"]:
+                    continue
+                px = inspect_pixels(dl["raw"])
+                if not px["pixel_ok"]:
+                    continue
+                try:
+                    with Image.open(io.BytesIO(dl["raw"])) as raw_im:
+                        pils.append(ImageOps.exif_transpose(raw_im).convert("RGB").copy())
+                    dims.append((px["width"], px["height"]))
+                    kept_idx.append((idx, px))
+                except Exception:
+                    pass
+            for idx_i in range(0, len(pils), 16):
+                vres = vc.classify_batch(pils[idx_i : idx_i + 16], dims=dims[idx_i : idx_i + 16])
+                for (orig_i, px), v in zip(kept_idx[idx_i : idx_i + 16], vres):
+                    h, inf, _ = dls[orig_i]
+                    if v["top_group"] in ("GOOD_EXTERIOR", "GOOD_INTERIOR") and v["p_good"] >= 0.70 and v["p_bad"] < 0.20:
+                        inf["w"] = px["width"]
+                        inf["h"] = px["height"]
+                        wm_prefiltered.append((h, inf, v))
+
+    # 2) Gemini Vision Referee & Statistical QA
     if run_ref:
         models = _probe_gemini_models(gkey)
-        vis_models = (models.get("flash") or []) + (models.get("lite") or [])
+        vis_models = (models.get("lite") or []) + (models.get("flash") or [])
         if vis_models:
-            gmodel = vis_models[0]
             gemini_report["enabled"] = True
-            gemini_report["model"] = gmodel
-            print(f"[gemini] Vision referee active via {gmodel}...", flush=True)
+            gemini_report["model"] = ",".join(vis_models[:3])
+            print(f"[gemini] Vision referee active via {vis_models}...", flush=True)
 
-            # A. 100% of Wikimedia matches
-            if wm_prefiltered:
+            # A. 100% of Wikimedia matches (unless pre-verified list provided)
+            if wm_prefiltered and not wm_verified_path:
                 wm_items = [
                     {"id": f"wm|{h['slug']}|{idx}", "hotel": h["name"], "city": h.get("city", ""), "url": inf["url"], "inf": inf, "slug": h["slug"]}
                     for idx, (h, inf, _) in enumerate(wm_prefiltered)
                 ]
                 wm_res = _run_gemini_vision_batches(
-                    gmodel, gkey,
+                    vis_models, gkey,
                     "Verify whether this photo genuinely shows the hotel/building interior or exterior for the named hotel. Set keep=true ONLY for real hotel building/interior photos; reject random street scenes, monuments, people, logos, maps, signs.",
                     wm_items,
                 )
@@ -1565,45 +1648,11 @@ def cmd_aggregate(args: argparse.Namespace) -> None:
                             "slug": r_w["slug"], "hotel": r_w["hotel"], "url": r_w["url"], "page": r_w["inf"].get("page", ""), "lic": r_w["inf"].get("lic", "")
                         })
 
-            # B. Up to 300 prioritized borderline existing images
-            border_items: list[dict[str, Any]] = []
-            for r in records:
-                for im in r.get("audited_existing", []):
-                    if im.get("action") == "borderline":
-                        border_items.append({
-                            "id": f"bd|{r['slug']}|{im['slot']}",
-                            "slug": r["slug"],
-                            "slot": im["slot"],
-                            "hotel": r.get("name", ""),
-                            "city": r.get("city", ""),
-                            "url": im["display_url"],
-                            "prio": max(im.get("p_person", 0), im.get("p_logo", 0)) + im.get("p_bad", 0),
-                        })
-            border_items.sort(key=lambda x: -x["prio"])
-            if border_items:
-                bd_res = _run_gemini_vision_batches(
-                    gmodel, gkey,
-                    "Audit existing hotel gallery photos. Set keep=true ONLY for genuine photos of hotel architecture, rooms, pool, lobby, grounds, dining, or food. Set keep=false for portraits/people/staff, logos/banners/menus/certificates, blank/solid backgrounds, maps, clipart, or completely irrelevant graphics.",
-                    border_items[:300],
-                )
-                gemini_report["borderline_checked"] = len(bd_res)
-                bd_lookup = {(x["slug"], x["slot"]): x for x in bd_res}
-                for r in records:
-                    for im in r.get("audited_existing", []):
-                        hit = bd_lookup.get((r["slug"], im["slot"]))
-                        if hit:
-                            if hit.get("keep"):
-                                im["action"] = "keep"
-                                im["reason"] = f"gemini_keep:{hit.get('category')}"
-                            else:
-                                im["action"] = "remove_gemini"
-                                im["reason"] = f"gemini_{hit.get('category')}:{hit.get('reason', '')[:80]}"
-                                gemini_report["borderline_removed"] += 1
-
-            # C. QA Sample of 100 remove_vision removals
             import random
 
             rng = random.Random(20261212)
+
+            # B. QA Sample of 100 remove_vision removals FIRST (preserve quota for QA gate)
             vis_rem_pool = [
                 {
                     "id": f"qar|{r['slug']}|{im['slot']}",
@@ -1621,7 +1670,7 @@ def cmd_aggregate(args: argparse.Namespace) -> None:
             if vis_rem_pool:
                 sample_r = rng.sample(vis_rem_pool, min(100, len(vis_rem_pool)))
                 qar_res = _run_gemini_vision_batches(
-                    gmodel, gkey,
+                    vis_models, gkey,
                     "Audit whether this rejected hotel image should actually be KEPT (keep=true if it is a genuine hotel building, room, pool, garden, scenic view, interior, or food photo) or REMOVED (keep=false if person portrait, logo, menu, text, blank, map, clipart).",
                     sample_r,
                 )
@@ -1633,7 +1682,7 @@ def cmd_aggregate(args: argparse.Namespace) -> None:
                             "slug": row_q["slug"], "url": row_q["url"], "local_reason": row_q.get("reason_local", ""), "gemini_reason": row_q.get("reason", "")
                         })
 
-            # D. QA Sample of 120 newly recovered enrich_v2 photos
+            # C. QA Sample of 120 newly recovered enrich_v2 photos SECOND
             rec_pool = [
                 {
                     "id": f"qan|{r['slug']}|{ni}",
@@ -1649,7 +1698,7 @@ def cmd_aggregate(args: argparse.Namespace) -> None:
             if rec_pool:
                 sample_n = rng.sample(rec_pool, min(120, len(rec_pool)))
                 qan_res = _run_gemini_vision_batches(
-                    gmodel, gkey,
+                    vis_models, gkey,
                     "Verify whether this newly added hotel gallery photo genuinely shows a real hotel building, room, pool, interior, view, or food (keep=true). Reject portraits/people, logos, banners, menus, blank screens, maps, clipart (keep=false).",
                     sample_n,
                 )
@@ -1661,6 +1710,41 @@ def cmd_aggregate(args: argparse.Namespace) -> None:
                         gemini_report["qa_recovery_bad"].append({
                             "slug": row_q["slug"], "url": row_q["url"], "category": row_q.get("category"), "reason": row_q.get("reason")
                         })
+
+            # D. Up to 300 prioritized borderline existing images LAST
+            border_items: list[dict[str, Any]] = []
+            for r in records:
+                for im in r.get("audited_existing", []):
+                    if im.get("action") == "borderline":
+                        border_items.append({
+                            "id": f"bd|{r['slug']}|{im['slot']}",
+                            "slug": r["slug"],
+                            "slot": im["slot"],
+                            "hotel": r.get("name", ""),
+                            "city": r.get("city", ""),
+                            "url": im["display_url"],
+                            "prio": max(im.get("p_person", 0), im.get("p_logo", 0)) + im.get("p_bad", 0),
+                        })
+            border_items.sort(key=lambda x: -x["prio"])
+            if border_items:
+                bd_res = _run_gemini_vision_batches(
+                    vis_models, gkey,
+                    "Audit existing hotel gallery photos. Set keep=true ONLY for genuine photos of hotel architecture, rooms, pool, lobby, grounds, dining, or food. Set keep=false for portraits/people/staff, logos/banners/menus/certificates, blank/solid backgrounds, maps, clipart, or completely irrelevant graphics.",
+                    border_items[:300],
+                )
+                gemini_report["borderline_checked"] = len(bd_res)
+                bd_lookup = {(x["slug"], x["slot"]): x for x in bd_res}
+                for r in records:
+                    for im in r.get("audited_existing", []):
+                        hit = bd_lookup.get((r["slug"], im["slot"]))
+                        if hit:
+                            if hit.get("keep"):
+                                im["action"] = "keep"
+                                im["reason"] = f"gemini_keep:{hit.get('category')}"
+                            else:
+                                im["action"] = "remove_gemini"
+                                im["reason"] = f"gemini_{hit.get('category')}:{hit.get('reason', '')[:80]}"
+                                gemini_report["borderline_removed"] += 1
 
     # 3) Build Non-Destructive TEST D1 SQL + Summary Metrics
     sql_lines = [
@@ -1828,6 +1912,8 @@ def main() -> None:
     pa.add_argument("--shards-glob", required=True)
     pa.add_argument("--out-dir", required=True)
     pa.add_argument("--run-vision-referee", default="true")
+    pa.add_argument("--wikimedia-verified-json", default="")
+    pa.add_argument("--exclude-removal-urls-json", default="")
 
     args = p.parse_args()
     if args.cmd == "snapshot":
