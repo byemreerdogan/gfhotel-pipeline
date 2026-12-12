@@ -25,7 +25,7 @@ import time
 sys.path.insert(0, os.path.dirname(__file__))
 
 UA = "GFHotelIndexBot/1.0 (https://glutenfreehotelindex.com)"
-REVIEW_URL = re.compile(r"(review|recensio|opinion|testimon|guestbook|gaestebuch|gästebuch|bewertung|avis|valoraci|feedback|tripadvisor)", re.I)
+REVIEW_URL = re.compile(r"(review|recensio|opinion|testimon|guestbook|gaestebuch|gästebuch|bewertung|avis|valoraci|feedback|tripadvisor|dicono|ospiti-dicono|what-guests|guests-say|ils-disent|opiniones|referenz)", re.I)
 
 
 def rows(p):
@@ -34,6 +34,31 @@ def rows(p):
 
 
 # ---------------------------------------------------------------- crawl
+async def known_pages(s, r):
+    """Otelin bizde kayıtlı kanıt sayfası (evidence_url) varsa önce ona bakılır (robots.txt'ye uyarak)."""
+    import crawl_deep
+    from urllib.parse import urlparse
+    from urllib.robotparser import RobotFileParser
+    from crawl import snippets, NEG
+    out = []
+    for u in dict.fromkeys([r.get("evidence_url") or ""]):
+        if not u.startswith("http") or REVIEW_URL.search(u):
+            continue
+        try:
+            root = f"{urlparse(u).scheme}://{urlparse(u).netloc}"
+            rt, _, _ = await crawl_deep.get(s, root + "/robots.txt")
+            rp = RobotFileParser(); rp.parse((rt or "").splitlines())
+            if rt and not rp.can_fetch(UA, u):
+                continue
+            h, f, ct = await crawl_deep.get(s, u)
+            if h:
+                t, _ = crawl_deep.links_text(h, f)
+                out += [{"url": f, "snippet": x, "negated": bool(NEG.search(x))} for x in snippets(t)[:3]]
+        except Exception:  # noqa: BLE001
+            pass
+    return out
+
+
 async def crawl(inp, out, shard, nshards, maxp=18):
     import aiohttp
     import crawl_deep  # robots.txt + sitemap + öncelikli iç linkler
@@ -50,7 +75,7 @@ async def crawl(inp, out, shard, nshards, maxp=18):
                 res = await asyncio.wait_for(crawl_deep.site(s, w, maxp, sem), timeout=240)
             except Exception as e:  # noqa: BLE001
                 res = {"status": type(e).__name__, "pages": 0, "hits": []}
-            hits = [h for h in res.get("hits", [])]
+            hits = await known_pages(s, r) + [h for h in res.get("hits", [])]
             # misafir yorumu sayfaları en sona; olumsuz cümleler işaretli kalır (model görür)
             hits.sort(key=lambda h: bool(REVIEW_URL.search(h["url"])))
             return {**r, "status": res.get("status"), "pages": res.get("pages", 0),
@@ -74,8 +99,10 @@ For each item you get the hotel (name, town) and up to 6 text snippets found on 
 Answer "yes" ONLY if a snippet is the hotel itself saying that THIS property offers gluten-free / coeliac food or products
 (official statement, FAQ answer, services list, breakfast/restaurant description, a menu listing gluten-free dishes,
 or the hotel stating a coeliac-association certification). "On request" / "please tell us in advance" counts as yes.
-Answer "no" when: the text is a GUEST REVIEW or testimonial (first-person guest voice, "we stayed", "my daughter", star ratings,
-"thank you to the staff"), or about another place (nearby restaurant, sister hotel in another town, tourism/ski area page),
+Answer "no" when: the text is a GUEST REVIEW or testimonial (first-person guest voice such as "we stayed", "my daughter",
+"essendo celiaca", "I am coeliac", opinions like "breakfast was small but good", star ratings, "thank you to the staff"),
+or a chain-wide blog/article/marketing page not specific to THIS property, or a page about a DIFFERENT hotel of the same group
+(another hotel name or town in the page URL or text than the hotel given), or about another place (nearby restaurant, sister hotel in another town, tourism/ski area page),
 or an allergen legend only ("contains gluten"), or SEO/template text, or a negative ("we cannot offer / cannot guarantee
 gluten-free" with no offer), or a question with no answer.
 quote: copy the single best supporting sentence EXACTLY as it appears in the snippet (max 30 words, original language).
@@ -140,21 +167,26 @@ def judge(inp, out):
             if time.time() - t0 > 100 * 60:
                 print("time budget reached; rest continues next run", flush=True); break
             batch = todo[i:i + 15]
-            res, used = None, None
+            res, used, res2 = None, None, None
             for m in MODELS:
                 if m in dead:
                     continue
                 try:
-                    res, used = ask(m, key, batch), m
-                    break
+                    r1 = ask(m, key, batch)
                 except RuntimeError:
-                    dead.add(m)
+                    dead.add(m); continue
                 except Exception as e:  # noqa: BLE001
-                    print("err", m, str(e)[:200], flush=True)
-            if res is None:
-                if len(dead) == len(MODELS):
-                    print("all models out of quota; rest continues next run", flush=True); break
+                    print("err", m, str(e)[:200], flush=True); continue
+                if res is None:
+                    res, used = r1, m
+                else:
+                    res2, used = r1, used + "+" + m
+                    break
+            if res is None or res2 is None:
+                if len(dead) >= len(MODELS) - 1:
+                    print("models out of quota; rest continues next run", flush=True); break
                 continue
+            second = {x.get("id"): x for x in res2}
             by = {x.get("id"): x for x in res}
             for r in batch:
                 x = by.get(r["id"]) or {}
@@ -164,12 +196,15 @@ def judge(inp, out):
                 url = x.get("url") or ""
                 if url not in [h["url"] for h in r["hits"]]:
                     url = next((h["url"] for h in r["hits"] if norm(q) and norm(q) in norm(h["snippet"])), r["hits"][0]["url"])
+                y2 = second.get(r["id"]) or {}
                 yes = (x.get("answer") == "yes" and x.get("evidence_type") in OK_TYPES and int(x.get("confidence") or 0) >= 4
+                       and y2.get("answer") == "yes" and y2.get("evidence_type") in OK_TYPES and int(y2.get("confidence") or 0) >= 4
                        and exact and not REVIEW_URL.search(url))
                 f.write(json.dumps({"id": r["id"], "verdict": "yes" if yes else "no", "quote": q if exact else "",
                                     "url": url, "evidence_type": x.get("evidence_type"), "confidence": x.get("confidence"),
                                     "cross_contamination": x.get("cross_contamination"), "scope": x.get("scope"),
-                                    "model": used, "quote_exact": exact}, ensure_ascii=False) + "\n")
+                                    "model": used, "quote_exact": exact,
+                                    "second": {k: y2.get(k) for k in ("answer", "evidence_type", "confidence")}}, ensure_ascii=False) + "\n")
             f.flush()
             print(f"judged {min(i+15, len(todo))}/{len(todo)} with {used}", flush=True)
 
