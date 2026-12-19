@@ -1840,7 +1840,7 @@ def _render_review_html(samples: list[dict[str, Any]], summary: dict[str, Any]) 
   .top h1{{margin:0 0 6px;font-size:19px}}
   .top p{{margin:0;font-size:13px;color:#dfe7f3}}
   .grid{{display:grid;grid-template-columns:1fr;gap:12px;max-width:980px;margin:0 auto}}
-  .card{{background:#fff;border:1px solid #cfd7e3;border-radius:14px;padding:12px;box-shadow:0 2px 10px #0c23400f}}
+  .card{{min-width:0;background:#fff;border:1px solid #cfd7e3;border-radius:14px;padding:12px;box-shadow:0 2px 10px #0c23400f}}
   .hd{{display:flex;gap:10px;align-items:flex-start;margin-bottom:10px}}
   .num{{flex:none;background:#e7f6ef;color:#0b6b48;font-weight:800;font-size:13px;padding:4px 8px;border-radius:8px}}
   .hd h2{{margin:0;font-size:16px;line-height:1.25;color:#0c2340}}
