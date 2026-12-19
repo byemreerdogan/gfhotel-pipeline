@@ -357,8 +357,13 @@ def _download_img_polite(
             out["err"] = "too_large"
             return out
         buf = bytearray()
+        deadline = time.monotonic() + 20.0
         for ch in r.iter_content(chunk_size=65536):
             buf.extend(ch)
+            if time.monotonic() > deadline:
+                r.close()
+                out["err"] = "slow_body"
+                return out
             if len(buf) > eff_max:
                 r.close()
                 out["err"] = "too_large"
@@ -1004,8 +1009,12 @@ def _fetch_html_polite_b(url: str, timeout: tuple[float, float] = (8.0, 14.0)) -
             r.close()
             return st, fin, "", f"http_{st}"
         buf = bytearray()
+        deadline = time.monotonic() + 20.0
         for ch in r.iter_content(chunk_size=32768):
             buf.extend(ch)
+            if time.monotonic() > deadline:
+                r.close()
+                return 0, url, "", "slow_body"
             if len(buf) >= 1_600_000:
                 break
         r.close()
@@ -1044,8 +1053,11 @@ def _fetch_sitemap_images_b(base_url: str, hints: list[str], hotel_name: str, is
                 r.close()
                 continue
             buf = bytearray()
+            deadline = time.monotonic() + 20.0
             for ch in r.iter_content(chunk_size=32768):
                 buf.extend(ch)
+                if time.monotonic() > deadline:
+                    break
                 if len(buf) >= 700_000:
                     break
             r.close()
@@ -1961,7 +1973,23 @@ def cmd_b4_verify(args: argparse.Namespace) -> None:
                 **c,
             })
 
-    print(f"[b4] After global dedup: {len(pre_vision_items)} candidates remain; dropped={dict(dedup_stats)}", flush=True)
+    def _cap_per_hotel(items: list[dict[str, Any]], max_k: int) -> list[dict[str, Any]]:
+        by_h: dict[str, list[dict[str, Any]]] = collections.defaultdict(list)
+        for it in items:
+            by_h[it["slug"]].append(it)
+        capped: list[dict[str, Any]] = []
+        for sl in sorted(by_h.keys()):
+            arr = sorted(by_h[sl], key=lambda x: -float(x.get("hero_score") or 0.0))
+            capped.extend(arr[:max_k])
+        return capped
+
+    raw_dedup_n = len(pre_vision_items)
+    pre_vision_items = _cap_per_hotel(pre_vision_items, 5)
+    if len(pre_vision_items) > 3200:
+        pre_vision_items = _cap_per_hotel(pre_vision_items, 4)
+    if len(pre_vision_items) > 3600:
+        pre_vision_items = _cap_per_hotel(pre_vision_items, 3)
+    print(f"[b4] After global dedup={raw_dedup_n}, quota-capped={len(pre_vision_items)} candidates; dropped={dict(dedup_stats)}", flush=True)
 
     # 2) Mandatory Gemini Vision 3x3 Verification (FAILS LOUDLY if unavailable!)
     api_key, model_pool = _require_gemini_models()
