@@ -1,0 +1,256 @@
+name: c-cover-audit
+# Reduced Section C (cover-only) + B-ek (items 1-4 & 6).
+# Daily cron resumes from encrypted progress on origin/data until c_covers/DONE exists.
+# Never modifies live site or D1. Fails loudly on non-quota API errors.
+on:
+  schedule:
+    - cron: "15 8 * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "run (production resumable), trial (50-hotel smoke test), or b_ek_only"
+        type: choice
+        options:
+          - run
+          - trial
+          - b_ek_only
+        default: "run"
+      trial_size:
+        description: "Sample size for mode=trial"
+        default: "50"
+      max_minutes:
+        description: "Wall-clock budget per run (minutes)"
+        default: "150"
+      base_url:
+        description: "Public site URL for read-only sitemap/api/proxy"
+        default: "https://glutenfreehotelindex.com"
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: c-cover-audit
+  cancel-in-progress: false
+
+env:
+  AGE_RECIPIENT: age1g76m28pwsjp5xmsnnyj3hkvhxu3y2tr3v23ma3g82ztksx7try3sn273wp
+  INPUT_RECIPIENT: age1782zp6juna96rv3cluxt5m66mtmsgaghhstnf86786lecld7vqyq253m2a
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      go: "${{ steps.s.outputs.go }}"
+      eff_mode: "${{ steps.s.outputs.eff_mode }}"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - id: s
+        run: |
+          EFF="${{ inputs.mode }}"
+          if [ -z "$EFF" ]; then EFF="run"; fi
+          echo "eff_mode=$EFF" >> "$GITHUB_OUTPUT"
+          if [ "$EFF" = "trial" ] || [ "$EFF" = "b_ek_only" ]; then
+            echo "go=1" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git fetch -q origin data:refs/remotes/origin/data
+          if git cat-file -e origin/data:c_covers/DONE 2>/dev/null; then
+            echo "c_covers/DONE exists — nothing left to do."
+            echo "go=0" >> "$GITHUB_OUTPUT"
+          elif ! git cat-file -e origin/data:c_covers/b_overlay.json.gz.age 2>/dev/null; then
+            echo "Missing origin/data:c_covers/b_overlay.json.gz.age" >&2
+            exit 1
+          else
+            echo "go=1" >> "$GITHUB_OUTPUT"
+          fi
+
+  audit:
+    needs: check
+    if: needs.check.outputs.go == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq age
+          pip install -q requests pillow numpy
+      - name: Run B-ek and/or Section C cover audit
+        env:
+          GEMINI_API_KEY: "${{ secrets.GEMINI_API_KEY }}"
+          INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}"
+          EFF_MODE: "${{ needs.check.outputs.eff_mode }}"
+          TRIAL_SIZE: "${{ inputs.trial_size || '50' }}"
+          MAX_MINUTES: "${{ inputs.max_minutes || '150' }}"
+          BASE_URL: "${{ inputs.base_url || 'https://glutenfreehotelindex.com' }}"
+        run: |
+          set -euo pipefail
+          trap 'rm -f /tmp/in.key' EXIT
+          if [ -z "$INPUT_AGE_KEY" ]; then
+            echo "FATAL: INPUT_AGE_KEY secret is missing" >&2
+            exit 1
+          fi
+          if [ -z "$GEMINI_API_KEY" ]; then
+            echo "FATAL: GEMINI_API_KEY secret is missing" >&2
+            exit 1
+          fi
+
+          mkdir -p /tmp/c/b_ek_out /tmp/c/trial_out /tmp/c/final_out
+          umask 077
+          printf '%s\n' "$INPUT_AGE_KEY" > /tmp/in.key
+          git fetch -q origin data:refs/remotes/origin/data
+          git show origin/data:c_covers/b_overlay.json.gz.age | age -d -i /tmp/in.key > /tmp/c/b_overlay.json.gz
+
+          # ---- Trial / B-ek-only modes: NEVER touch origin/data ----
+          if [ "$EFF_MODE" = "b_ek_only" ] || [ "$EFF_MODE" = "trial" ]; then
+            python3 pipeline/c_cover_audit.py b-ek \
+              --overlay /tmp/c/b_overlay.json.gz \
+              --base-url "$BASE_URL" \
+              --out-dir /tmp/c/b_ek_out
+
+            if [ "$EFF_MODE" = "trial" ]; then
+              python3 pipeline/c_cover_audit.py build-manifest \
+                --base-url "$BASE_URL" \
+                --overlay /tmp/c/b_overlay.json.gz \
+                --b-ek-overrides /tmp/c/b_ek_out/b_ek_overrides.json \
+                --out /tmp/c/manifest.json.gz
+              python3 pipeline/c_cover_audit.py run \
+                --manifest /tmp/c/manifest.json.gz \
+                --progress /tmp/c/trial_progress.jsonl \
+                --base-url "$BASE_URL" \
+                --b-ek-dir /tmp/c/b_ek_out \
+                --out-dir /tmp/c/trial_out \
+                --max-minutes 30 \
+                --trial-size "$TRIAL_SIZE"
+            fi
+
+            rm -rf "$GITHUB_WORKSPACE/c_trial_upload"
+            mkdir -p "$GITHUB_WORKSPACE/c_trial_upload/b_ek" "$GITHUB_WORKSPACE/c_trial_upload/trial"
+            cp -r /tmp/c/b_ek_out/. "$GITHUB_WORKSPACE/c_trial_upload/b_ek/" || true
+            cp -r /tmp/c/trial_out/. "$GITHUB_WORKSPACE/c_trial_upload/trial/" || true
+            exit 0
+          fi
+
+          # ---- Production resumable run (cron or manual mode=run) ----
+          rm -rf /tmp/data
+          git worktree add -q /tmp/data origin/data
+          git -C /tmp/data checkout -q -B data
+          mkdir -p /tmp/data/c_covers
+          git -C /tmp/data config user.name "gf-bot"
+          git -C /tmp/data config user.email "gf-bot@users.noreply.github.com"
+
+          push_data() {
+            local msg="$1"
+            (
+              cd /tmp/data
+              git add -A c_covers
+              if ! git diff --cached --quiet; then
+                git commit -qm "$msg"
+                for i in 1 2 3; do
+                  git pull -q --rebase origin data && git push -q origin data && break
+                  sleep 5
+                done
+              fi
+            )
+          }
+
+          if [ -f /tmp/data/c_covers/b_ek_latest.tar.gz.age ]; then
+            age -d -i /tmp/in.key /tmp/data/c_covers/b_ek_latest.tar.gz.age | tar xzf - -C /tmp/c/b_ek_out
+          else
+            python3 pipeline/c_cover_audit.py b-ek \
+              --overlay /tmp/c/b_overlay.json.gz \
+              --base-url "$BASE_URL" \
+              --out-dir /tmp/c/b_ek_out
+            tar czf - -C /tmp/c/b_ek_out . | age -r "$AGE_RECIPIENT" -r "$INPUT_RECIPIENT" -o /tmp/data/c_covers/b_ek_latest.tar.gz.age
+            push_data "c_covers: b-ek checkpoint run ${{ github.run_id }}"
+          fi
+
+          if [ -f /tmp/data/c_covers/manifest.json.gz.age ]; then
+            age -d -i /tmp/in.key /tmp/data/c_covers/manifest.json.gz.age > /tmp/c/manifest.json.gz
+          else
+            python3 pipeline/c_cover_audit.py build-manifest \
+              --base-url "$BASE_URL" \
+              --overlay /tmp/c/b_overlay.json.gz \
+              --b-ek-overrides /tmp/c/b_ek_out/b_ek_overrides.json \
+              --out /tmp/c/manifest.json.gz
+            age -r "$AGE_RECIPIENT" -r "$INPUT_RECIPIENT" -o /tmp/data/c_covers/manifest.json.gz.age /tmp/c/manifest.json.gz
+            push_data "c_covers: manifest checkpoint run ${{ github.run_id }}"
+          fi
+
+          : > /tmp/c/progress.jsonl
+          if [ -f /tmp/data/c_covers/progress.jsonl.gz.age ]; then
+            age -d -i /tmp/in.key /tmp/data/c_covers/progress.jsonl.gz.age | gunzip > /tmp/c/progress.jsonl
+          fi
+
+          set +e
+          python3 pipeline/c_cover_audit.py run \
+            --manifest /tmp/c/manifest.json.gz \
+            --progress /tmp/c/progress.jsonl \
+            --base-url "$BASE_URL" \
+            --b-ek-dir /tmp/c/b_ek_out \
+            --out-dir /tmp/c/final_out \
+            --max-minutes "$MAX_MINUTES"
+          RC=$?
+          set -e
+
+          # Always save encrypted progress + numeric status.json so zero work is lost
+          if [ -s /tmp/c/progress.jsonl ]; then
+            gzip -c /tmp/c/progress.jsonl | age -r "$AGE_RECIPIENT" -r "$INPUT_RECIPIENT" -o /tmp/data/c_covers/progress.jsonl.gz.age
+          fi
+          if [ -f /tmp/c/final_out/status.json ]; then
+            python3 -c "
+          import json
+          s = json.load(open('/tmp/c/final_out/status.json', encoding='utf-8'))
+          s['run_id'] = '${{ github.run_id }}'
+          open('/tmp/data/c_covers/status.json', 'w', encoding='utf-8').write(json.dumps(s, ensure_ascii=False, indent=2) + '\n')
+          "
+          fi
+
+          IS_DONE="false"
+          if [ "$RC" -eq 0 ] && [ -f /tmp/c/final_out/c_summary.json ]; then
+            IS_DONE=$(python3 -c "import json; print('true' if json.load(open('/tmp/c/final_out/c_summary.json')).get('status')=='done' else 'false')")
+          fi
+
+          if [ "$IS_DONE" = "true" ]; then
+            TS=$(date -u +%Y%m%dT%H%MZ)
+            tar czf - -C /tmp/c/final_out . | age -r "$AGE_RECIPIENT" -r "$INPUT_RECIPIENT" -o "/tmp/data/c_covers/c_final_${TS}.tar.gz.age"
+            echo "c_final_${TS}.tar.gz.age" > /tmp/data/c_covers/DONE
+            rm -rf "$GITHUB_WORKSPACE/c_final_upload"
+            mkdir -p "$GITHUB_WORKSPACE/c_final_upload"
+            cp -r /tmp/c/final_out/. "$GITHUB_WORKSPACE/c_final_upload/"
+            push_data "c_covers: DONE c_final_${TS}.tar.gz.age (run ${{ github.run_id }})"
+          else
+            push_data "c_covers: progress run ${{ github.run_id }} (rc=$RC)"
+          fi
+
+          rm -f /tmp/in.key
+          if [ "$RC" -ne 0 ]; then
+            echo "FATAL: c_cover_audit.py exited with code $RC" >&2
+            exit "$RC"
+          fi
+
+      - name: Upload trial results artifact
+        if: always() && (needs.check.outputs.eff_mode == 'trial' || needs.check.outputs.eff_mode == 'b_ek_only')
+        uses: actions/upload-artifact@v4
+        with:
+          name: c-trial-results
+          path: c_trial_upload/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload final Section C results artifact
+        if: success() && needs.check.outputs.eff_mode == 'run'
+        uses: actions/upload-artifact@v4
+        with:
+          name: c-final-results
+          path: c_final_upload/
+          if-no-files-found: ignore
+          retention-days: 30
