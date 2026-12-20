@@ -1,0 +1,18 @@
+{
+  "status": "api_error",
+  "is_trial": false,
+  "updated_at": "2026-12-20T13:49:31.799782+00:00",
+  "total": 11758,
+  "done": 2133,
+  "remaining": 9625,
+  "counts": {
+    "ok": 1769,
+    "cover_unreachable": 27,
+    "kept_on_second_check": 26,
+    "no_good": 126,
+    "reordered": 185
+  },
+  "elapsed_sec": 7395.6,
+  "error": "Gemini API failure: gemini-3.7-flash:EXC:HTTPSConnectionPool(host='generativelanguage.googleapis.com', port=443): Read ti",
+  "run_id": "50620649655"
+}
