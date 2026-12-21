@@ -1,0 +1,32 @@
+name: check
+# Single CI gate for gfcore unit & exam-set regression tests.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "gfcore/**"
+      - "pipeline/c_cover_audit.py"
+      - ".github/workflows/check.yml"
+  pull_request:
+    paths:
+      - "gfcore/**"
+      - "pipeline/c_cover_audit.py"
+      - ".github/workflows/check.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          pip install -q aiohttp selectolax requests pypdf pytest pillow numpy zstandard
+      - run: |
+          python3 -m pytest -v gfcore/tests/
