@@ -1,0 +1,1 @@
+{"status": "done", "total": 164, "done": 164, "processed_now": 164, "decisions": {"rejected": 134, "review": 15, "published": 15}, "model_pool": ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"], "models_alive": 2, "models_dropped": 0}
