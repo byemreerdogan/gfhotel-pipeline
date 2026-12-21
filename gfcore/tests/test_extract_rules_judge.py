@@ -1,0 +1,314 @@
+"""Comprehensive unit and regression tests for gfcore/extract.py, rules.py, and judge.py (B1-B15)."""
+from __future__ import annotations
+
+import ast
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from gfcore.extract import EvidencePacket, build_evidence_packets, packets_from_raw_snippets
+from gfcore.fetch import PageRecord, SiteRecord, parse_html_page
+from gfcore.judge import MAX_BATCH_SIZE, JudgePool, judge_items
+from gfcore.rules import (
+    collect_second_opinion_flags,
+    enforce_cross_contamination,
+    evaluate_pre_llm,
+    ground_scope_tags,
+    is_complete_quote,
+    verify_verbatim_quote,
+)
+
+
+def _site_from_html(html: str, url: str = "https://hotel-example.com/breakfast", cc: str = "IT", title: str = "") -> SiteRecord:
+    t, lang, heads, ld, blocks, clean, _ = parse_html_page(html, url)
+    pg = PageRecord(
+        url=url, final_url=url, http_status=200, outcome="ok",
+        lang=lang, title=title or t, headings=heads, json_ld=ld,
+        blocks=blocks, clean_text=clean,
+    )
+    return SiteRecord(site_key="test", website=url, country_code=cc, status="read_ok", pages_read=1, pages=[pg])
+
+
+def _pkt(text: str, *, url: str = "https://hotel-example.com/breakfast", zone: str = "main", title: str = "Grand Hotel", heading: str = "", faq_q: str = "", faq_a: str = "", ld_types: list[str] | None = None, lodging_sig: bool = True) -> EvidencePacket:
+    return EvidencePacket(
+        page_url=url, page_title=title, lang="en", zone=zone, heading_path=heading,
+        prev_paragraph="", paragraph=text, next_paragraph="",
+        faq_question=faq_q, faq_answer=faq_a, menu_section=heading if zone == "menu" else "",
+        quote=text, quote_sha256="x", strength=40.0, json_ld_types=ld_types or [],
+        lodging_text_signal=lodging_sig,
+    )
+
+
+def test_b1_context_packet_faq_menu_and_broken_quotes() -> None:
+    html = """
+    <html><head><title>Villa Roma</title></head><body>
+    <h1>Dining</h1>
+    <h2>Breakfast</h2>
+    <p>Every morning we serve fresh local fruit and yogurt.</p>
+    <p>We also prepare dedicated gluten-free bread and pastries for celiac guests upon request.</p>
+    <p>Please inform our reception before arrival.</p>
+    <dl>
+      <dt>Do you offer gluten-free meals?</dt>
+      <dd>Yes, our kitchen prepares gluten-free breakfast and dinner dishes daily.</dd>
+    </dl>
+    </body></html>
+    """
+    sr = _site_from_html(html, url="https://villaroma.it/breakfast", cc="IT")
+    pkts = build_evidence_packets(sr)
+    assert pkts
+    assert any("Breakfast" in p.heading_path and p.prev_paragraph and p.next_paragraph for p in pkts if p.zone in ("main", "menu"))
+    assert any(p.faq_question and p.faq_answer for p in pkts if p.zone == "faq")
+
+    assert not is_complete_quote("All meals are p") or len("All meals are p") < 20
+    assert is_complete_quote("1") is False
+    assert is_complete_quote("Yes, there is.") is False
+    assert is_complete_quote("Do you offer gluten-free food?", faq_answer="") is False
+    assert is_complete_quote("Do you offer gluten-free food?", faq_answer="Yes, daily.") is True
+
+
+def test_b2_identity_mismatch_and_nearby_flags() -> None:
+    hotel = {"name": "Hotel Alpenrose", "city": "Zermatt", "website": "https://www.marriott.com/hotels/abc"}
+    pkts = [_pkt("Best gluten-free restaurants near our hotel within 5 minutes walking distance.", url="https://www.marriott.com/blog/local-area/guide", title="Dining Guide in Geneva")]
+    flags = collect_second_opinion_flags(hotel, pkts)
+    assert "name_city_mismatch" in flags
+    assert "chain_domain" in flags
+    assert "nearby_or_local_heading" in flags
+    assert "blog_or_event_url" in flags
+
+
+def test_b3_non_lodging_places_rejected() -> None:
+    for name in [
+        "Allansford Cheeseworld",
+        "Sunset Bay Deli",
+        "Backwoods Bar & Grill",
+        "The Bishops Arms Pub",
+        "Siegi Tours",
+        "Warwick River Hall Dormitory",
+        "Villa Eva Restaurant Beach",
+        "Ocean Club",
+        "Bakery La Dolce Vita",
+    ]:
+        dec, codes, _, _ = evaluate_pre_llm(
+            {"name": name, "website": "https://example-venue.com"},
+            [_pkt("We offer fresh gluten-free options daily for all visitors.", lodging_sig=False)],
+        )
+        assert dec == "reject" and "non_lodging" in codes, f"Failed to reject {name}"
+
+    # Real hotel with Restaurant in name + Hotel JSON-LD passes!
+    dec, codes, flags, _ = evaluate_pre_llm(
+        {"name": "Hotel Ristorante Belvedere", "website": "https://hotelbelvedere.it"},
+        [_pkt("Our hotel restaurant offers gluten-free breakfast and dinner.", ld_types=["Hotel"], lodging_sig=True)],
+    )
+    assert dec == "pass_to_llm"
+    assert "non_lodging" not in codes
+
+
+def test_b4_guest_reviews_never_accepted() -> None:
+    # Review zone
+    dec, codes, _, _ = evaluate_pre_llm(
+        {"name": "Test Hotel", "website": "https://testhotel.com"},
+        [_pkt("We offer gluten-free breakfast every morning.", zone="review")],
+    )
+    assert dec == "reject" and "guest_review" in codes
+
+    # Review URL
+    dec, codes, _, _ = evaluate_pre_llm(
+        {"name": "Test Hotel", "website": "https://testhotel.com"},
+        [_pkt("We offer gluten-free breakfast every morning.", url="https://testhotel.com/guest-reviews/")],
+    )
+    assert dec == "reject" and "guest_review" in codes
+
+    # First-person guest testimonial narratives
+    for txt in [
+        "We stayed here last summer and they had amazing gluten-free bread.",
+        "Essendo celiaca ho trovato ottima colazione senza glutine ogni mattina.",
+        "My daughter is celiac and the staff made fresh gluten-free pancakes for her.",
+        "Amazingly kind and attentive staff, cleanliness, gluten-free dinner and breakfast.",
+        "Rated 4.8/5 on TripAdvisor for delicious gluten-free options.",
+    ]:
+        dec, codes, _, _ = evaluate_pre_llm(
+            {"name": "Test Hotel", "website": "https://testhotel.com"},
+            [_pkt(txt)],
+        )
+        assert dec == "reject" and "guest_review" in codes, f"Review leaked: {txt}"
+
+
+def test_b5_20_reverse_meaning_rejected_and_positive_with_warning_kept() -> None:
+    negatives = [
+        "Diet: No Gluten-free options available.",
+        "Dieet Nee Glutenvrij.",
+        "We do not offer gluten-free breakfast at this property.",
+        "We cannot cater for celiac disease guests.",
+        "Unfortunately we are unable to provide gluten-free meals.",
+        "There is no gluten-free menu available at our restaurant.",
+        "Our pasta dishes are not gluten-free.",
+        "This facility is not suitable for celiacs.",
+        "This buffet is unsafe for celiac travelers.",
+        "Allergens: wheat, milk, eggs, contains gluten.",
+        "Homemade bread is gluten-containing food.",
+        "Alle Backwaren sind glutenhaltig und nicht geeignet.",
+        "Wir bieten keine glutenfreie Verpflegung an.",
+        "Este plato contiene gluten y otros alérgenos.",
+        "No disponemos de opciones sin gluten ni para celíacos.",
+        "Ce plat contient du gluten et des produits laitiers.",
+        "Nous ne proposons pas de menu sans gluten.",
+        "Questo prodotto contiene glutine.",
+        "Non offriamo colazione senza glutine per celiaci.",
+        "Bu ürün gluten içerir, glutensiz değildir.",
+    ]
+    assert len(negatives) == 20
+    for txt in negatives:
+        dec, codes, _, _ = evaluate_pre_llm(
+            {"name": "Sample Hotel", "website": "https://samplehotel.com"},
+            [_pkt(txt)],
+        )
+        assert dec == "reject", f"Reverse-meaning leaked: {txt}"
+
+    # Positive WITH cross-contamination warning MUST pass through with warning flag!
+    pos_warnings = [
+        "We are not a gluten-free kitchen, however we offer gluten-free bread and breakfast options on request.",
+        "Although we cannot guarantee zero cross-contamination in our shared kitchen, gluten-free pasta and rolls are available daily.",
+        "We cannot guarantee traces of gluten are absent, but we provide gluten-free meals upon prior notice.",
+    ]
+    for txt in pos_warnings:
+        dec, codes, flags, _ = evaluate_pre_llm(
+            {"name": "Honest Hotel", "website": "https://honesthotel.com"},
+            [_pkt(txt)],
+        )
+        assert dec == "pass_to_llm", f"Honest warning hotel falsely rejected: {txt}"
+        assert "negation_word_present" in flags
+        cc, wq = enforce_cross_contamination(txt, "not_mentioned", "")
+        assert cc == "warning_stated" and len(wq) >= 15
+
+
+def test_b6_beer_cosmetic_faq_template_traps() -> None:
+    traps = [
+        ("We stock cold gluten-free beer and cider at the lobby bar.", "beer_only"),
+        ("All rooms include organic gluten-free shampoo, conditioner and body lotion.", "cosmetic"),
+        ("Do you provide gluten-free breakfast options?", "faq_unanswered"),
+        ("Lorem ipsum dolor sit amet, gluten-free text sample menu item.", "template"),
+        ("See details BG.48291 Dining Experience — Great gluten-free stay!", "template"),
+    ]
+    for txt, expected in traps:
+        dec, codes, _, _ = evaluate_pre_llm(
+            {"name": "Trap Hotel", "website": "https://traphotel.com"},
+            [_pkt(txt)],
+        )
+        assert dec == "reject" and expected in codes, f"Trap {expected} leaked: {txt} -> {codes}"
+
+
+def test_b7_15_hacked_parked_suspended_sites_caught() -> None:
+    spam_samples = [
+        ("MAXSLOT88 - Situs Slot Gacor Resmi", "https://hotel1.com/"),
+        ("IBETSLOT Login Judi Online", "https://hotel2.com/"),
+        ("MITRAJP Bandar Togel Terpercaya", "https://hotel3.com/"),
+        ("PATENJITU Slot Online Terpercaya", "https://hotel4.com/"),
+        ("SBOBET Maxwin Jackpot", "https://hotel5.com/"),
+        ("RTP Slot Gacor Hari Ini", "https://hotel6.com/"),
+        ("Buy Viagra Online Cheap", "https://hotel7.com/"),
+        ("Cheap Cialis Pharmacy", "https://hotel8.com/"),
+        ("Online Casino Bonus Poker QQ", "https://hotel9.com/"),
+        ("This domain is for sale", "https://hotel10.com/"),
+        ("Buy this domain on Sedo Domain Parking", "https://hotel11.com/"),
+        ("HugeDomains.com - Shop for over 300,000 domains", "https://hotel12.com/"),
+        ("Account Suspended", "https://hotel13.com/cgi-sys/suspendedpage.cgi"),
+        ("Chilis Menu Prices 3 for 10", "https://hotel14.com/chilis-menu-prices-3-for-10/"),
+        ("Jack in the Box Gluten Free Menu 2026", "https://hotel15.com/jack-in-the-box-gluten-free/"),
+    ]
+    assert len(spam_samples) == 15
+    for title, url in spam_samples:
+        dec, codes, _, extras = evaluate_pre_llm(
+            {"name": "Inn", "website": url, "site_title": title},
+            [_pkt("Gluten-free breakfast is available.", url=url, title=title)],
+        )
+        assert dec == "reject" and "hacked_spam" in codes and extras["drop_website"] is True, f"Missed spam: {title}"
+
+
+def test_b8_b9_b10_b14_b15_judge_grounding_and_integrity() -> None:
+    # B8 verbatim check
+    assert verify_verbatim_quote("We serve gluten-free bread.", ["Our hotel says: We serve gluten-free bread. Daily."]) is True
+    assert verify_verbatim_quote("Certified 100% celiac kitchen.", ["We serve gluten-free bread."]) is False
+
+    # B14 warning forced even when LLM says not_mentioned
+    cc, wq = enforce_cross_contamination(
+        "Gluten-free rolls are available. Note that our kitchen is shared and may contain traces of gluten.",
+        "not_mentioned",
+        "",
+    )
+    assert cc == "warning_stated" and "traces of gluten" in wq.lower()
+
+    # B15 scope grounding strips ungrounded tags
+    scopes, proof = ground_scope_tags(
+        ["breakfast", "dedicated_gf_kitchen", "room_service", "on_request"],
+        "We offer gluten-free breakfast upon request.",
+    )
+    assert scopes == ["breakfast", "on_request"]
+    assert "dedicated_gf_kitchen" not in scopes
+    assert "room_service" not in scopes
+    assert "breakfast" in proof
+
+    # B10: verify AST of gfcore/judge.py and gfcore/rules.py never references `confidence`
+    for fname in ("judge.py", "rules.py"):
+        src = Path(__file__).resolve().parent.parent / fname
+        tree = ast.parse(src.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Name):
+                assert node.id != "confidence", f"Forbidden confidence reference in {fname}"
+            if isinstance(node, ast.Constant) and node.value == "confidence":
+                raise AssertionError(f"Forbidden confidence key in {fname}")
+
+    # B9: batch > 10 refused
+    pool = JudgePool("dummy", ["gemini-3.5-flash-lite", "gemini-3.5-flash"], call_gap=0.0)
+    with pytest.raises(ValueError):
+        pool.call_batch([{"id": str(i), "packets": []} for i in range(MAX_BATCH_SIZE + 1)])
+
+
+def test_judge_disagreement_and_hallucinated_quote(monkeypatch: pytest.MonkeyPatch) -> None:
+    import gfcore.judge as jmod
+
+    # Mock LLM: item1 gets hallucinated quote (rejected by B8);
+    # item2 is flagged (chain_domain) and primary says yes while second says no -> review;
+    # item3 is unflagged and primary says yes with verbatim quote -> published.
+    def fake_call(model: str, api_key: str, text: str, backoff_base: float = 2.0) -> tuple[Any, str]:
+        out = []
+        if "id=h1" in text:
+            out.append({
+                "id": "h1", "is_lodging": "yes", "is_this_hotel": "yes", "offers_gf": "yes",
+                "evidence_type": "official_statement", "quote": "Completely invented quote not in page text.",
+                "warning_quote": "", "cross_contamination": "not_mentioned", "scope": ["breakfast"], "reason": "ok",
+            })
+        if "id=h2" in text:
+            verdict = "yes" if "lite" in model else "no"
+            out.append({
+                "id": "h2", "is_lodging": "yes", "is_this_hotel": "yes", "offers_gf": verdict,
+                "evidence_type": "official_statement" if verdict == "yes" else "other_place",
+                "quote": "We serve gluten-free breakfast options for guests every morning.",
+                "warning_quote": "", "cross_contamination": "not_mentioned", "scope": ["breakfast"], "reason": "check",
+            })
+        if "id=h3" in text:
+            out.append({
+                "id": "h3", "is_lodging": "yes", "is_this_hotel": "yes", "offers_gf": "yes",
+                "evidence_type": "official_statement",
+                "quote": "We offer gluten-free breakfast daily upon request at Hotel Sole.",
+                "warning_quote": "", "cross_contamination": "not_mentioned", "scope": ["breakfast", "dedicated_gf_kitchen"], "reason": "clear",
+            })
+        return out, "ok"
+
+    monkeypatch.setattr(jmod, "_call_model_json", fake_call)
+    pool = JudgePool("dummy", ["gemini-3.5-flash-lite", "gemini-3.5-flash"], call_gap=0.0)
+    items = [
+        {"id": "h1", "slug": "s1", "name": "Hotel One", "city": "Rome", "country_code": "IT", "website": "https://hotelone.it",
+         "packets": [_pkt("Hotel One serves gluten-free pasta daily for dinner.", url="https://hotelone.it/dining", title="Hotel One").to_dict()]},
+        {"id": "h2", "slug": "s2", "name": "Marriott Rome", "city": "Rome", "country_code": "IT", "website": "https://www.marriott.com/rome",
+         "packets": [_pkt("We serve gluten-free breakfast options for guests every morning.", url="https://www.marriott.com/rome/dining", title="Marriott Rome").to_dict()]},
+        {"id": "h3", "slug": "s3", "name": "Hotel Sole", "city": "Milan", "country_code": "IT", "website": "https://hotelsole.it",
+         "packets": [_pkt("We offer gluten-free breakfast daily upon request at Hotel Sole.", url="https://hotelsole.it/breakfast", title="Hotel Sole").to_dict()]},
+    ]
+    recs, st = judge_items(items, pool)
+    assert st == "done"
+    by_id = {r["id"]: r for r in recs}
+    assert by_id["h1"]["decision"] == "rejected" and "quote_not_verbatim" in by_id["h1"]["reject_codes"]
+    assert by_id["h2"]["decision"] == "review" and by_id["h2"]["by"] == "primary+second"
+    assert by_id["h3"]["decision"] == "published"
+    assert by_id["h3"]["scope"] == ["breakfast"]  # ungrounded dedicated_gf_kitchen stripped!

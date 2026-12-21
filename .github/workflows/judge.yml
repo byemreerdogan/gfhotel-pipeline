@@ -1,0 +1,108 @@
+name: judge
+# Encrypted LLM decision runner for Stage 2 exam & Stage 3 trial (and future unified pipeline).
+# Public repo hygiene: inputs/outputs are age-encrypted on origin/data; logs print numeric counts ONLY.
+on:
+  workflow_dispatch:
+    inputs:
+      input_path:
+        description: "Path on origin/data (e.g. trial/stage2_exam_in.jsonl.gz.age)"
+        required: true
+      output_path:
+        description: "Path on origin/data (e.g. trial/stage2_exam_out.jsonl.gz.age)"
+        required: true
+      extra_recipient:
+        description: "Optional ephemeral age1... public key for decrypting trial output"
+        default: ""
+      max_minutes:
+        description: "Wall-clock budget (minutes)"
+        default: "90"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: judge
+  cancel-in-progress: false
+
+env:
+  AGE_RECIPIENT: age1g76m28pwsjp5xmsnnyj3hkvhxu3y2tr3v23ma3g82ztksx7try3sn273wp
+  INPUT_RECIPIENT: age1782zp6juna96rv3cluxt5m66mtmsgaghhstnf86786lecld7vqyq253m2a
+
+jobs:
+  judge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq age
+          pip install -q aiohttp selectolax requests pypdf zstandard
+      - name: Run gfcore.judge on encrypted packet
+        env:
+          GEMINI_API_KEY: "${{ secrets.GEMINI_API_KEY }}"
+          INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}"
+          IN_PATH: "${{ inputs.input_path }}"
+          OUT_PATH: "${{ inputs.output_path }}"
+          EXTRA_REC: "${{ inputs.extra_recipient }}"
+          MAX_MIN: "${{ inputs.max_minutes }}"
+        run: |
+          set -euo pipefail
+          trap 'rm -f /tmp/in.key /tmp/j_in.jsonl /tmp/j_out.jsonl /tmp/j_status.json /tmp/j_out.age' EXIT
+          if [ -z "$INPUT_AGE_KEY" ]; then
+            echo "FATAL: INPUT_AGE_KEY missing" >&2
+            exit 1
+          fi
+          if [ -z "$GEMINI_API_KEY" ]; then
+            echo "FATAL: GEMINI_API_KEY missing" >&2
+            exit 1
+          fi
+
+          umask 077
+          printf '%s\n' "$INPUT_AGE_KEY" > /tmp/in.key
+          git fetch -q origin data:refs/remotes/origin/data
+          git show "origin/data:${IN_PATH}" | age -d -i /tmp/in.key | gunzip > /tmp/j_in.jsonl
+
+          : > /tmp/j_out.jsonl
+          if git cat-file -e "origin/data:${OUT_PATH}" 2>/dev/null; then
+            git show "origin/data:${OUT_PATH}" | age -d -i /tmp/in.key | gunzip > /tmp/j_out.jsonl || : > /tmp/j_out.jsonl
+          fi
+          rm -f /tmp/in.key
+
+          set +e
+          python3 -m gfcore.judge \
+            --in /tmp/j_in.jsonl \
+            --out /tmp/j_out.jsonl \
+            --status-out /tmp/j_status.json \
+            --max-minutes "$MAX_MIN"
+          RC=$?
+          set -e
+
+          REC_ARGS=(-r "$AGE_RECIPIENT" -r "$INPUT_RECIPIENT")
+          if [ -n "$EXTRA_REC" ]; then
+            REC_ARGS+=(-r "$EXTRA_REC")
+          fi
+          if [ -s /tmp/j_out.jsonl ]; then
+            gzip -c /tmp/j_out.jsonl | age "${REC_ARGS[@]}" -o /tmp/j_out.age
+            rm -rf /tmp/dd
+            git clone -q --depth 1 -b data "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" /tmp/dd
+            mkdir -p "/tmp/dd/$(dirname "$OUT_PATH")"
+            cp /tmp/j_out.age "/tmp/dd/${OUT_PATH}"
+            if [ -f /tmp/j_status.json ]; then
+              cp /tmp/j_status.json "/tmp/dd/$(dirname "$OUT_PATH")/status_$(basename "$OUT_PATH" .jsonl.gz.age).json"
+            fi
+            cd /tmp/dd
+            git config user.name "gf-bot" && git config user.email "gf-bot@users.noreply.github.com"
+            git add -A
+            if ! git diff --cached --quiet; then
+              git commit -qm "judge run ${{ github.run_id }} (rc=$RC)"
+              for i in 1 2 3; do git pull -q --rebase origin data && git push -q origin data && break; sleep 5; done
+            fi
+          fi
+
+          if [ "$RC" -ne 0 ]; then
+            exit "$RC"
+          fi

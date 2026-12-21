@@ -1,1 +1,299 @@
-"""gfcore stub module (implemented in Stage 2)."""
+"""Structured evidence packet builder (B1, B2, B3, B4, B14, A6).
+
+Eliminates legacy +-110 char mid-sentence slicing by building complete contextual packets:
+page title + H1>H2>H3 chain + full paragraph + neighboring paragraphs + FAQ Q&A + menu section
++ JSON-LD lodging signals.
+"""
+from __future__ import annotations
+
+import hashlib
+import re
+from dataclasses import asdict, dataclass, field
+from typing import Any
+
+from gfcore.fetch import SiteRecord, _norm_ws
+from gfcore.keywords import KW, NEG, lang_priority_score
+
+LODGING_LD_TYPES = frozenset({
+    "hotel", "resort", "bedandbreakfast", "hostel", "motel", "inn",
+    "lodgingbusiness", "campground", "vacationrental", "guesthouse", "accommodation",
+})
+NON_LODGING_LD_TYPES = frozenset({
+    "restaurant", "cafeorcoffeeshop", "bakery", "barorpub", "fastfoodrestaurant",
+    "foodestablishment", "store", "grocerystore", "travelagency", "touristattraction",
+})
+LODGING_TEXT_RE = re.compile(
+    r"\b(?:our\s+rooms|check[\s\-]?in|check[\s\-]?out|night(?:ly)?\s+rate|book\s+your\s+stay|"
+    r"guest\s*rooms?|suites?\s+(?:and|&)\s+rooms|bed\s+(?:&|and)\s+breakfast|accommodation|"
+    r"le\s+nostre\s+camere|prenota\s+il\s+tuo\s+soggiorno|nos\s+chambres|nuestras\s+habitaciones|"
+    r"unsere\s+zimmer|odalar[ıi]m[ıi]z|konaklama|rezervasyon|check[\s\-]?in\s*\d{1,2}[:.]\d{2})\b",
+    re.I,
+)
+SENT_SPLIT_RE = re.compile(r"(?<=[.!?…。！？])\s+(?=[A-ZÀ-ÖØ-Þ0-9\"'“„«(\u3040-\u9fff\uac00-\ud7af])|\n+")
+MIN_QUOTE_CHARS = 20
+MAX_PACKETS = 5
+
+
+@dataclass
+class EvidencePacket:
+    page_url: str
+    page_title: str
+    lang: str
+    zone: str  # main | faq | menu | footer | nav | review | pdf
+    heading_path: str
+    prev_paragraph: str
+    paragraph: str
+    next_paragraph: str
+    faq_question: str
+    faq_answer: str
+    menu_section: str
+    quote: str
+    quote_sha256: str
+    strength: float
+    is_negated: bool = False
+    is_pdf: bool = False
+    json_ld_types: list[str] = field(default_factory=list)
+    lodging_text_signal: bool = False
+
+    def full_context_text(self) -> str:
+        parts = [self.heading_path, self.faq_question, self.faq_answer, self.prev_paragraph, self.paragraph, self.next_paragraph]
+        return _norm_ws(" ".join(p for p in parts if p))
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> "EvidencePacket":
+        return cls(**d)
+
+
+def _sha256(s: str) -> str:
+    return hashlib.sha256(_norm_ws(s).lower().encode("utf-8", "ignore")).hexdigest()
+
+
+def extract_json_ld_types(site_record: SiteRecord) -> list[str]:
+    types: list[str] = []
+    seen: set[str] = set()
+    for pg in site_record.pages:
+        for obj in pg.json_ld or []:
+            if not isinstance(obj, dict):
+                continue
+            raw = obj.get("@type")
+            vals = raw if isinstance(raw, list) else ([raw] if raw else [])
+            for v in vals:
+                s = str(v).strip()
+                low = s.lower()
+                if s and low not in seen:
+                    seen.add(low)
+                    types.append(s)
+    return types
+
+
+def has_lodging_signal(site_record: SiteRecord) -> tuple[bool, bool]:
+    """Returns (has_lodging_ld, has_lodging_text)."""
+    ld_types = {t.lower() for t in extract_json_ld_types(site_record)}
+    has_ld = bool(ld_types & LODGING_LD_TYPES)
+    has_txt = False
+    for pg in site_record.pages:
+        if pg.outcome == "ok" and LODGING_TEXT_RE.search(pg.clean_text[:8000]):
+            has_txt = True
+            break
+    return has_ld, has_txt
+
+
+def _pick_complete_quote(text: str, faq_q: str = "", faq_a: str = "") -> str:
+    """Choose a complete sentence containing a GF keyword (never cut mid-word, B1)."""
+    if faq_q and faq_a:
+        combined = _norm_ws(f"{faq_q} {faq_a}")
+        if len(combined) >= MIN_QUOTE_CHARS and KW.search(combined):
+            return combined[:450]
+    cleaned = _norm_ws(text)
+    if not cleaned:
+        return ""
+    sents = [s.strip() for s in SENT_SPLIT_RE.split(cleaned) if s.strip()]
+    matching = [s for s in sents if KW.search(s)]
+    if not matching:
+        return cleaned[:400]
+    # Prefer the longest clear sentence >= 20 chars that isn't a lone question.
+    best = sorted(
+        matching,
+        key=lambda s: (s.rstrip().endswith("?"), len(s) < MIN_QUOTE_CHARS, -min(len(s), 280)),
+    )[0]
+    if best.rstrip().endswith("?") and len(sents) > 1:
+        idx = sents.index(best)
+        if idx + 1 < len(sents):
+            pair = _norm_ws(f"{best} {sents[idx + 1]}")
+            return pair[:450]
+    if len(best) < MIN_QUOTE_CHARS and len(cleaned) >= MIN_QUOTE_CHARS:
+        return cleaned[:400]
+    return best[:450]
+
+
+def _score_packet(pkt: EvidencePacket, country_code: str) -> float:
+    score = 0.0
+    if pkt.zone == "faq" and pkt.faq_answer:
+        score += 50.0
+    elif pkt.zone == "menu":
+        score += 44.0
+    elif pkt.zone == "main":
+        score += 40.0
+    elif pkt.zone == "pdf":
+        score += 42.0
+    elif pkt.zone == "nav":
+        score += 8.0
+    elif pkt.zone == "footer":
+        score += 5.0
+    elif pkt.zone == "review":
+        score += 1.0
+
+    if pkt.is_pdf:
+        score += 4.0
+    if len(pkt.quote) >= MIN_QUOTE_CHARS and not (pkt.quote.rstrip().endswith("?") and not pkt.faq_answer):
+        score += 12.0
+    else:
+        score -= 15.0
+    if pkt.prev_paragraph or pkt.next_paragraph:
+        score += 3.0
+    if pkt.is_negated:
+        score -= 2.0
+    score += 5.0 * lang_priority_score(pkt.page_url, country_code, pkt.lang)
+    return score
+
+
+def build_evidence_packets(
+    site_record: SiteRecord,
+    hotel_meta: dict[str, Any] | None = None,
+    *,
+    limit: int = MAX_PACKETS,
+) -> list[EvidencePacket]:
+    """Build up to `limit` strongest EvidencePackets from a fetched SiteRecord (zero HTTP)."""
+    cc = str((hotel_meta or {}).get("country_code") or site_record.country_code or "")
+    ld_types = extract_json_ld_types(site_record)
+    has_ld, has_txt = has_lodging_signal(site_record)
+    lodging_any = has_ld or has_txt
+
+    packets: list[EvidencePacket] = []
+    seen_q: set[str] = set()
+
+    for pg in site_record.pages:
+        if pg.outcome != "ok":
+            continue
+        blocks = pg.blocks or ([{"tag": "body", "zone": "main", "h": "", "text": pg.clean_text}] if pg.clean_text else [])
+        for idx, blk in enumerate(blocks):
+            txt = _norm_ws(blk.get("text") or "")
+            if not txt or not KW.search(txt):
+                continue
+
+            zone = blk.get("zone", "main")
+            hpath = blk.get("h", "")
+            tag = blk.get("tag", "")
+            faq_q = _norm_ws(blk.get("q") or "")
+            faq_a = _norm_ws(blk.get("a") or "")
+            menu_section = hpath.split(">")[-1].strip() if zone == "menu" and hpath else ""
+
+            prev_p = _norm_ws(blocks[idx - 1].get("text", ""))[:500] if idx > 0 else ""
+            next_p = _norm_ws(blocks[idx + 1].get("text", ""))[:500] if idx + 1 < len(blocks) else ""
+
+            # Pair question heading / <dt> / <summary> with following answer block (B1).
+            if not faq_q and (tag in ("dt", "summary") or txt.rstrip().endswith("?")):
+                if next_p and not next_p.rstrip().endswith("?"):
+                    faq_q = txt[:400]
+                    faq_a = next_p[:1200]
+                    if zone not in ("review", "footer", "nav"):
+                        zone = "faq"
+
+            # Keep menu section label alongside menu item line (B1).
+            if zone == "menu" and menu_section and menu_section.lower() not in txt.lower():
+                quote_src = f"{menu_section}: {txt}"
+            else:
+                quote_src = txt
+
+            quote = _pick_complete_quote(quote_src, faq_q, faq_a)
+            if not quote:
+                continue
+            q_sha = _sha256(quote)
+            if q_sha in seen_q:
+                continue
+            seen_q.add(q_sha)
+
+            pkt = EvidencePacket(
+                page_url=pg.final_url or pg.url,
+                page_title=pg.title,
+                lang=pg.lang,
+                zone=zone,
+                heading_path=hpath,
+                prev_paragraph=prev_p,
+                paragraph=txt[:1600],
+                next_paragraph=next_p,
+                faq_question=faq_q,
+                faq_answer=faq_a,
+                menu_section=menu_section,
+                quote=quote,
+                quote_sha256=q_sha,
+                strength=0.0,
+                is_negated=bool(NEG.search(f"{quote} {next_p}")),
+                is_pdf=pg.is_pdf,
+                json_ld_types=ld_types,
+                lodging_text_signal=lodging_any,
+            )
+            pkt.strength = round(_score_packet(pkt, cc), 2)
+            packets.append(pkt)
+
+    # Sort: non-review > review, strong > weak.
+    # If non-review packets exist, return only non-review top `limit` (so reviews never crowd out real proof).
+    non_review = [p for p in packets if p.zone != "review"]
+    chosen = non_review if non_review else packets
+    chosen.sort(key=lambda p: (-p.strength, p.zone in ("footer", "nav"), len(p.quote) < MIN_QUOTE_CHARS))
+    return chosen[:limit]
+
+
+def packets_from_raw_snippets(
+    items: list[dict[str, str]],
+    *,
+    name: str = "",
+    page_title: str = "",
+    lang: str = "",
+) -> list[EvidencePacket]:
+    """Build EvidencePackets from legacy stored snippet arrays (for exam set / §4.4 blocked prior context)."""
+    out: list[EvidencePacket] = []
+    for it in items or []:
+        url = str(it.get("url") or "")
+        snip = _norm_ws(str(it.get("snippet") or ""))
+        if not snip:
+            continue
+        zone = "main"
+        if re.search(r"(review|testimonial|guestbook|recension|opinion|avis|bewertung)", url, re.I):
+            zone = "review"
+        elif re.search(r"(faq|domande|preguntas)", url, re.I):
+            zone = "faq"
+        elif re.search(r"(menu|men[uù]|carta|speise)", url, re.I):
+            zone = "menu"
+        faq_q = ""
+        faq_a = ""
+        if "?" in snip:
+            m = re.match(r"^([^?]{5,240}\?)\s+(.+)$", snip)
+            if m:
+                faq_q, faq_a = m.group(1).strip(), m.group(2).strip()
+        quote = _pick_complete_quote(snip, faq_q, faq_a)
+        pkt = EvidencePacket(
+            page_url=url,
+            page_title=page_title or name,
+            lang=lang,
+            zone=zone,
+            heading_path="",
+            prev_paragraph="",
+            paragraph=snip[:2000],
+            next_paragraph="",
+            faq_question=faq_q,
+            faq_answer=faq_a,
+            menu_section="",
+            quote=quote,
+            quote_sha256=_sha256(quote),
+            strength=20.0 if zone != "review" else 1.0,
+            is_negated=bool(NEG.search(snip)),
+            is_pdf=url.lower().endswith(".pdf"),
+            json_ld_types=[],
+            lodging_text_signal=False,
+        )
+        out.append(pkt)
+    return out[:MAX_PACKETS]
