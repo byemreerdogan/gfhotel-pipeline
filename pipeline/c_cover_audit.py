@@ -218,14 +218,18 @@ def _probe_gemini_models_strict(api_key: str) -> tuple[list[str], str]:
 
     alive_pool: list[str] = []
     quota_exhausted: list[str] = []
+    transient_errors: list[str] = []
     fatal_errors: list[str] = []
 
     for nm in candidates:
         body = {"contents": [{"parts": [{"text": "ok"}]}], "generationConfig": {"maxOutputTokens": 4}}
         try:
             rr = requests.post(GEMINI_API.format(m=nm), params={"key": api_key}, json=body, timeout=25)
+        except requests.RequestException as ex:
+            transient_errors.append(f"{nm}:EXC:{str(ex)[:80]}")
+            continue
         except Exception as ex:
-            fatal_errors.append(f"{nm}:EXC:{str(ex)[:80]}")
+            transient_errors.append(f"{nm}:EXC:{str(ex)[:80]}")
             continue
         if rr.status_code == 200:
             alive_pool.append(nm)
@@ -237,16 +241,28 @@ def _probe_gemini_models_strict(api_key: str) -> tuple[list[str], str]:
                 alive_pool.append(nm)
         elif rr.status_code == 404:
             continue
+        elif rr.status_code in (500, 502, 503, 504):
+            transient_errors.append(f"{nm}:HTTP_{rr.status_code}")
+        elif rr.status_code in (400, 401, 403):
+            fatal_errors.append(f"{nm}:HTTP_{rr.status_code}:{rr.text[:120]}")
         else:
             fatal_errors.append(f"{nm}:HTTP_{rr.status_code}:{rr.text[:120]}")
 
     if alive_pool:
-        print(f"[gemini] alive_pool={alive_pool} quota_exhausted={quota_exhausted}", flush=True)
+        print(
+            f"[gemini] alive_pool={alive_pool} quota_exhausted={quota_exhausted} transient={transient_errors}",
+            flush=True,
+        )
         return alive_pool, "ok"
-    if quota_exhausted and not fatal_errors:
-        print(f"[gemini] All models daily-quota exhausted: {quota_exhausted}", flush=True)
+    if (quota_exhausted or transient_errors) and not fatal_errors:
+        print(
+            f"[gemini] All models unavailable (quota/transient): quota={quota_exhausted} transient={transient_errors}",
+            flush=True,
+        )
         return [], "daily_quota"
-    raise ApiFatalError(f"No usable Gemini models. quota={quota_exhausted} fatal={fatal_errors}")
+    raise ApiFatalError(
+        f"No usable Gemini models. quota={quota_exhausted} transient={transient_errors} fatal={fatal_errors}"
+    )
 
 
 def _gemini_call_strict(
@@ -255,8 +271,9 @@ def _gemini_call_strict(
     sys_txt: str,
     user_parts: list[dict[str, Any]],
     schema: dict[str, Any],
+    backoff_base: float = 2.0,
 ) -> tuple[Any, str]:
-    """Strict Gemini JSON call distinguishing daily quota vs RPM vs fatal API error."""
+    """Strict Gemini JSON call distinguishing daily quota / transient vs fatal API error."""
     body = {
         "systemInstruction": {"parts": [{"text": sys_txt}]},
         "contents": [{"role": "user", "parts": user_parts}],
@@ -273,9 +290,9 @@ def _gemini_call_strict(
         except Exception as ex:
             last_status = f"EXC:{str(ex)[:80]}"
             if attempt < 4:
-                time.sleep(5 * (attempt + 1))
+                time.sleep(min(60.0, backoff_base * (2 ** attempt)))
                 continue
-            return None, last_status
+            return None, f"TRANSIENT:{last_status}"
 
         if r.status_code == 200:
             try:
@@ -293,28 +310,33 @@ def _gemini_call_strict(
             last_status = f"HTTP_429:{r.text[:140]}"
             if attempt < 4:
                 md = re.search(r'"retryDelay":\s*"(\d+)', r.text)
-                wait = min(45, (int(md.group(1)) + 2) if md else 12 * (attempt + 1))
+                wait = min(60.0, (float(md.group(1)) + 2.0) if md else backoff_base * (2 ** attempt))
                 time.sleep(wait)
                 continue
-            # Repeated 429 after 5 retries: if RESOURCE_EXHAUSTED, rotate model / pause cleanly
             if "RESOURCE_EXHAUSTED" in r.text or "quota" in r.text.lower():
                 return None, "DAILY_QUOTA"
-            return None, last_status
+            return None, f"TRANSIENT:{last_status}"
 
-        if r.status_code in (500, 503, 504):
+        if r.status_code in (500, 502, 503, 504):
             last_status = f"HTTP_{r.status_code}"
-            if attempt < 3:
-                time.sleep(8 * (attempt + 1))
+            if attempt < 4:
+                time.sleep(min(60.0, backoff_base * (2 ** attempt)))
                 continue
-            return None, last_status
+            return None, f"TRANSIENT:{last_status}"
+
+        if r.status_code in (400, 401, 403):
+            return None, f"FATAL_HTTP_{r.status_code}:{r.text[:140]}"
+
+        if r.status_code == 404:
+            return None, f"HTTP_404:{r.text[:140]}"
 
         return None, f"HTTP_{r.status_code}:{r.text[:140]}"
 
-    return None, last_status or "RETRY_EXHAUSTED"
+    return None, f"TRANSIENT:{last_status or 'RETRY_EXHAUSTED'}"
 
 
 class GeminiPoolClient:
-    """Manages model failover and clean daily quota pauses vs fatal API errors."""
+    """Manages model failover and clean daily quota / transient pauses vs fatal API errors."""
 
     def __init__(self, api_key: str, model_pool: list[str], call_gap: float = 2.5) -> None:
         self.api_key = api_key
@@ -322,25 +344,32 @@ class GeminiPoolClient:
         self.idx = 0
         self.call_gap = call_gap
         self._last_call = 0.0
+        self.drop_reasons: list[str] = []
 
     def call_json(self, sys_txt: str, user_parts: list[dict[str, Any]], schema: dict[str, Any]) -> tuple[Any, str]:
         wait = self.call_gap - (time.monotonic() - self._last_call)
         if wait > 0:
             time.sleep(wait)
-        last_err = ""
+        bad_json_retried: set[str] = set()
         while self.idx < len(self.model_pool):
             model = self.model_pool[self.idx]
             res, st = _gemini_call_strict(model, self.api_key, sys_txt, user_parts, schema)
             self._last_call = time.monotonic()
             if st == "ok" and isinstance(res, (list, dict)) and res:
                 return res, model
-            if st == "DAILY_QUOTA" or st.startswith("HTTP_404"):
+            if st.startswith("FATAL_HTTP_"):
+                raise ApiFatalError(f"Gemini API failure: {model}:{st}")
+            if st == "DAILY_QUOTA" or st.startswith("TRANSIENT:") or st.startswith("HTTP_404"):
                 print(f"[gemini] model={model} returned {st}; switching to next model", flush=True)
+                self.drop_reasons.append(f"{model}:{st}")
                 self.idx += 1
                 continue
-            last_err = f"{model}:{st}"
-            raise ApiFatalError(f"Gemini API failure: {last_err}")
-        raise DailyQuotaError(f"All Gemini models exhausted daily quota ({self.model_pool})")
+            if st.startswith("BAD_JSON:") and model not in bad_json_retried:
+                bad_json_retried.add(model)
+                print(f"[gemini] model={model} returned {st}; retrying once", flush=True)
+                continue
+            raise ApiFatalError(f"Gemini API failure: {model}:{st}")
+        raise DailyQuotaError(f"All Gemini models unavailable (quota/transient): {self.drop_reasons}")
 
 
 def _can_encode_webp(raw: bytes) -> bool:
