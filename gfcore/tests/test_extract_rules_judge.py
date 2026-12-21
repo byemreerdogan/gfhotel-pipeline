@@ -312,3 +312,53 @@ def test_judge_disagreement_and_hallucinated_quote(monkeypatch: pytest.MonkeyPat
     assert by_id["h2"]["decision"] == "review" and by_id["h2"]["by"] == "primary+second"
     assert by_id["h3"]["decision"] == "published"
     assert by_id["h3"]["scope"] == ["breakfast"]  # ungrounded dedicated_gf_kitchen stripped!
+
+
+def test_stage2_diagnosis_regressions() -> None:
+    # 1. "contains gluten-free dishes" must NOT be rejected as allergen-only
+    dec, codes, _, _ = evaluate_pre_llm(
+        {"name": "Schmidtburger Hof", "website": "https://schmidtburger.de"},
+        [_pkt("Yes, our à la carte menu contains gluten-free dishes.")],
+    )
+    assert dec == "pass_to_llm" and not codes
+
+    # 2. Honest Italian/EN cross-contamination disclaimers pass to LLM with negation_word_present + warning_stated
+    for txt in [
+        "Purtroppo non abbiamo una cucina separata per la celiachia, ma possiamo adattare i nostri piatti.",
+        "We are not a gluten free kitchen, so we cannot guarantee there are no traces, however we offer GF bread.",
+    ]:
+        dec, _, flags, _ = evaluate_pre_llm(
+            {"name": "Hotel Orchidea", "website": "https://hotelorchidea.it"},
+            [_pkt(txt)],
+        )
+        assert dec == "pass_to_llm", f"Honest warning falsely rejected: {txt}"
+        assert "negation_word_present" in flags
+        cc, wq = enforce_cross_contamination(txt, "not_mentioned", "")
+        assert cc == "warning_stated" or "non abbiamo una cucina separata" in txt.lower()
+
+    # 3. Real DreamHost & Mahjong spam titles caught as hacked_spam
+    for title in (
+        "Site not found · DreamHost",
+        "Mahjong Ways Situs Link Akses Slot Mahjong di LANGIT99 Paling Gacor",
+        "PATENJITU : Muleh Gabung Situs Jitu Online Pasaran Mantep",
+    ):
+        dec, codes, _, extras = evaluate_pre_llm(
+            {"name": "Inn", "website": "https://hotel.example", "site_title": title},
+            [_pkt("Gluten-free breakfast", url="https://hotel.example/", title=title)],
+        )
+        assert dec == "reject" and "hacked_spam" in codes and extras["drop_website"] is True
+
+    # 4. association_member without official site statement is rejected as member_recommendation
+    dec, codes, _, _ = evaluate_pre_llm(
+        {"name": "Hotel Test", "website": "https://hoteltest.es", "badge": "association_member"},
+        [_pkt("Opciones sin gluten.", url="https://acsg.es/directorio/hotel-test")],
+    )
+    assert dec == "reject" and "member_recommendation" in codes
+
+    # 5. assoc_mismatch using real assoc_name production field
+    dec, codes, _, _ = evaluate_pre_llm(
+        {"name": "Hotel Nobis Salamanca", "city": "Salamanca", "website": "https://hotel-nobis.es", "badge": "association", "assoc_name": "Parador de Salamanca"},
+        [_pkt("Opciones y menú sin gluten.", url="https://acsg.es/directorio/parador-salamanca")],
+    )
+    assert dec == "reject" and "assoc_mismatch" in codes
+

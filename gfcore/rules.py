@@ -47,11 +47,12 @@ CHAIN_DOMAINS = frozenset({
 
 # ---------------- B7: Hacked / Parked / Suspended ----------------
 HACKED_SPAM_RE = re.compile(
-    r"(?:slot\s*gacor|maxslot\d*|ibetslot|mitrajp|patenjitu|judi\s+online|bandar\s+togel|"
-    r"situs\s+slot|sbobet|maxwin|rtp\s+slot|slot\s+online\s+terpercaya|togel\s+online|"
+    r"(?:slot\s*gacor|maxslot\d*|ibetslot|mitrajp|patenjitu|langit99|situs\s+jitu|"
+    r"situs\s+link\s+akses|slot\s+mahjong|mahjong\s+ways|scatter\s+maxwin|"
+    r"judi\s+online|bandar\s+togel|situs\s+slot|sbobet|maxwin|rtp\s+slot|slot\s+online\s+terpercaya|togel\s+online|"
     r"buy\s+viagra\s+online|cheap\s+cialis|online\s+casino\s+bonus|poker\s+qq|"
     r"chilis[\s\-]menu[\s\-]prices|jack[\s\-]in[\s\-]the[\s\-]box.*gluten|subway[\s\-]gluten[\s\-]free[\s\-]menu|"
-    r"account\s+(?:has\s+been\s+)?suspended|cgi-sys/suspendedpage|"
+    r"account\s+(?:has\s+been\s+)?suspended|cgi-sys/suspendedpage|site\s+not\s+found\s*·\s*dreamhost|"
     r"this\s+domain\s+is\s+for\s+sale|buy\s+this\s+domain|domain\s+may\s+be\s+for\s+sale|"
     r"sedo\s+domain\s+parking|parked\s+free\s+courtesy\s+of|godaddy\.com/domainsearch|"
     r"hugedomains\.com|this\s+website\s+is\s+for\s+sale|domain\s+for\s+sale)",
@@ -72,7 +73,9 @@ GUEST_VOICE_RE = re.compile(
     r"\bthank\s+you\s+(?:so\s+much\s+)?to\s+the\s+staff\b|\bwrote\s+a\s+review\b|\bha\s+scritto\s+una\s+recensione\b|"
     r"\bverified\s+guest\b|\breviewed\s+(?:on|by)\b|\bon\s+tripadvisor\b|\bon\s+google\b|"
     r"\b\d(?:[.,]\d)?\s*/\s*(?:5|10)\b|★{2,}|"
-    r"amazingly\s+kind\s+and\s+attentive\s+staff|"
+    r"amazingly\s+kind\s+and\s+attentive\s+staff|they\s+were\s+very\s+helpful\s+in\s+providing|"
+    r"did\s+a\s+fabulous\s+job|upon\s+our\s+request|la\s+camera\s+era|"
+    r"molto\s+attenti\s+anche\s+alla\s+colazione|awesome\s+staff|great\s+stay|loved\s+the\s+gluten[\s\-]?free|"
     r"[\"”]\s*[—\-–]?\s*[A-Z][a-z]+\s+[A-Z]\.?$|"
     r"\bbreakfast\s+was\s+(?:amazing|great|small|wonderful|delicious)\b)",
     re.I,
@@ -108,23 +111,26 @@ TEMPLATE_PLACEHOLDER_RE = re.compile(
 
 # ---------------- B5: Reverse-Meaning & Allergen-Only (20+ multilingual patterns) ----------------
 ALLERGEN_CONTAINS_RE = re.compile(
-    r"(?:(?<!not\s)(?<!never\s)(?<!no\s)(?<!without\s)(?<!free\s)(?<!doesn['’]t\s)(?<!does\snot\s)(?<!do\snot\s)\bcontains?\s+gluten\b|"
+    r"(?:(?<!not\s)(?<!never\s)(?<!no\s)(?<!without\s)(?<!free\s)(?<!doesn['’]t\s)(?<!does\snot\s)(?<!do\snot\s)\bcontains?\s+gluten\b(?!\s*[\-‐]?\s*free)|"
     r"(?<!no\s)(?<!without\s)(?<!free\s)(?<!free\sfrom\s)(?<!avoid\s)(?<!avoiding\s)(?<!separate\sfrom\s)\bgluten[\s\-]+containing\b|"
     r"(?<!nicht\s)(?<!ohne\s)\bglutenhaltig(?:e|en|er|es)?\b|"
-    r"(?<!no\s)\bcontiene\s+gluten\b|"
+    r"(?<!no\s)\bcontiene\s+gluten\b(?!\s*free)|"
     r"(?<!non\s)\bcontiene\s+glutine\b|"
     r"(?<!pas\s)(?<!ne\scontient\spas\s)\bcontient\s+du\s+gluten\b|"
     r"(?<!n[aã]o\s)\bcont[eé]m\s+gl[uú]ten\b|"
     r"(?<!geen\s)\bbevat\s+gluten\b|"
     r"(?<!nie\s)\bzawiera\s+gluten\b|"
     r"\bgluten\s+i[cç]erir\b|"
-    r"\ballergens?\s*:\s*[^.\n]{0,80}\bgluten\b|"
-    r"\b(?:1|a)\s*[\)=:\-]\s*gluten\b|"
+    r"\ballergens?\s*:\s*[^.\n]{0,80}\bgluten\b(?!\s*[\-‐]?\s*free)|"
+    r"\b(?:1|a)\s*[\)=:\-]\s*gluten\b(?!\s*[\-‐]?\s*free)|"
     r"\bcontain(?:s|ing)?\s+traces\s+of\s+gluten\b|"
     r"\bmay\s+contain\s+gluten\b)",
     re.I,
 )
 
+# Pure negation / no-GF-offer patterns ONLY.
+# Cross-contamination disclaimers ("not a gluten-free kitchen", "cannot guarantee", "non possiamo garantire",
+# "non abbiamo una cucina separata") belong in CC_WARN_PHRASES_RE so honest hotels go to LLM with warning flag!
 NEGATIVE_NO_OFFER_RE = re.compile(
     r"(?:\bdiet\s*[:\-]?\s*no\s+gluten[\s\-]?free\b|"
     r"\bdieet\s*[:\-]?\s*nee\s+glutenvrij\b|"
@@ -136,15 +142,13 @@ NEGATIVE_NO_OFFER_RE = re.compile(
     r"\bnot\s+(?:suitable|safe|recommended)\s+for\s+(?:severe\s+)?co?eliacs?\b|"
     r"\bunsuitable\s+for\s+co?eliacs?\b|"
     r"\bunsafe\s+for\s+co?eliacs?\b|"
-    r"\bnot\s+a\s+gluten[\s\-]?free\s+(?:kitchen|facility|hotel|restaurant|bakery|property)\b|"
-    r"\b(?:cannot|can['’]t|unable\s+to)\s+guarantee\s+(?:a\s+|100%\s+)?(?:gluten[\s\-]?free|zero\s+cross|no\s+traces)|"
     r"\bbring\s+(?:your|their)\s+own\s+gluten[\s\-]?free\b|"
-    r"\bnon\s+(?:offriamo|disponiamo|abbiamo|possiamo\s+(?:offrire|garantire))[^.]{0,50}(?:senza\s+glutine|celiac)|"
+    r"\bnon\s+(?:offriamo|disponiamo|abbiamo|possiamo\s+offrire)[^.]{0,50}(?:senza\s+glutine|celiac)(?!.*?\b(?:ma\s|per[òo]\s|possiamo\s+adattare))|"
     r"\bnon\s+(?:adatto|indicato)\s+(?:a|ai|per)\s+celiac|"
     r"\bkein(?:e|en|er)?\s+glutenfrei|"
     r"\bnicht\s+(?:für\s+z[öo]liak|glutenfrei\s+geeignet)|"
-    r"\bno\s+(?:ofrecemos|disponemos|podemos\s+(?:ofrecer|garantizar)|apto\s+para)[^.]{0,50}(?:sin\s+gluten|cel[ií]ac)|"
-    r"\bne\s+(?:proposons|pouvons\s+pas\s+garantir|convient\s+pas)[^.]{0,50}(?:sans\s+gluten|c(?:œ|oe)liaq)|"
+    r"\bno\s+(?:ofrecemos|disponemos|podemos\s+ofrecer|apto\s+para)[^.]{0,50}(?:sin\s+gluten|cel[ií]ac)|"
+    r"\bne\s+(?:proposons|convient\s+pas)[^.]{0,50}(?:sans\s+gluten|c(?:œ|oe)liaq)|"
     r"\bglutensiz\s+(?:se[çc]ene[ğg]imiz\s+)?(?:yoktur|bulunmamaktad[ıi]r|de[ğg]ildir)|"
     r"\b[çc][öo]lyak\s+i[çc]in\s+uygun\s+de[ğg]ildir|"
     r"\bgeen\s+glutenvrij|"
@@ -155,10 +159,11 @@ NEGATIVE_NO_OFFER_RE = re.compile(
 
 # Affirmative GF offer indicator (used to distinguish pure rejection from positive-with-warning — B5!).
 AFFIRMATIVE_GF_OFFER_RE = re.compile(
-    r"(?:(?:however|but|although|though|still|nevertheless|yet|purtroppo\s+ma|ma\s+offriamo|pero\s+ofrecemos|jedoch\s+bieten|toutefois|ancak)[^.]{0,120}"
-    r"(?:gluten[\s\-]?free|senza\s+glutine|sin\s+gluten|sans\s+gluten|glutenfrei|glutensiz|glutenvrij|sem\s+gl[uú]ten|bezgluten)"
+    r"(?:(?:however|but|although|though|still|nevertheless|yet|purtroppo\s+ma|ma\s+offriamo|ma\s+possiamo|pero\s+ofrecemos|jedoch\s+bieten|toutefois|ancak)[^.]{0,120}"
+    r"(?:gluten[\s\-]?free|senza\s+glutine|sin\s+gluten|sans\s+gluten|glutenfrei|glutensiz|glutenvrij|sem\s+gl[uú]ten|bezgluten|adattare\s+i\s+nostri\s+piatti|preparare\s+piatti)"
     r"|\b(?:offer|offers|offering|provide|provides|providing|serve|serves|serving|prepare|prepares|available|have|has|cater|accommodate|stock|include|includes|on\s+request|upon\s+request|in\s+advance)\b[^.]{0,60}"
     r"(?:gluten[\s\-]?free|co?eliac)"
+    r"|\b(?:possiamo\s+adattare|adattare\s+i\s+nostri\s+piatti|preparare\s+piatti|piatti\s+per\s+celiaci|prodotti\s+per\s+celiaci)\b"
     r"|(?:gluten[\s\-]?free|senza\s+glutine|sin\s+gluten|sans\s+gluten|glutenfrei|glutensiz|glutenvrij|sem\s+gl[uú]ten|bezgluten)"
     r"[^.]{0,45}\b(?:available|options?|menu|breakfast|bread|pasta|pizza|meals?|dishes?|products?|upon\s+request|on\s+request|disponibil|su\s+richiesta|bajo\s+petici|sur\s+demande|auf\s+anfrage|mevcuttur|talep\s+[üu]zerine|beschikbaar|dost[ęe]pn))",
     re.I,
@@ -181,7 +186,7 @@ CC_WARN_PHRASES_RE = re.compile(
     r"risk\s+of\s+(?:cross[\s\-]?)?(?:contamination|contact)|"
     r"may\s+contain\s+traces|traces?\s+of\s+gluten|"
     r"not\s+recommended\s+for\s+(?:severe|strict)\s+co?eliacs?|"
-    r"non\s+(?:è\s+possibile|possiamo|si\s+pu[òo])\s+garantire|tracce\s+di\s+glutine|contaminazione\s+crociata|"
+    r"non\s+(?:è\s+possibile|possiamo|si\s+pu[òo])\s+garantire|non\s+abbiamo\s+una\s+cucina\s+(?:separata|dedicata)|tracce\s+di\s+glutine|contaminazione\s+crociata|"
     r"no\s+podemos\s+garantizar|trazas\s+de\s+gluten|contaminaci[óo]n\s+cruzada|"
     r"spuren\s+von\s+gluten|kreuzkontamination|nicht\s+ausgeschlossen|nicht\s+garantiert|"
     r"peut\s+contenir\s+des\s+traces|contamination\s+crois[ée]e|ne\s+pouvons\s+pas\s+garantir|"
@@ -503,17 +508,31 @@ def evaluate_pre_llm(
         if not packets or all(_reg_domain(_domain_of(p.page_url)) in OTA_SOCIAL_SHORTENER_DOMAINS for p in packets):
             return "reject", reject_codes, [], extras
 
-    # Emre decision: member_recommendation / assoc_mismatch
+    # Emre decision: member_recommendation / assoc_mismatch (production fields only, never test labels)
     badge = str(hotel.get("badge") or "").lower()
-    hold_hint = str(hotel.get("expected_reason") or hotel.get("hold_reason") or "").lower()
-    if badge == "association_member" or RECOMMENDED_MEMBER_RE.search(hold_hint + " " + " ".join(p.paragraph for p in packets)):
-        # Allow through only if there is an independent official site statement NOT mentioning member rec.
-        if not packets or any(RECOMMENDED_MEMBER_RE.search(p.paragraph) for p in packets):
-            reject_codes.append("member_recommendation")
-            return "reject", reject_codes, [], extras
-    if str(hotel.get("error_category") or "") == "assoc_mismatch" and not any(p.zone in ("main", "faq", "menu") and _tokens(str(hotel.get("name") or "")) & _tokens(p.page_title + " " + p.paragraph) for p in packets):
-        reject_codes.append("assoc_mismatch")
+    wdom_reg = _reg_domain(wdom)
+    has_official_own_site_pkt = any(
+        p.zone in ("main", "faq", "menu", "pdf")
+        and wdom_reg
+        and _reg_domain(_domain_of(p.page_url)) == wdom_reg
+        and not RECOMMENDED_MEMBER_RE.search(p.paragraph)
+        for p in packets
+    )
+    if badge == "association_member" and not has_official_own_site_pkt:
+        reject_codes.append("member_recommendation")
         return "reject", reject_codes, [], extras
+    if packets and all(RECOMMENDED_MEMBER_RE.search(p.paragraph) for p in packets):
+        reject_codes.append("member_recommendation")
+        return "reject", reject_codes, [], extras
+
+    assoc_name = str(hotel.get("assoc_name") or "").strip()
+    if assoc_name and not has_official_own_site_pkt:
+        ctoks = _tokens(str(hotel.get("city") or ""))
+        h_toks = _tokens(str(hotel.get("name") or "")) - ctoks
+        a_toks = _tokens(assoc_name) - ctoks
+        if h_toks and a_toks and not (h_toks & a_toks):
+            reject_codes.append("assoc_mismatch")
+            return "reject", reject_codes, [], extras
 
     # B3: Certain non-lodging places
     if check_non_lodging_certain(hotel, packets, site_record):
