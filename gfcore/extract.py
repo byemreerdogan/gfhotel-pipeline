@@ -101,12 +101,67 @@ def has_lodging_signal(site_record: SiteRecord) -> tuple[bool, bool]:
     return has_ld, has_txt
 
 
+_CC_WARN_RE = re.compile(
+    r"(?:cannot\s+(?:fully\s+)?guarantee|can['’]t\s+guarantee|unable\s+to\s+guarantee|no\s+guarantee|"
+    r"not\s+a\s+(?:100%\s+)?(?:certified\s+)?gluten[\s\-]?free\s+(?:kitchen|facility|environment|restaurant)|"
+    r"cross[\s\-]?contamination|traces?\s+of\s+gluten|"
+    r"non\s+(?:è\s+possibile|possiamo|si\s+pu[òo])\s+garantire|non\s+abbiamo\s+una\s+cucina\s+(?:separata|dedicata)|"
+    r"contaminazione\s+crociata|no\s+podemos\s+garantizar|contaminaci[óo]n\s+cruzada|kreuzkontamination)",
+    re.I,
+)
+
+
+def _snap_window(txt: str, pos: int, max_len: int, lead: int = 250) -> tuple[int, int]:
+    """Return word-boundary verbatim slice [lo, hi] centered near pos."""
+    n = len(txt)
+    if n <= max_len:
+        return 0, n
+    lo = max(0, pos - lead)
+    if lo > 0:
+        sp = txt.find(" ", lo)
+        if sp != -1 and sp < pos:
+            lo = sp + 1
+    hi = min(n, lo + max_len)
+    if hi < n:
+        sp = txt.rfind(" ", pos, hi)
+        if sp != -1 and sp > lo:
+            hi = sp
+    if hi <= lo:
+        lo = max(0, pos - lead)
+        hi = min(n, lo + max_len)
+    return lo, hi
+
+
+def _center_kw_window(txt: str, max_len: int = 1100) -> str:
+    """Return verbatim KW-centered window (<= max_len), appending outside CC warning snippet if present."""
+    if len(txt) <= max_len:
+        return txt
+    m = KW.search(txt)
+    if not m:
+        return txt[:max_len]
+    lo, hi = _snap_window(txt, m.start(), max_len, lead=250)
+    win = txt[lo:hi].strip()
+    # Preserve cross-contamination warning elsewhere in long PDFs/blocks (B14).
+    for wm in _CC_WARN_RE.finditer(txt):
+        if wm.start() < lo or wm.end() > hi:
+            wlo, whi = _snap_window(txt, wm.start(), 300, lead=80)
+            wwin = txt[wlo:whi].strip()
+            if wwin and wwin not in win:
+                win = f"{win} | {wwin}"
+            break
+    return win
+
+
 def _pick_complete_quote(text: str, faq_q: str = "", faq_a: str = "") -> str:
     """Choose a complete sentence containing a GF keyword (never cut mid-word, B1)."""
     if faq_q and faq_a:
         combined = _norm_ws(f"{faq_q} {faq_a}")
         if len(combined) >= MIN_QUOTE_CHARS and KW.search(combined):
-            return combined[:450]
+            if len(combined) <= 450:
+                return combined
+            m = KW.search(combined)
+            lo, hi = _snap_window(combined, m.start() if m else 0, 450, lead=150)
+            return combined[lo:hi].strip()
     cleaned = _norm_ws(text)
     if not cleaned:
         return ""
@@ -123,10 +178,20 @@ def _pick_complete_quote(text: str, faq_q: str = "", faq_a: str = "") -> str:
         idx = sents.index(best)
         if idx + 1 < len(sents):
             pair = _norm_ws(f"{best} {sents[idx + 1]}")
-            return pair[:450]
+            if len(pair) <= 450:
+                return pair
+            m = KW.search(pair)
+            lo, hi = _snap_window(pair, m.start() if m else 0, 450, lead=150)
+            return pair[lo:hi].strip()
     if len(best) < MIN_QUOTE_CHARS and len(cleaned) >= MIN_QUOTE_CHARS:
-        return cleaned[:400]
-    return best[:450]
+        m = KW.search(cleaned)
+        lo, hi = _snap_window(cleaned, m.start() if m else 0, 400, lead=140)
+        return cleaned[lo:hi].strip()
+    if len(best) > 450:
+        m = KW.search(best)
+        lo, hi = _snap_window(best, m.start() if m else 0, 450, lead=150)
+        return best[lo:hi].strip()
+    return best
 
 
 def _score_packet(pkt: EvidencePacket, country_code: str) -> float:
@@ -223,7 +288,7 @@ def build_evidence_packets(
                 zone=zone,
                 heading_path=hpath,
                 prev_paragraph=prev_p,
-                paragraph=txt[:1600],
+                paragraph=_center_kw_window(txt),
                 next_paragraph=next_p,
                 faq_question=faq_q,
                 faq_answer=faq_a,
@@ -277,12 +342,12 @@ def packets_from_raw_snippets(
         quote = _pick_complete_quote(snip, faq_q, faq_a)
         pkt = EvidencePacket(
             page_url=url,
-            page_title=page_title or name,
+            page_title=page_title,
             lang=lang,
             zone=zone,
             heading_path="",
             prev_paragraph="",
-            paragraph=snip[:2000],
+            paragraph=_center_kw_window(snip),
             next_paragraph="",
             faq_question=faq_q,
             faq_answer=faq_a,

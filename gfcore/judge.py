@@ -55,13 +55,17 @@ Answer THREE separate questions for each item:
      * generic EU allergen info / allergy notice pages that do not explicitly confirm gluten-free food IS offered ("allergen_only"),
      * "we do not have a gluten-free/celiac menu, however we can evaluate requests" (no confirmed offer -> offers_gf="no"),
      * FAQ question mentioning gluten-free where the answer confirms ONLY vegetarian/vegan/lactose-free and omits gluten-free (offers_gf="no"),
-     * pure negation ("Diet: No Gluten-free", "we do not offer gluten-free"),
-     * beer/drinks only, shampoo/cosmetics/pet food, unanswered FAQ questions, template/placeholder text, hacked/spam/parked pages.
+     * pure negation ("Diet: No Gluten-free", "we do not offer gluten-free", "we do not have any gluten-free baked goods"),
+     * beer/drinks/soft-drink UI filter labels only (e.g. "Fanta, Sprite, Coca-Cola", "mineral water", "Vegan Sugar free Lactose free Gluten free" applied to beverages -> offers_gf="no", evidence_type="beer_only"),
+     * shampoo/cosmetics/pet food, unanswered FAQ questions, template/placeholder text, hacked/spam/parked pages,
+     * generic food-culture, wedding/banquet-planning blog articles, or past-tense one-off community event recaps (e.g. "was enjoyed by all") -> offers_gf="no", evidence_type="other_place".
+   - "no" for is_lodging when:
+     * farm-park cafes, wildlife attractions, pub chains without confirmed hotel rooms, or care communities without confirmed traveller accommodation.
    - "no" for is_this_hotel when:
-     * local delivery chains ("consegna in hotel", "delivery to the hotel"), external partner bars, or named local eateries (e.g. "Hugo's", "The Copper Pot", "Mott 32", third-person "They have..."),
+     * supermarkets/mini-markets (e.g. "SUPER MARKET SPIROS ... Gluten Free products"), local delivery chains ("consegna in hotel", "delivery to the hotel"), external partner bars, or named local eateries (e.g. "Hugo's", "The Copper Pot", "Mott 32", third-person "They have..."),
      * a different branch/city of a hotel group, or an unrelated agency/retreat/guide domain.
    - "unclear" if ambiguous or insufficient context.
-   - IMPORTANT: If a hotel says "we are not a gluten-free kitchen / cannot guarantee zero cross-contamination, HOWEVER we offer gluten-free bread/options", then offers_gf="yes" AND cross_contamination="warning_stated" AND warning_quote=<exact warning sentence>.
+   - IMPORTANT: If a hotel says "we are not a gluten-free kitchen / cannot guarantee zero cross-contamination / do not have a separate kitchen, HOWEVER we offer gluten-free bread/options or can adapt our dishes" (e.g. "non abbiamo una cucina separata, ma possiamo adattare i nostri piatti"), then offers_gf="yes" AND cross_contamination="warning_stated" AND warning_quote=<exact warning sentence>. (This is distinct from "we do not have a gluten-free menu, we can evaluate requests", which is offers_gf="no".)
 
 Field rules:
 - quote: EXACT verbatim sentence copied character-for-character from a provided packet (>= 20 chars when available; never invent words, never give a lone question).
@@ -347,11 +351,11 @@ def format_batch_prompt(items: list[dict[str, Any]]) -> str:
             elif p.get("prev_paragraph") or p.get("next_paragraph"):
                 lines.append(
                     f"prev: {str(p.get('prev_paragraph',''))[:250]}\n"
-                    f"main: {str(p.get('paragraph',''))[:900]}\n"
+                    f"main: {str(p.get('paragraph',''))[:1450]}\n"
                     f"next: {str(p.get('next_paragraph',''))[:250]}"
                 )
             else:
-                lines.append(f"main: {str(p.get('paragraph',''))[:900]}")
+                lines.append(f"main: {str(p.get('paragraph',''))[:1450]}")
         blocks.append("\n".join(lines))
     return "\n\n".join(blocks)
 
@@ -634,9 +638,26 @@ def judge_items(
 
                         if p_yes and s_yes and ground["quote_verbatim"] and ground["quote_complete"]:
                             if "external_domain" in all_flags:
-                                hay = " ".join(p.page_title + " " + p.paragraph for p in pkts).lower()
-                                h_toks = [t for t in re.findall(r"[a-z0-9\u00c0-\u024f]{3,}", str(it.get("name") or "").lower()) if t not in ("the", "hotel", "inn", "resort", "spa", "and")]
+                                hname_low = str(it.get("name") or "").strip().lower()
+                                hay_parts: list[str] = []
+                                for p in pkts:
+                                    hay_parts.append(p.paragraph)
+                                    hay_parts.append(p.heading_path)
+                                    hay_parts.append(p.page_url)
+                                    if p.page_title.strip().lower() != hname_low:
+                                        hay_parts.append(p.page_title)
+                                hay = " ".join(hay_parts).lower()
+                                _ext_generic = {
+                                    "strandhotel", "meer", "grand", "park", "city", "beach", "royal",
+                                    "palace", "central", "plaza", "hotel", "inn", "resort", "spa",
+                                    "the", "and", "am", "von", "der", "des",
+                                }
                                 c_toks = [t for t in re.findall(r"[a-z0-9\u00c0-\u024f]{3,}", str(it.get("city") or "").lower())]
+                                c_set = set(c_toks)
+                                h_toks = [
+                                    t for t in re.findall(r"[a-z0-9\u00c0-\u024f]{3,}", hname_low)
+                                    if t not in _ext_generic and t not in c_set
+                                ]
                                 name_ok = bool(h_toks) and any(t in hay for t in h_toks)
                                 city_ok = (not c_toks) or any(t in hay for t in c_toks)
                                 final_dec = "published" if (name_ok and city_ok) else "review"

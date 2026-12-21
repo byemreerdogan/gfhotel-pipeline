@@ -396,3 +396,25 @@ def test_a8_status_state_machine_partial_and_temporary_never_no_gf() -> None:
         robots_status="allow", pages_ok=2, pages_failed_temp=1, pages_truncated=1,
         pages_blocked=0, pages_dead=0, has_non_review_gf_hit=True, has_any_gf_hit=True,
     ) == "read_ok"
+
+
+def test_zone_of_ancestors_avoids_preview_and_body_false_reviews() -> None:
+    from gfcore.fetch import parse_html_page
+
+    html = """
+    <html>
+      <body class="home has-reviews elementor-preview">
+        <div class="page-preview">
+          <p id="menu-p">Our breakfast includes fresh gluten-free bread daily.</p>
+        </div>
+        <section class="guest-reviews">
+          <p id="rev-p">We stayed here and loved the gluten-free toast.</p>
+        </section>
+      </body>
+    </html>
+    """
+    _, _, _, _, blocks, _, _ = parse_html_page(html, "https://hotel-example.com/")
+    by_snip = {b["text"]: b["zone"] for b in blocks}
+    assert by_snip["Our breakfast includes fresh gluten-free bread daily."] == "main"
+    assert by_snip["We stayed here and loved the gluten-free toast."] == "review"
+

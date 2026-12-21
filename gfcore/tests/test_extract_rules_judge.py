@@ -429,3 +429,142 @@ def test_stage2_exam_bugfixes_a_to_f() -> None:
     assert "external_domain" in flags and "name_city_mismatch" in flags
 
 
+def test_stage2_v3_regressions_and_windowing(monkeypatch: pytest.MonkeyPatch) -> None:
+    import gfcore.judge as jmod
+
+    # 1. Long PDF (>4000 chars) centers verbatim paragraph around GF hit AND preserves far CC warning
+    filler_a = "Fresh salad and grilled fish served daily at lunch. " * 12
+    warn = "Note: our kitchen is shared and cannot guarantee zero cross-contamination."
+    filler_b = "Seasonal desserts and local wines available in the lounge. " * 60
+    gf_line = "Guests can order gluten-free pasta and bread rolls on request."
+    big_pdf = f"{filler_a}{warn} {filler_b}{gf_line} Enjoy your stay."
+    assert len(big_pdf) > 4000
+    sr = SiteRecord(
+        site_key="pdf-long",
+        website="https://longpdfhotel.example",
+        country_code="GB",
+        status="read_ok",
+        pages_read=1,
+        pages=[PageRecord(
+            url="https://longpdfhotel.example/wp-content/uploads/2025/03/DINNER-MENU.pdf",
+            final_url="https://longpdfhotel.example/wp-content/uploads/2025/03/DINNER-MENU.pdf",
+            http_status=200,
+            outcome="ok",
+            is_pdf=True,
+            blocks=[{"tag": "pdf", "zone": "menu", "h": "", "text": big_pdf}],
+            clean_text=big_pdf,
+        )],
+    )
+    pkts = build_evidence_packets(sr)
+    assert pkts
+    assert "gluten-free pasta" in pkts[0].paragraph.lower()
+    assert "cannot guarantee zero cross-contamination" in pkts[0].paragraph.lower()
+    assert "gluten-free pasta" in pkts[0].quote.lower()
+
+    # 2. WordPress uploaded PDF menus, christmas-dinner-menu, and long French hotel slug are NOT hard-rejected
+    for ok_url in (
+        "https://parilio.example/wp-content/uploads/2025/03/DINNER-MENU.pdf",
+        "https://parkjames.example/christmas-dinner-menu",
+        "https://hotelbordeaux.example/hotel-avec-petit-dejeuner-sans-gluten-a-bordeaux",
+    ):
+        dec, codes, _, _ = evaluate_pre_llm(
+            {"name": "Hotel Example", "website": "https://parilio.example"},
+            [_pkt("While we offer gluten-free menu options, cross-contamination may occur.", url=ok_url)],
+        )
+        assert dec == "pass_to_llm", f"Legit URL wrongly rejected: {ok_url} -> {codes}"
+
+    # 3. Distance to airport/lake is NOT hard-rejected
+    for ok_txt in (
+        "Located 20 km from the airport, we offer gluten-free breakfast daily.",
+        "Just 5 km from the lake, our hotel serves gluten-free pasta and bread.",
+    ):
+        dec, codes, _, _ = evaluate_pre_llm(
+            {"name": "Lake Hotel", "website": "https://lakehotel.example"},
+            [_pkt(ok_txt)],
+        )
+        assert dec == "pass_to_llm", f"Distance false-reject: {ok_txt} -> {codes}"
+
+    # 4. Remaining exam v2 leaks deterministically caught
+    # Negation: do not have any gluten-free baked goods
+    dec, codes, _, _ = evaluate_pre_llm(
+        {"name": "Hotel Lover", "website": "https://hotellover.hu"},
+        [_pkt("We do not have any gluten-free baked goods either.")],
+    )
+    assert dec == "reject" and "negative_no_offer" in codes
+
+    # Non-lodging URL/domain without hotel word or Lodging JSON-LD
+    dec, codes, _, _ = evaluate_pre_llm(
+        {"name": "The Bishops Arms, Strängnäs", "website": "https://www.bishopsarms.com/vara-pubar/strangnas/"},
+        [_pkt("Vi erbjuder glutenfria alternativ.", url="https://www.bishopsarms.com/vara-hotell/strangnas/serviceutbud/", lodging_sig=False)],
+    )
+    assert dec == "reject" and "non_lodging" in codes
+
+    dec, codes, _, _ = evaluate_pre_llm(
+        {"name": "Venton Farm Devon", "website": "http://www.woolleyanimals.co.uk/"},
+        [_pkt("Limited coeliac and gluten free options at our cafe.", url="https://www.woolleyanimals.co.uk/food", lodging_sig=False)],
+    )
+    assert dec == "reject" and "non_lodging" in codes
+
+    # Booking/directory template blurb
+    dec, codes, _, _ = evaluate_pre_llm(
+        {"name": "Pension Peissen", "website": "https://pension-peissen.de/"},
+        [_pkt("The family-friendly restaurant serves German cuisine. Guests can enjoy breakfast with vegetarian, vegan, and gluten-free options, including fresh pastries, cheese, fruits, and juice.")],
+    )
+    assert dec == "reject" and "template" in codes
+
+    # Supermarket
+    dec, codes, _, _ = evaluate_pre_llm(
+        {"name": "Mary Apartments", "website": "http://www.apartments-mary.gr/"},
+        [_pkt("SUPER MARKET SPIROS Everything for your everyday needs, Gluten Free products, Souvenirs")],
+    )
+    assert dec == "reject" and "nearby_supermarket" in codes
+
+    # Soda-only beverage tags
+    dec, codes, _, _ = evaluate_pre_llm(
+        {"name": "Pousada Rancho Fundo", "website": "https://www.pousadaranchofundo.com/"},
+        [_pkt("Vegan Sugar free Lactose free Gluten free Refrigerator Fanta, Sprite, and Coca-Cola R$8.00")],
+    )
+    assert dec == "reject" and "beer_only" in codes
+
+    # Wedding/event recap URLs
+    for bad_u in (
+        "https://www.staragarbarnia.pl/wesele/",
+        "https://mandoonestate.com.au/past-events-category/440-wild-swan-valentines-day-lunch-or-dinner",
+        "https://www.corbeniccamphill.co.uk/easter-monday-community-meal/",
+    ):
+        dec, codes, _, _ = evaluate_pre_llm(
+            {"name": "Example Inn", "website": "https://example.com/"},
+            [_pkt("Gluten-free menu available for guests.", url=bad_u)],
+        )
+        assert dec == "reject" and "blog_or_event_url" in codes, f"Event URL leaked: {bad_u}"
+
+    # 5. packets_from_raw_snippets does NOT fabricate page_title from hotel name, and external_domain -> review
+    raw_pkts = packets_from_raw_snippets(
+        [{"url": "https://meergut.de/en/culinary-and-lounge", "snippet": "Gluten-free bread alternatives are always in stock."}],
+        name="Strandhotel Schloss Am Meer Kühlungsborn",
+        page_title="",
+    )
+    assert raw_pkts[0].page_title == ""
+
+    def fake_yes(model: str, api_key: str, text: str, backoff_base: float = 2.0) -> tuple[Any, str]:
+        return [{
+            "id": "ext1", "is_lodging": "yes", "is_this_hotel": "yes", "offers_gf": "yes",
+            "evidence_type": "official_statement", "quote": "Gluten-free bread alternatives are always in stock.",
+            "warning_quote": "", "cross_contamination": "not_mentioned", "scope": ["breakfast"], "reason": "ok",
+        }], "ok"
+
+    monkeypatch.setattr(jmod, "_call_model_json", fake_yes)
+    pool = JudgePool("dummy", ["gemini-3.5-flash-lite", "gemini-3.5-flash"], call_gap=0.0)
+    recs, st = judge_items(
+        [{
+            "id": "ext1", "slug": "schloss", "name": "Strandhotel Schloss Am Meer Kühlungsborn",
+            "city": "Kühlungsborn", "country_code": "DE", "website": "http://www.schlossammeer.de",
+            "packets": [p.to_dict() for p in raw_pkts],
+        }],
+        pool,
+    )
+    assert st == "done"
+    assert recs[0]["decision"] == "review" and "external_domain" in recs[0]["flags"]
+
+
+

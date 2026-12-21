@@ -327,6 +327,12 @@ def _extract_json_ld(tree: HTMLParser) -> list[dict[str, Any]]:
     return out
 
 
+_REVIEW_META_RE = re.compile(
+    r"(?:^|[\s\-_])(?:reviews?|testimonials?|guestbook|recensioni?|gaestebuch|gästebuch)(?:$|[\s\-_])",
+    re.I,
+)
+
+
 def _zone_of_ancestors(node: Any, url: str) -> str:
     if REVIEW_URL_RE.search(url or ""):
         return "review"
@@ -335,12 +341,14 @@ def _zone_of_ancestors(node: Any, url: str) -> str:
     found_footer_nav = ""
     while cur is not None and depth < 14:
         tag = (cur.tag or "").lower()
+        if tag in ("body", "html"):
+            break
         cls = cur.attributes.get("class") or "" if cur.attributes else ""
         el_id = cur.attributes.get("id") or "" if cur.attributes else ""
         role = (cur.attributes.get("role") or "").lower() if cur.attributes else ""
         itemtype = cur.attributes.get("itemtype") or "" if cur.attributes else ""
         meta = f"{cls} {el_id} {itemtype}".lower()
-        if any(k in meta for k in ("review", "testimonial", "guestbook", "recension", "gaestebuch", "gästebuch")):
+        if _REVIEW_META_RE.search(meta):
             return "review"
         if any(k in meta for k in ("cookie", "consent", "gdpr", "onetrust", "cookiebot")):
             return "cookie"
