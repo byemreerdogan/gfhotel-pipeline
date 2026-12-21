@@ -1089,7 +1089,7 @@ def load_packet(path: str, identity: str | None = None) -> list[SiteRecord]:
     else:
         raw = data
 
-    return [SiteRecord.from_dict(json.loads(line)) for line in raw.decode("utf-8").splitlines() if line.strip()]
+    return [SiteRecord.from_dict(json.loads(line)) for line in raw.decode("utf-8").split("\n") if line.strip()]
 
 
 def parse_warc_record(raw_gz: bytes) -> tuple[str, str | bytes]:

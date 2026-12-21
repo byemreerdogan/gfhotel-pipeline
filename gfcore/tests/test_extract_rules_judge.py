@@ -362,3 +362,70 @@ def test_stage2_diagnosis_regressions() -> None:
     )
     assert dec == "reject" and "assoc_mismatch" in codes
 
+
+def test_stage2_exam_bugfixes_a_to_f() -> None:
+    # Bug A: unverified association directory URL returns no_evidence (never auto-publish)
+    dec, _, _, _ = evaluate_pre_llm(
+        {"name": "Hotel Test", "website": "https://hoteltest.es", "badge": "association"},
+        [_pkt("Opciones sin gluten.", url="https://www.asociaciondeceliacos.org/establecimientos/hotel-test/")],
+    )
+    assert dec == "no_evidence"
+
+    # Bug B: post-positional Romance beer-only
+    dec, codes, _, _ = evaluate_pre_llm(
+        {"name": "Hotel Villamarina", "website": "https://hotel-villamarina.com"},
+        [_pkt("¿Ofrecen cerveza sin gluten? No como parte del paquete inclusivo, pero tenemos disponible por un suplemento.")],
+    )
+    assert dec == "reject" and "beer_only" in codes
+
+    # Bug C: plural Spanish member recommendation
+    dec, codes, _, _ = evaluate_pre_llm(
+        {"name": "Hotel Acuazul", "website": "https://hotelesmediterraneo.com/hotel-acuazul/", "badge": "association"},
+        [_pkt("+Recomendado por dos socios el 8/07 y el 1/08/2016. Menús sin gluten.", url="https://www.asociaciondeceliacos.org/establecimientos/hotel-acuazul/")],
+    )
+    assert dec == "reject" and "member_recommendation" in codes
+
+    # Bug D: generated directory blurb template
+    dec, codes, _, _ = evaluate_pre_llm(
+        {"name": "Panzió", "website": "https://panzio.hu"},
+        [_pkt("The hotel features a modern restaurant serving Hungarian cuisine with gluten-free options, a bar, and a garden.Convenient LocationLocated 28 minutes away.")],
+    )
+    assert dec == "reject" and "template" in codes
+
+    # Bug E1: Arabic / metric distance to external eatery
+    for snip in ("0.2 كم Vegetarian Friendly, Gluten Free Options", "8.0 km This eatery offers gluten-free delights."):
+        dec, codes, _, _ = evaluate_pre_llm(
+            {"name": "Marriott", "website": "https://www.marriott.com/bahri"},
+            [_pkt(snip)],
+        )
+        assert dec == "reject" and "nearby_distance" in codes
+
+    # Bug E2: blog / event / sightseeing / store URLs cannot be standalone proof
+    for bad_u in (
+        "https://inn.com/events/event-menus/",
+        "https://bb.nl/nl/sightseeing",
+        "https://farm.com/store/p141/organicglutenfreewholeoats.html",
+        "https://gh.co.uk/post-preparing-a-traditional-british-breakfast",
+        "https://res.com.au/compendium/dining/",
+    ):
+        dec, codes, _, _ = evaluate_pre_llm(
+            {"name": "Inn", "website": "https://inn.com"},
+            [_pkt("We offer gluten-free options daily.", url=bad_u)],
+        )
+        assert dec == "reject" and "blog_or_event_url" in codes, f"Failed URL: {bad_u}"
+
+    # Bug E3: university campus dining (.edu) and ski tour operator
+    dec, codes, _, _ = evaluate_pre_llm(
+        {"name": "Center Pointe Suites", "website": "https://www.westga.edu"},
+        [_pkt("Gluten-free options available.", url="https://www.westga.edu/campus-life/dinewest/east-commons-menu.php")],
+    )
+    assert dec == "reject" and "non_lodging" in codes
+
+    # Bug F: external_domain flag added when packet URL domain != website domain
+    flags = collect_second_opinion_flags(
+        {"name": "Hotel X", "city": "Rome", "website": "https://hotelx.it"},
+        [_pkt("Gluten-free breakfast served.", url="https://otheragency.com/guide")],
+    )
+    assert "external_domain" in flags and "name_city_mismatch" in flags
+
+

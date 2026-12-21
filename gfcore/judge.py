@@ -50,7 +50,16 @@ Answer THREE separate questions for each item:
 1. is_lodging: "yes" ONLY if this is an accommodation property (hotel, B&B, inn, resort, hostel, guesthouse, agriturismo, chalet, residence, vacation rental, lodge, campground). "no" for standalone restaurants, cafes, bars, pubs, bakeries, cheese shops, delis, tour operators, ski areas, beach clubs, dormitories, fashion shops, boardwalks.
 2. is_this_hotel: "yes" ONLY if the evidence belongs to THIS exact property (not a nearby restaurant, not a sister hotel or different city on a chain site, not a chain-wide blog/article/event/wedding guide).
 3. offers_gf: "yes" ONLY if the property ITSELF states it offers gluten-free / celiac-safe food or products (official statement, FAQ answer, breakfast/restaurant description, menu dishes, or celiac association certification). "On request" counts as "yes".
-   - "no" for: guest reviews/testimonials (first-person guest voice like "we stayed", "I am celiac"), allergen legends ("contains gluten"), pure negation ("Diet: No Gluten-free", "we do not offer gluten-free"), beer/drinks only, shampoo/cosmetics/pet food, unanswered FAQ questions, template/placeholder text, hacked/spam/parked pages.
+   - "no" for:
+     * guest reviews/testimonials (first-person guest voice like "we stayed", "I am celiac"),
+     * generic EU allergen info / allergy notice pages that do not explicitly confirm gluten-free food IS offered ("allergen_only"),
+     * "we do not have a gluten-free/celiac menu, however we can evaluate requests" (no confirmed offer -> offers_gf="no"),
+     * FAQ question mentioning gluten-free where the answer confirms ONLY vegetarian/vegan/lactose-free and omits gluten-free (offers_gf="no"),
+     * pure negation ("Diet: No Gluten-free", "we do not offer gluten-free"),
+     * beer/drinks only, shampoo/cosmetics/pet food, unanswered FAQ questions, template/placeholder text, hacked/spam/parked pages.
+   - "no" for is_this_hotel when:
+     * local delivery chains ("consegna in hotel", "delivery to the hotel"), external partner bars, or named local eateries (e.g. "Hugo's", "The Copper Pot", "Mott 32", third-person "They have..."),
+     * a different branch/city of a hotel group, or an unrelated agency/retreat/guide domain.
    - "unclear" if ambiguous or insufficient context.
    - IMPORTANT: If a hotel says "we are not a gluten-free kitchen / cannot guarantee zero cross-contamination, HOWEVER we offer gluten-free bread/options", then offers_gf="yes" AND cross_contamination="warning_stated" AND warning_quote=<exact warning sentence>.
 
@@ -474,11 +483,18 @@ def judge_items(
             continue
         if dec == "no_evidence":
             if badge in ("certified", "association") and not rej_codes:
-                _emit({
-                    "id": iid, "slug": it.get("slug", ""), "cohort": it.get("cohort", ""),
-                    "decision": "published", "by": "association_only", "reject_codes": [],
-                    "drop_website": False, "reason": "Valid association/certified badge with no contradicting site text",
-                })
+                if it.get("assoc_verified") is True:
+                    _emit({
+                        "id": iid, "slug": it.get("slug", ""), "cohort": it.get("cohort", ""),
+                        "decision": "published", "by": "association_only", "reject_codes": [],
+                        "drop_website": False, "reason": "Verified association/certified badge with no contradicting site text",
+                    })
+                else:
+                    _emit({
+                        "id": iid, "slug": it.get("slug", ""), "cohort": it.get("cohort", ""),
+                        "decision": "review", "by": "assoc_unverified", "reject_codes": ["assoc_unverified"],
+                        "drop_website": False, "reason": "Association/certified hotel lacks verified own-site evidence or assoc_verified flag",
+                    })
             elif fetch_status in ("temporary", "partial"):
                 _emit({
                     "id": iid, "slug": it.get("slug", ""), "cohort": it.get("cohort", ""),
@@ -617,7 +633,15 @@ def judge_items(
                         ground = _apply_grounding(p_res if p_yes else s_res, pkts)
 
                         if p_yes and s_yes and ground["quote_verbatim"] and ground["quote_complete"]:
-                            final_dec = "published"
+                            if "external_domain" in all_flags:
+                                hay = " ".join(p.page_title + " " + p.paragraph for p in pkts).lower()
+                                h_toks = [t for t in re.findall(r"[a-z0-9\u00c0-\u024f]{3,}", str(it.get("name") or "").lower()) if t not in ("the", "hotel", "inn", "resort", "spa", "and")]
+                                c_toks = [t for t in re.findall(r"[a-z0-9\u00c0-\u024f]{3,}", str(it.get("city") or "").lower())]
+                                name_ok = bool(h_toks) and any(t in hay for t in h_toks)
+                                city_ok = (not c_toks) or any(t in hay for t in c_toks)
+                                final_dec = "published" if (name_ok and city_ok) else "review"
+                            else:
+                                final_dec = "published"
                         elif p_no and s_no:
                             final_dec = "rejected"
                         else:
@@ -699,13 +723,14 @@ def main() -> None:
         d = r.get("decision", "unknown")
         counts[d] = counts.get(d, 0) + 1
 
-    # Rule 0.7: numeric summary ONLY (never print hotel names/quotes/URLs in public logs!)
+    # Rule 0.7: numeric summary + model names ONLY (never print hotel names/quotes/URLs in public logs!)
     summary = {
         "status": st,
         "total": len(items),
         "done": len(all_done),
         "processed_now": len(new_recs),
         "decisions": counts,
+        "model_pool": pool.models,
         "models_alive": len(pool.models) - len(pool.dead),
         "models_dropped": len(pool.dead),
     }

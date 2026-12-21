@@ -66,6 +66,11 @@ REVIEW_URL_RE = re.compile(
     r"libro-de-visitas|what-guests|guests-say)|tripadvisor)",
     re.I,
 )
+ASSOC_DIRECTORY_DOMAINS = frozenset({
+    "asociaciondeceliacos.org", "celiacsdecatalunya.org", "coeliac.ie",
+    "celiachia.it", "coeliac.org.uk", "face.es", "dzg-online.de",
+})
+
 GUEST_VOICE_RE = re.compile(
     r"(?:\bwe\s+stayed\b|\bi\s+stayed\b|\bour\s+stay\s+(?:was|at)\b|\bmy\s+(?:wife|husband|daughter|son|partner|gf|mom|dad)\s+(?:is|has|was|had)\s+(?:co?eliac|gluten)|"
     r"\bi\s+am\s+(?:a\s+)?co?eliac\b|\bbeing\s+co?eliac\b|\bessendo\s+celiac[ao]\b|\bsono\s+celiac[ao]\b|"
@@ -76,19 +81,25 @@ GUEST_VOICE_RE = re.compile(
     r"amazingly\s+kind\s+and\s+attentive\s+staff|they\s+were\s+very\s+helpful\s+in\s+providing|"
     r"did\s+a\s+fabulous\s+job|upon\s+our\s+request|la\s+camera\s+era|"
     r"molto\s+attenti\s+anche\s+alla\s+colazione|awesome\s+staff|great\s+stay|loved\s+the\s+gluten[\s\-]?free|"
+    r"^ah,\s*praticamente\s+tutto\s+[èe]\s+cucinato\s+senza\s+glutine|"
     r"[\"”]\s*[—\-–]?\s*[A-Z][a-z]+\s+[A-Z]\.?$|"
     r"\bbreakfast\s+was\s+(?:amazing|great|small|wonderful|delicious)\b)",
     re.I,
 )
 RECOMMENDED_MEMBER_RE = re.compile(
-    r"(?:recomendado\s+por\s+(?:un\s+)?socio|member\s+recommendation|association_member)",
+    r"(?:recomendado\s+por\s+(?:un\s+|dos\s+|tres\s+|\d+\s+|los\s+|nuestros\s+)?socios?|member\s+recommendation|association_member)",
     re.I,
 )
 
 # ---------------- B6: Beer-only / Cosmetic / Template / Unanswered FAQ ----------------
-BEER_ONLY_RE = re.compile(r"\bgluten[\s\-]?free\s+(?:beer|beers|lager|ale|ales|cider|vodka|gin|whisky|whiskey|spirits?|ipa|stout|pilsner|birra|bier|cerveza|bi[èe]re|bira)\b", re.I)
+BEER_ONLY_RE = re.compile(
+    r"(?:\bgluten[\s\-]?free\s+(?:beer|beers|lager|ale|ales|cider|vodka|gin|whisky|whiskey|spirits?|ipa|stout|pilsner|birra|bier|cerveza|bi[èe]re|bira)\b|"
+    r"\b(?:cerveza|birra|bi[èe]re|bier|bira|cider|sidra)\s+(?:sin\s+gluten|senza\s+glutine|sans\s+gluten|glutensiz|sem\s+gl[uú]ten|bezgluten\w*)|"
+    r"\b(?:glutenfrei\w*|glutenvrij\w*)\s+(?:bier|pils|weizen))",
+    re.I,
+)
 FOOD_WORDS_RE = re.compile(
-    r"\b(?:breakfast|dinner|lunch|brunch|menu|dish|dishes|food|meal|meals|bread|pasta|pizza|"
+    r"\b(?:breakfast|dinner|lunch|brunch|menu|men[uú]s?|dish|dishes|food|meal|meals|bread|pasta|pizza|"
     r"kitchen|restaurant|options?|buffet|pastry|pastries|bakery|cake|cookies?|cereal|toast|bagel|sandwich|"
     r"colazione|cena|pranzo|pane|dolci|cucina|ristorante|frühstück|essen|brot|küche|desayuno|comida|pan|cocina|"
     r"petit[\s\-]?d[ée]jeuner|repas|pain|kahvalt[ıi]|yemek|ekmek|ontbijt|maaltijd|śniadanie|frukost|завтрак)\b",
@@ -105,7 +116,25 @@ TEMPLATE_PLACEHOLDER_RE = re.compile(
     r"sample\s+menu\s+item|click\s+here\s+to\s+edit|enter\s+(?:a|the)\s+description|"
     r"see\s+details\s*bg\.|\bbg\.\d{3,}|the\s+perfect\s+pot\s+for\s+every\s+preparation|"
     r"dining\s+experience\s*[—–\-]|breakfast\s+options\s+a\s+variety|"
+    r"convenient\s+location\s*located|nearby\s+attractions|"
+    r"the\s+hotel\s+features\s+a\s+(?:modern|family[\s\-]friendly)\s+restaurant\s+serving\s+(?:international|hungarian|italian|local)\s+cuisine|"
     r"この料理の説明を入力|\[insert\s+[^\]]+\]|please\s+ask\s+your\s+server\s+for\s+additional\s+gluten\s+free\s+options.*lorem)",
+    re.I,
+)
+
+DISTANCE_EATERY_RE = re.compile(
+    r"(?:\b\d+(?:[.,]\d+)?\s?(?:miles?|mi|km|kilometers?|kilometres?)\b|\d+(?:[.,]\d+)?\s?كم)"
+    r"(?!\s*(?:from\s+the|to\s+the)\s+(?:airport|station|beach|centre|center|city\s+cent|downtown|train))",
+    re.I,
+)
+
+HARD_NON_DINING_URL_RE = re.compile(
+    r"(?:/(?:blog|blogs|post|posts|news|article|articles|recipes?|wedding\w*|matrimon\w*|hochzeit\w*|boda\w*|"
+    r"catering|banquet|boardroom|conference|meeting|tagung|events?|upcoming-events\w*|event-menus?|"
+    r"christmas|festive|valentine\w*|sightseeing|things-to-do|where-to-eat|dining-guide|area-guide|"
+    r"local-area|nearby|places-to-eat|compendium|insider-tips?|cuisine-guide|eat-and-drink-nearby|"
+    r"health-retreat\w*)\b|/post-|/events?-|/recommended-|/store/p\d+|/shop/product|"
+    r"-guide(?:\.html|/|$)|/\d{4}/\d{2}/|/\d{3,}/[a-z0-9\-]{20,}|^/[a-z0-9]+(-[a-z0-9]+){6,}/?$)",
     re.I,
 )
 
@@ -224,19 +253,23 @@ NON_LODGING_STRONG_RE = re.compile(
 # ---------------- B2 & §4.3: Nearby / Blog / Event / Chain flags ----------------
 NEARBY_RE = re.compile(
     r"(?:\b\d+(?:[.,]\d+)?\s?(?:miles?|mi|km|kilometers?|kilometres?)\b(?!\s*(?:from\s+the|to\s+the)\s+(?:airport|station|beach|centre|center))|"
+    r"\d+(?:[.,]\d+)?\s?كم|"
     r"\bwithin\s+\d+\s*(?:min|minute|minutes|km|m\b|miles?)\s+(?:walk|drive)|"
     r"\bnearby\s+restaurants?\b|\brestaurants?\s+(?:in\s+the\s+area|near\s+the\s+hotel|nearby)\b|"
-    r"\blocal\s+(?:dining|restaurants?|eateries)\b|\bacross\s+the\s+street\b|\bnext\s+door\s+restaurant\b|"
+    r"\blocal\s+(?:dining|restaurants?|eateries|chain)\b|\bcatena\s+locale\b|"
+    r"\bconsegna\s+in\s+hotel\b|\bdelivery\s+to\s+the\s+hotel\b|\bpartner\s+bar\b|\bbyo\s+licen[cs]e\b|"
+    r"\bthey\s+(?:have|offer|serve|also\s+have)\b|\bserved\s+at\s+nearby\b|"
+    r"\bacross\s+the\s+street\b|\bnext\s+door\s+restaurant\b|"
     r"\bwalking\s+distance\s+(?:to|from)\s+(?:several\s+)?(?:restaurants?|cafes?|eateries)\b|"
     r"\bmost\s+hotels\s+(?:can|offer)\b|\bbest\s+gluten[\s\-]?free\s+restaurants\b)",
     re.I,
 )
 BLOG_EVENT_URL_RE = re.compile(
-    r"(?:/blog/|/blogs/|/\d{4}/\d{2}/|/news/|/article/|/articles/|/posts?/|/recipes?/|"
-    r"/wedding|/matrimon|/hochzeit|/boda|/catering|/banquet|/events?/|/conference|/meeting|"
-    r"/christmas|/festive|/valentine|/nearby|/local-area|/area-guide|/things-to-do|"
-    r"/where-to-eat|/dining-guide|/explore/|/places-to-eat|/insider-tips?|/sightseeing|"
-    r"/restaurants?-in-|/restaurants?-near-)",
+    r"(?:/blog/|/blogs/|/\d{4}/\d{2}/|/news/|/article/|/articles/|/posts?/|/post-|/recipes?/|"
+    r"/wedding|/matrimon|/hochzeit|/boda|/catering|/banquet|/events?/|/events?-|/upcoming-events|"
+    r"/boardroom|/conference|/meeting|/christmas|/festive|/valentine|/nearby|/local-area|"
+    r"/area-guide|/things-to-do|/where-to-eat|/dining-guide|/explore/|/places-to-eat|"
+    r"/insider-tips?|/sightseeing|/compendium|/recommended-|/eat-drink|/restaurants?-in-|/restaurants?-near-)",
     re.I,
 )
 
@@ -408,7 +441,11 @@ def check_non_lodging_certain(hotel: dict[str, Any], packets: list[EvidencePacke
         if not LODGING_WORDS_RE.search(name):
             if re.search(r"\b(?:cheeseworld|cheese\s+shop|deli|bakery|tour\s+operator|dormitory|river\s+hall|fashion\s+shop|boardwalk|beach\s+club|ocean\s+club)\b", name, re.I):
                 return True
-    if re.match(r"^(?:restaurant|ristorante|pizzeria|bakery|boulangerie|caf[eé])\.", dom) and not LODGING_WORDS_RE.search(name):
+    if re.match(r"^(?:restaurant|ristorante|pizzeria|bakery|boulangerie|caf[eé]|skiworld)\.", dom) and not LODGING_WORDS_RE.search(name):
+        return True
+    # E3: university / campus dining / ski tour operator URLs
+    all_urls = " ".join([str(hotel.get("website") or "")] + [p.page_url for p in packets])
+    if re.search(r"\.(?:edu|ac\.uk)(?:[/:?#]|$)", dom + "/", re.I) or re.search(r"(?:/campus[\-_]life/|/dinewest/|/chalet[\-_]menus|skiworld\.co\.uk)", all_urls, re.I):
         return True
     return False
 
@@ -419,7 +456,7 @@ def collect_second_opinion_flags(
     site_record: SiteRecord | None = None,
     primary_res: dict[str, Any] | None = None,
 ) -> list[str]:
-    """Collect all 9 rule-based flags from §4.3 item 3 (NO confidence score — B10!)."""
+    """Collect all 9 rule-based flags from §4.3 item 3 (+ external_domain; NO confidence score — B10!)."""
     flags: list[str] = []
     name = str(hotel.get("name") or "")
     city = str(hotel.get("city") or "")
@@ -428,10 +465,14 @@ def collect_second_opinion_flags(
     all_urls = " ".join(p.page_url for p in packets)
     all_titles = " ".join(p.page_title for p in packets)
 
-    # 1. name_city_mismatch
+    # 1. name_city_mismatch + external_domain
+    if web_dom and any(_reg_domain(_domain_of(p.page_url)) and _reg_domain(_domain_of(p.page_url)) != web_dom for p in packets):
+        flags.append("external_domain")
+        flags.append("name_city_mismatch")
+
     ntoks = _tokens(name)
     ctoks = _tokens(city)
-    if ntoks and (all_titles or all_urls):
+    if "name_city_mismatch" not in flags and ntoks and (all_titles or all_urls):
         hay = (all_titles + " " + all_urls + " " + all_text[:1500]).lower()
         name_hit = any(t in hay for t in ntoks)
         city_hit = (not ctoks) or any(t in hay for t in ctoks)
@@ -454,8 +495,13 @@ def collect_second_opinion_flags(
     if any(p.zone == "review" or REVIEW_URL_RE.search(p.page_url) or GUEST_VOICE_RE.search(p.full_context_text()) for p in packets):
         flags.append("review_like_language")
 
-    # 6. negation_word_present
-    if NEGATIVE_NO_OFFER_RE.search(all_text) or ALLERGEN_CONTAINS_RE.search(all_text) or CC_WARN_PHRASES_RE.search(all_text):
+    # 6. negation_word_present (also includes generic allergen notices and "will evaluate" disclaimers)
+    if (
+        NEGATIVE_NO_OFFER_RE.search(all_text)
+        or ALLERGEN_CONTAINS_RE.search(all_text)
+        or CC_WARN_PHRASES_RE.search(all_text)
+        or re.search(r"(?:do\s+not\s+have\s+a\s+special\s+menu|will\s+(?:gladly\s+)?evaluate|allergen[es]?\s*[\-_]?info|/allergen(?:s|e))", all_text + " " + all_urls, re.I)
+    ):
         flags.append("negation_word_present")
 
     # 7. footer_or_menu_only
@@ -534,6 +580,11 @@ def evaluate_pre_llm(
             reject_codes.append("assoc_mismatch")
             return "reject", reject_codes, [], extras
 
+    # Bug A: unverified association directory URLs only (not the hotel's own site) -> no_evidence (never auto-publish!)
+    if packets and all(_reg_domain(_domain_of(p.page_url)) in ASSOC_DIRECTORY_DOMAINS for p in packets):
+        if hotel.get("assoc_verified") is not True:
+            return "no_evidence", [], [], extras
+
     # B3: Certain non-lodging places
     if check_non_lodging_certain(hotel, packets, site_record):
         reject_codes.append("non_lodging")
@@ -548,6 +599,11 @@ def evaluate_pre_llm(
     for p in packets:
         txt = p.full_context_text()
         q = p.quote
+        url_path = ""
+        try:
+            url_path = urllib.parse.urlparse(p.page_url).path.lower()
+        except Exception:
+            url_path = p.page_url.lower()
 
         # B4: guest review zone, URL, or first-person guest narrative
         if p.zone == "review" or REVIEW_URL_RE.search(p.page_url) or GUEST_VOICE_RE.search(p.paragraph):
@@ -557,6 +613,16 @@ def evaluate_pre_llm(
         # B6: template / placeholder text
         if TEMPLATE_PLACEHOLDER_RE.search(txt):
             saw_reasons.add("template")
+            continue
+
+        # E1: distance to external restaurant/eatery (incl. Arabic كم)
+        if DISTANCE_EATERY_RE.search(txt):
+            saw_reasons.add("nearby_distance")
+            continue
+
+        # E2: blog / event / catering / guide / store URLs (never standalone proof!)
+        if url_path and HARD_NON_DINING_URL_RE.search(url_path):
+            saw_reasons.add("blog_or_event_url")
             continue
 
         # B6: beer-only without food words
