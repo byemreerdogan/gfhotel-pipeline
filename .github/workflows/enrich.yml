@@ -4,7 +4,6 @@ name: enrich-site
 on:
   push: { branches: [main], paths: ["enrich/trigger.txt", "enrich/translate.txt"] }
   workflow_dispatch:
-  schedule: [{ cron: "23 8 * * *" }]
 permissions: { contents: write }
 env:
   AGE_RECIPIENT: age1g76m28pwsjp5xmsnnyj3hkvhxu3y2tr3v23ma3g82ztksx7try3sn273wp

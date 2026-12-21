@@ -7,8 +7,6 @@ on:
   workflow_dispatch:
     inputs:
       step: { description: "all | crawl | judge", default: "all" }
-  schedule:
-    - cron: "41 9,13,17 * * *"   # yarım kalan karar adımı (kota) kendiliğinden devam eder
 permissions: { contents: write }
 concurrency: { group: selfcheck, cancel-in-progress: false }
 env:
