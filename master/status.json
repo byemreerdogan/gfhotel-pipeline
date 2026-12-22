@@ -1,11 +1,11 @@
 {
-  "generated_at": "2026-12-22T18:36:54Z",
+  "generated_at": "2026-12-22T19:15:49Z",
   "total_hotels": 14587,
   "by_state": {
-    "hold": 1424,
-    "published": 12833,
-    "rejected": 152,
-    "review": 178
+    "hold": 1451,
+    "published": 12809,
+    "rejected": 150,
+    "review": 177
   },
   "by_baseline_state": {
     "hold": 1348,
@@ -16,31 +16,31 @@
       "hold": 1348
     },
     "published": {
-      "hold": 76,
-      "published": 12833,
-      "rejected": 152,
-      "review": 178
+      "hold": 103,
+      "published": 12809,
+      "rejected": 150,
+      "review": 177
     }
   },
   "checks": {
     "lodging": {
       "blocked": 77,
       "hide": 29,
-      "ok": 1867,
-      "pending": 12614
+      "ok": 1890,
+      "pending": 12591
     },
     "identity": {
       "blocked": 77,
       "hide": 20,
-      "ok": 1830,
-      "pending": 12522,
+      "ok": 1853,
+      "pending": 12499,
       "review": 138
     },
     "evidence": {
-      "hide": 290,
+      "hide": 314,
       "ok": 1483,
-      "pending": 12614,
-      "review": 200
+      "pending": 12591,
+      "review": 199
     },
     "location": {
       "ok": 14538,
@@ -68,9 +68,9 @@
       "pending": 1328
     }
   },
-  "pending_any_hotels": 14295,
-  "fully_checked_hotels": 292,
-  "stage5_core_pending_hotels": 13917,
+  "pending_any_hotels": 14283,
+  "fully_checked_hotels": 304,
+  "stage5_core_pending_hotels": 13894,
   "live_open_reviews": 681,
   "photos_pending_hotels": 9671,
   "adjudications": {},
@@ -84,7 +84,7 @@
     "temporary": 459
   },
   "pages_total": 151385,
-  "decisions_total": 1442,
+  "decisions_total": 1468,
   "translation_quote_keys": 13092,
   "photos_total": 49351,
   "links_total": 38355,
