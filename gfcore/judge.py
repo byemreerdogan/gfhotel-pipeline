@@ -987,6 +987,11 @@ def judge_items(
     if not llm_queue:
         return results, "done"
 
+    # G15: Order LLM queue by risk tier (Tier 1 risky -> Tier 2 US/CA/GB & dense cities -> Tier 3 other live -> Tier 4 hold)
+    from gfcore.rules import g15_priority_key
+
+    llm_queue.sort(key=lambda tup: g15_priority_key(tup[0], pre_llm_decided=False, rule_flags=tup[2]))
+
     # Primary pass (batch <= primary_bs, B9) with opportunistic distinct second-opinion flushes (G9)
     flagged_by_pm: dict[str, list[tuple[dict[str, Any], list[EvidencePacket], list[str], dict[str, Any], str]]] = {}
     second_opinion_deferred = False

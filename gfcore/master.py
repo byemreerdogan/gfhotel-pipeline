@@ -217,6 +217,7 @@ CREATE TABLE IF NOT EXISTS decisions (
     actor TEXT NOT NULL,
     decided_at TEXT NOT NULL,
     source_file TEXT,
+    liftable INTEGER NOT NULL DEFAULT 0,
     UNIQUE(hotel_id, field)
 );
 
@@ -335,6 +336,10 @@ def _migrate_master_schema(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE photos ADD COLUMN orig_idx INTEGER")
     if "raw_rank" not in p_cols:
         conn.execute("ALTER TABLE photos ADD COLUMN raw_rank INTEGER")
+
+    d_cols = {r[1] for r in conn.execute("PRAGMA table_info(decisions)").fetchall()}
+    if "liftable" not in d_cols:
+        conn.execute("ALTER TABLE decisions ADD COLUMN liftable INTEGER NOT NULL DEFAULT 0")
 
     chk_ddl_row = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='checks'").fetchone()
     chk_ddl = str(chk_ddl_row[0] or "") if chk_ddl_row else ""
@@ -975,7 +980,7 @@ def import_live_d1(
 
 def _has_human_decision(conn: sqlite3.Connection, hotel_id: str, field: str) -> sqlite3.Row | None:
     return conn.execute(
-        "SELECT decision, reason, actor, decided_at FROM decisions WHERE hotel_id=? AND field=?",
+        "SELECT decision, reason, actor, decided_at, COALESCE(liftable, 0) AS liftable FROM decisions WHERE hotel_id=? AND field=?",
         (hotel_id, field),
     ).fetchone()
 
@@ -986,11 +991,13 @@ def apply_human_decisions(
     *,
     source_file: str = "manual",
 ) -> dict[str, int]:
-    """Write human/strong-model final overrides into `decisions` and update hotel state/checks (G3)."""
+    """Write human/strong-model final overrides into `decisions` and update hotel state/checks (G3, G16)."""
     conn = connect_master(master_path)
     now = _now_iso()
     applied = 0
     skipped = 0
+    liftable_true = 0
+    liftable_false = 0
     try:
         for d in decisions_list:
             hid = str(d.get("hotel_id") or d.get("id") or "")
@@ -1005,13 +1012,19 @@ def apply_human_decisions(
             reason = str(d.get("reason") or "")[:500]
             actor = str(d.get("actor") or "emre")
             dec_at = str(d.get("decided_at") or now)
+            liftable_val = 1 if d.get("liftable") is True else 0
+            if liftable_val:
+                liftable_true += 1
+            else:
+                liftable_false += 1
             conn.execute(
-                """INSERT INTO decisions(hotel_id, field, decision, reason, actor, decided_at, source_file)
-                   VALUES(?,?,?,?,?,?,?)
+                """INSERT INTO decisions(hotel_id, field, decision, reason, actor, decided_at, source_file, liftable)
+                   VALUES(?,?,?,?,?,?,?,?)
                    ON CONFLICT(hotel_id, field) DO UPDATE SET
                      decision=excluded.decision, reason=excluded.reason,
-                     actor=excluded.actor, decided_at=excluded.decided_at, source_file=excluded.source_file""",
-                (hid, field, dec, reason, actor, dec_at, source_file),
+                     actor=excluded.actor, decided_at=excluded.decided_at,
+                     source_file=excluded.source_file, liftable=excluded.liftable""",
+                (hid, field, dec, reason, actor, dec_at, source_file, liftable_val),
             )
             exists = conn.execute("SELECT state FROM hotels WHERE id=?", (hid,)).fetchone()
             if exists and field in ("state", "evidence") and dec in VALID_STATES:
@@ -1037,8 +1050,14 @@ def apply_human_decisions(
                     (hid, chk_st, f"{actor}:{dec}", now),
                 )
             applied += 1
+        sync_derived_checks(conn, now=now)
         conn.commit()
-        return {"applied": applied, "skipped": skipped}
+        return {
+            "applied": applied,
+            "skipped": skipped,
+            "liftable_true": liftable_true,
+            "liftable_false": liftable_false,
+        }
     finally:
         conn.close()
 
@@ -1134,7 +1153,7 @@ def merge_judge_results(
             if "::" in hid:
                 hid = hid.split("::", 1)[1]
             hrow = conn.execute(
-                "SELECT id, state, quote_sha256, raw_quote_sha256 FROM hotels WHERE id=?", (hid,)
+                "SELECT id, state, website, quote_sha256, raw_quote_sha256 FROM hotels WHERE id=?", (hid,)
             ).fetchone()
             if not hrow:
                 continue
@@ -1150,7 +1169,8 @@ def merge_judge_results(
             scope_json = json.dumps(scope_list, ensure_ascii=False) if isinstance(scope_list, list) else str(scope_list)
             checked = str(rec.get("checked") or now[:10])
             by = str(rec.get("by") or "")
-            flags_json = json.dumps(rec.get("flags") or [])
+            flags_list = rec.get("flags") or []
+            flags_json = json.dumps(flags_list)
             codes_json = json.dumps(rec.get("reject_codes") or [])
             p_res = rec.get("primary") or {}
             ev_type = str(p_res.get("evidence_type") or "") if isinstance(p_res, dict) else ""
@@ -1173,28 +1193,81 @@ def merge_judge_results(
                 ),
             )
 
-            # G3: Check human decision lock on state/evidence BEFORE mutating hotels.state
+            # G3 + G16: Check human decision lock on state/evidence BEFORE mutating hotels.state
             human_state = _has_human_decision(conn, hid, "state")
             human_ev = _has_human_decision(conn, hid, "evidence")
-            if human_state or (human_ev and dec in ("rejected", "review")):
+            lock_row = human_state or human_ev
+            locked_block = False
+            lift_allowed = False
+            if human_state:
+                hs_dec = str(human_state["decision"] or "").lower()
+                hs_lift = int(human_state["liftable"] or 0)
+                if hs_lift == 0:
+                    locked_block = True
+                elif hs_dec == "hold":
+                    lift_allowed = True
+                else:
+                    locked_block = True
+            elif human_ev:
+                he_dec = str(human_ev["decision"] or "").lower()
+                he_lift = int(human_ev["liftable"] or 0)
+                if he_dec in ("hold", "rejected"):
+                    if he_lift == 0:
+                        locked_block = True
+                    elif he_dec == "hold":
+                        lift_allowed = True
+                    else:
+                        locked_block = True
+                elif he_dec == "published" and dec in ("rejected", "review", "hold"):
+                    if he_lift == 0:
+                        locked_block = True
+
+            if lift_allowed:
+                from gfcore.rules import _domain_of, _reg_domain
+
+                ev_reg = _reg_domain(_domain_of(ev_url))
+                web_reg = _reg_domain(_domain_of(str(hrow["website"] or "")))
+                own_site_ok = bool(ev_reg) and bool(web_reg) and (ev_reg == web_reg)
+                can_lift = (
+                    dec == "published"
+                    and bool(new_q.strip())
+                    and not bool(rec.get("used_prior_blocked"))
+                    and "external_domain" not in (flags_list if isinstance(flags_list, list) else [])
+                    and own_site_ok
+                )
+                if not can_lift:
+                    locked_block = True
+
+            if locked_block and lock_row is not None:
                 overridden += 1
-                chk_st = "review" if dec == "review" else ("ok" if (human_state and human_state["decision"] == "published") else "hide")
+                lr_dec = str(lock_row["decision"] or "").lower()
+                chk_st = "ok" if lr_dec == "published" else ("hide" if lr_dec in ("hold", "rejected") else "review")
                 conn.execute(
                     """INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at)
                        VALUES(?, 'evidence', ?, 'g3_locked', ?, ?)""",
-                    (hid, chk_st, f"judge={dec};locked={((human_state or human_ev)['decision'])}", now),
+                    (hid, chk_st, f"judge={dec};locked={lr_dec}", now),
                 )
             else:
                 old_qsha = str(hrow["raw_quote_sha256"] or hrow["quote_sha256"] or "")
                 q_changed = bool(new_q and new_qsha and new_qsha != old_qsha)
+                clear_hold = bool(lift_allowed and dec == "published")
                 if q_changed:
                     # F1: quote changed -> clear cached raw translations and mark translations pending!
-                    conn.execute(
-                        """UPDATE hotels SET state=?, quote=?, quote_sha256=?, evidence_url=?, cc=?,
-                                  scope=?, checked=?, raw_qt_json=NULL, raw_tc_json=NULL,
-                                  dirty_mask=dirty_mask|?, updated_at=? WHERE id=?""",
-                        (dec, new_q, new_qsha, ev_url, cc, scope_json, checked, DIRTY_CORE | DIRTY_QT | DIRTY_TC, now, hid),
-                    )
+                    if clear_hold:
+                        conn.execute(
+                            """UPDATE hotels SET state=?, quote=?, quote_sha256=?, evidence_url=?, cc=?,
+                                      scope=?, checked=?, hold_reason=NULL, held_at=NULL,
+                                      raw_qt_json=NULL, raw_tc_json=NULL,
+                                      dirty_mask=dirty_mask|?, updated_at=? WHERE id=?""",
+                            (dec, new_q, new_qsha, ev_url, cc, scope_json, checked, DIRTY_CORE | DIRTY_QT | DIRTY_TC, now, hid),
+                        )
+                    else:
+                        conn.execute(
+                            """UPDATE hotels SET state=?, quote=?, quote_sha256=?, evidence_url=?, cc=?,
+                                      scope=?, checked=?, raw_qt_json=NULL, raw_tc_json=NULL,
+                                      dirty_mask=dirty_mask|?, updated_at=? WHERE id=?""",
+                            (dec, new_q, new_qsha, ev_url, cc, scope_json, checked, DIRTY_CORE | DIRTY_QT | DIRTY_TC, now, hid),
+                        )
                     conn.execute(
                         """INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at)
                            VALUES(?, 'translations', 'pending', 'f1_quote_changed', 'quote_sha256 changed', ?)""",
@@ -1202,13 +1275,20 @@ def merge_judge_results(
                     )
                     stale_tr += 1
                 else:
-                    hold_rsn = ",".join(rec.get("reject_codes") or []) if dec in ("hold", "rejected") else None
-                    held_at = now[:10] if dec in ("hold", "rejected") else None
-                    conn.execute(
-                        """UPDATE hotels SET state=?, checked=?, hold_reason=COALESCE(?, hold_reason),
-                                  held_at=COALESCE(?, held_at), dirty_mask=dirty_mask|1, updated_at=? WHERE id=?""",
-                        (dec, checked, hold_rsn, held_at, now, hid),
-                    )
+                    if clear_hold:
+                        conn.execute(
+                            """UPDATE hotels SET state=?, checked=?, hold_reason=NULL, held_at=NULL,
+                                      dirty_mask=dirty_mask|1, updated_at=? WHERE id=?""",
+                            (dec, checked, now, hid),
+                        )
+                    else:
+                        hold_rsn = ",".join(rec.get("reject_codes") or []) if dec in ("hold", "rejected") else None
+                        held_at = now[:10] if dec in ("hold", "rejected") else None
+                        conn.execute(
+                            """UPDATE hotels SET state=?, checked=?, hold_reason=COALESCE(?, hold_reason),
+                                      held_at=COALESCE(?, held_at), dirty_mask=dirty_mask|1, updated_at=? WHERE id=?""",
+                            (dec, checked, hold_rsn, held_at, now, hid),
+                        )
                 if rec.get("drop_website"):
                     conn.execute(
                         """INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at)
@@ -1419,19 +1499,35 @@ def _cli() -> None:
         res = merge_scan_results(args.master, recs, pack_file=args.pack_file, run_id=args.run_id)
         print(json.dumps({"records": len(recs), **res}), flush=True)
     elif args.cmd == "export-judge-input":
+        import collections
         import io
         import zstandard
+        from gfcore.rules import g15_priority_key, sort_items_g15
 
         conn = connect_master(args.master)
         try:
             pending_rows = conn.execute(
-                """SELECT h.id, h.slug, h.name, h.city, h.country_code, h.website, h.badge,
+                """SELECT h.id, h.slug, h.name, h.city, h.city_slug, h.country_code, h.website, h.badge,
                           h.raw_assoc_json, h.evidence_url, h.quote, h.checked, h.baseline_state, h.state
                    FROM hotels h
                    JOIN checks c ON c.hotel_id = h.id AND c.field = 'evidence'
                    WHERE c.status = 'pending'
                    ORDER BY CASE WHEN h.baseline_state='published' THEN 0 ELSE 1 END, h.id"""
             ).fetchall()
+            city_counts: dict[tuple[str, str], int] = {}
+            for cr in conn.execute(
+                """SELECT UPPER(COALESCE(country_code,'')), LOWER(COALESCE(NULLIF(city_slug,''), city, '')), COUNT(*)
+                   FROM hotels WHERE baseline_state='published'
+                   GROUP BY 1, 2"""
+            ):
+                if cr[1]:
+                    city_counts[(str(cr[0]), str(cr[1]))] = int(cr[2])
+            id_loc_review_ids = {
+                str(rr[0])
+                for rr in conn.execute(
+                    "SELECT DISTINCT hotel_id FROM checks WHERE field IN ('identity','location') AND status='review'"
+                )
+            }
         finally:
             conn.close()
         pending_ids = {str(r["id"]) for r in pending_rows}
@@ -1446,35 +1542,54 @@ def _cli() -> None:
                     oid = str(obj.get("id") or obj.get("site_key") or "")
                     if oid in pending_ids:
                         pkts_by_id[oid] = obj
+        items: list[dict[str, Any]] = []
+        tier_counts: collections.Counter[str] = collections.Counter()
+        for r in pending_rows:
+            hid = str(r["id"])
+            p = pkts_by_id.get(hid) or {}
+            assoc = _safe_json_loads(r["raw_assoc_json"], [])
+            cc_up = str(r["country_code"] or "").strip().upper()
+            c_key = (str(r["city_slug"] or "").strip() or str(r["city"] or "").strip()).lower()
+            item = {
+                "id": hid,
+                "slug": str(r["slug"] or ""),
+                "cohort": "stage5_existing",
+                "name": str(r["name"] or ""),
+                "city": str(r["city"] or ""),
+                "city_slug": str(r["city_slug"] or ""),
+                "country_code": str(r["country_code"] or ""),
+                "city_hotel_count": city_counts.get((cc_up, c_key), 0),
+                "has_name_city_flag": hid in id_loc_review_ids,
+                "website": str(r["website"] or ""),
+                "final_url": str(p.get("final_url") or ""),
+                "badge": str(r["badge"] or ""),
+                "assoc": assoc if isinstance(assoc, list) else [],
+                "evidence_url": str(r["evidence_url"] or ""),
+                "prior_quote": str(r["quote"] or ""),
+                "prior_checked": str(r["checked"] or ""),
+                "prior_decision": str(r["baseline_state"] or ""),
+                "is_live_hotel": str(r["baseline_state"] or "") == "published",
+                "fetch_status": str(p.get("fetch_status") or p.get("status") or ""),
+                "packets": p.get("packets") or [],
+                "site_addresses": p.get("site_addresses") or [],
+                "site_identity": p.get("site_identity") or {},
+            }
+            items.append(item)
+        keyed = [(g15_priority_key(it, city_counts=city_counts), idx, it) for idx, it in enumerate(items)]
+        keyed.sort(key=lambda t: (t[0][0], t[0][1], t[1]))
         os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
         with open(args.out, "w", encoding="utf-8") as fo:
-            for r in pending_rows:
-                hid = str(r["id"])
-                p = pkts_by_id.get(hid) or {}
-                assoc = _safe_json_loads(r["raw_assoc_json"], [])
-                item = {
-                    "id": hid,
-                    "slug": str(r["slug"] or ""),
-                    "cohort": "stage5_existing",
-                    "name": str(r["name"] or ""),
-                    "city": str(r["city"] or ""),
-                    "country_code": str(r["country_code"] or ""),
-                    "website": str(r["website"] or ""),
-                    "final_url": str(p.get("final_url") or ""),
-                    "badge": str(r["badge"] or ""),
-                    "assoc": assoc if isinstance(assoc, list) else [],
-                    "evidence_url": str(r["evidence_url"] or ""),
-                    "prior_quote": str(r["quote"] or ""),
-                    "prior_checked": str(r["checked"] or ""),
-                    "prior_decision": str(r["baseline_state"] or ""),
-                    "is_live_hotel": str(r["baseline_state"] or "") == "published",
-                    "fetch_status": str(p.get("fetch_status") or p.get("status") or ""),
-                    "packets": p.get("packets") or [],
-                    "site_addresses": p.get("site_addresses") or [],
-                    "site_identity": p.get("site_identity") or {},
-                }
-                fo.write(json.dumps(item, ensure_ascii=False) + "\n")
-        print(json.dumps({"pending_exported": len(pending_rows), "with_packets_record": len(pkts_by_id)}), flush=True)
+            for (tier, _), _, it in keyed:
+                tier_counts[f"tier_{tier}"] += 1
+                fo.write(json.dumps(it, ensure_ascii=False) + "\n")
+        print(
+            json.dumps({
+                "pending_exported": len(keyed),
+                "with_packets_record": len(pkts_by_id),
+                "tier_counts": dict(sorted(tier_counts.items())),
+            }),
+            flush=True,
+        )
     elif args.cmd == "merge-judge":
         recs = [json.loads(l) for l in open(args.inp, encoding="utf-8") if l.strip()]
         res = merge_judge_results(args.master, recs, run_id=args.run_id)

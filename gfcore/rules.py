@@ -1467,3 +1467,141 @@ def check_b25_identity_gate(
 
     return reasons
 
+
+# ---------------- G15: Risk-ordered judge queue (verdicts & rules unchanged) ----------------
+G15_PRIORITY_COUNTRIES = frozenset({"US", "CA", "GB"})
+_G15_RESTAURANT_NAME_RE = re.compile(
+    r"\b(?:restaurant|ristorante|restaurace|trattoria|osteria|pizzeria|bistro|brasserie|taverne?|steakhouse|bakery|pastry|caf[eé]|eatery|diner|catering|pub|bar|grill|grille)\b",
+    re.I,
+)
+
+
+def _g15_eval_tier0_and_flags(item: dict[str, Any]) -> tuple[bool, list[str]]:
+    """Classify whether an item resolves deterministically before LLM (Tier 0) and return pre-LLM rule_flags."""
+    import datetime as _dt
+    from gfcore.extract import packets_from_raw_snippets
+
+    pkts: list[EvidencePacket] = []
+    for p in item.get("packets") or []:
+        if isinstance(p, EvidencePacket):
+            pkts.append(p)
+        elif isinstance(p, dict):
+            pkts.append(EvidencePacket.from_dict(p))
+
+    fetch_status = str(item.get("fetch_status") or "")
+    prior_checked = str(item.get("prior_checked") or "")
+    it_eff = item
+
+    allow_prior = (fetch_status == "blocked") and bool(item.get("is_live_hotel", False))
+    if allow_prior and item.get("prior_quote") and not pkts:
+        pkts = packets_from_raw_snippets(
+            [{"url": str(item.get("evidence_url") or item.get("website") or ""), "snippet": str(item["prior_quote"])}],
+            name=str(item.get("name") or ""),
+        )
+        it_eff = {**item, "used_prior_blocked": True}
+        if prior_checked:
+            try:
+                dt = _dt.date.fromisoformat(prior_checked[:10])
+                if (_dt.date.today() - dt).days > 365:
+                    return True, []
+            except ValueError:
+                pass
+
+    dec, rej_codes, rule_flags, _ = evaluate_pre_llm(it_eff, pkts)
+    fatal_rej = bool(
+        {"hacked_spam", "ota_or_social_website", "non_lodging", "member_recommendation", "assoc_mismatch"}
+        & set(rej_codes)
+    )
+    assoc_ok, _ = is_b13_verified_association(it_eff, pkts)
+    if assoc_ok and not fatal_rej:
+        return True, list(rule_flags or [])
+    if dec in ("reject", "no_evidence"):
+        return True, list(rule_flags or [])
+
+    if dec == "pass_to_llm" and pkts:
+        own_doms: set[str] = set()
+        for u in (it_eff.get("website"), it_eff.get("final_url")):
+            d = _reg_domain(_domain_of(str(u or "")))
+            if d:
+                own_doms.add(d)
+        check_pkts = [
+            p for p in pkts
+            if p.zone != "review" and (not own_doms or _reg_domain(_domain_of(p.page_url)) in own_doms)
+        ]
+        if any(NOT_SUITABLE_CELIAC_RE.search(p.full_context_text()) for p in check_pkts):
+            return True, list(rule_flags or [])
+    return False, list(rule_flags or [])
+
+
+def g15_priority_key(
+    item: dict[str, Any],
+    *,
+    pre_llm_decided: bool | None = None,
+    rule_flags: list[str] | set[str] | None = None,
+    city_counts: dict[tuple[str, str], int] | None = None,
+) -> tuple[int, str]:
+    """Return G15 risk-priority sort key `(tier, hotel_id)` (lower tier runs first)."""
+    iid = str(item.get("id") or "")
+    computed_flags: list[str] = []
+    if pre_llm_decided is None:
+        is_t0, computed_flags = _g15_eval_tier0_and_flags(item)
+    else:
+        is_t0 = bool(pre_llm_decided)
+
+    if is_t0:
+        return (0, iid)
+
+    is_live = bool(item.get("is_live_hotel", False)) and str(item.get("prior_decision") or "") != "hold"
+    if not is_live:
+        return (4, iid)
+
+    flags = set(str(f) for f in (rule_flags if rule_flags is not None else computed_flags))
+
+    # Tier 1 signals for risky live hotels
+    pq = _norm_ws(str(item.get("prior_quote") or ""))
+    short_or_empty_quote = len(pq) < 20
+
+    web_reg = _reg_domain(_domain_of(str(item.get("website") or "")))
+    fin_reg = _reg_domain(_domain_of(str(item.get("final_url") or "")))
+    own_regs = {r for r in (web_reg, fin_reg) if r}
+    ev_reg = _reg_domain(_domain_of(str(item.get("evidence_url") or "")))
+    ext_ev = ("external_domain" in flags) or (bool(ev_reg) and bool(own_regs) and ev_reg not in own_regs)
+
+    name_city_flag = ("name_city_mismatch" in flags) or bool(item.get("has_name_city_flag"))
+
+    is_chain = ("chain_domain" in flags) or any(r in CHAIN_DOMAINS for r in own_regs)
+
+    name = str(item.get("name") or "").strip()
+    rest_like = bool(
+        name
+        and (NON_LODGING_STRONG_RE.search(name) or _G15_RESTAURANT_NAME_RE.search(name))
+        and not LODGING_WORDS_RE.search(name)
+    )
+
+    if short_or_empty_quote or ext_ev or name_city_flag or is_chain or rest_like:
+        return (1, iid)
+
+    cc = str(item.get("country_code") or "").strip().upper()
+    c_count = int(item.get("city_hotel_count") or 0)
+    if not c_count and city_counts:
+        cs = str(item.get("city_slug") or "").strip().lower()
+        cn = str(item.get("city") or "").strip().lower()
+        c_count = int(city_counts.get((cc, cs or cn), 0))
+
+    if cc in G15_PRIORITY_COUNTRIES or c_count >= 5:
+        return (2, iid)
+
+    return (3, iid)
+
+
+def sort_items_g15(
+    items: list[dict[str, Any]],
+    *,
+    city_counts: dict[tuple[str, str], int] | None = None,
+) -> list[dict[str, Any]]:
+    """Sort candidate items in G15 risk order (Tier 0 -> 1 -> 2 -> 3 -> 4, tie-break by id)."""
+    keyed = [(g15_priority_key(it, city_counts=city_counts), idx, it) for idx, it in enumerate(items)]
+    keyed.sort(key=lambda t: (t[0][0], t[0][1], t[1]))
+    return [t[2] for t in keyed]
+
+

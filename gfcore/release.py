@@ -234,15 +234,33 @@ def _hotel_row_dict(
     }
 
 
+def _get_hard_locked_holds(master_conn: sqlite3.Connection) -> set[str]:
+    """G16: Hotel IDs with non-liftable hold/rejected decisions (never publishable by automated code)."""
+    try:
+        rows = master_conn.execute(
+            """SELECT DISTINCT hotel_id FROM decisions
+               WHERE field IN ('state', 'evidence')
+                 AND LOWER(decision) IN ('hold', 'rejected')
+                 AND COALESCE(liftable, 0) = 0"""
+        ).fetchall()
+        return {str(r[0]) for r in rows}
+    except sqlite3.OperationalError:
+        return set()
+
+
 def _check_safety_gates(
     master_conn: sqlite3.Connection,
     baseline_sqlite_path: str,
     *,
     allow_drop: bool = False,
+    enforce_locked_holds: bool = True,
 ) -> dict[str, Any]:
     """G7: Abort if published hotels drop >5% total or >20% in any country with >=10 baseline hotels."""
+    hard_locked = _get_hard_locked_holds(master_conn) if enforce_locked_holds else set()
     new_by_cc = collections.Counter(
-        r[0] for r in master_conn.execute("SELECT country_code FROM hotels WHERE state='published'")
+        r[1]
+        for r in master_conn.execute("SELECT id, country_code FROM hotels WHERE state='published'")
+        if str(r[0]) not in hard_locked
     )
     new_total = sum(new_by_cc.values())
 
@@ -306,6 +324,7 @@ def build_site_sqlite(
     allow_drop: bool = False,
     swap_sql_path: str = "",
     force_from_tables: bool = False,
+    enforce_locked_holds: bool | None = None,
 ) -> dict[str, Any]:
     """Rebuild all 10 site tables from master.sqlite into out_sqlite_path."""
     mconn = connect_master(master_path)
@@ -314,8 +333,19 @@ def build_site_sqlite(
     os.makedirs(os.path.dirname(os.path.abspath(out_sqlite_path)), exist_ok=True)
     oconn = sqlite3.connect(out_sqlite_path)
     try:
+        # G10: Only recompute place counts when DIRTY_CORE changed (photo/link hides keep places byte-identical)
+        any_core_dirty = (
+            int(mconn.execute("SELECT COUNT(*) FROM hotels WHERE (dirty_mask & ?) != 0", (DIRTY_CORE,)).fetchone()[0]) > 0
+        )
+        apply_locks = (any_core_dirty or force_from_tables) if enforce_locked_holds is None else bool(enforce_locked_holds)
+
         gate_info = (
-            _check_safety_gates(mconn, baseline_sqlite_path, allow_drop=allow_drop)
+            _check_safety_gates(
+                mconn,
+                baseline_sqlite_path,
+                allow_drop=allow_drop,
+                enforce_locked_holds=apply_locks,
+            )
             if enforce_safety_gates
             else {"ok": True, "skipped": True}
         )
@@ -326,11 +356,6 @@ def build_site_sqlite(
             if tbl not in meta:
                 raise RuntimeError(f"schema_meta missing table {tbl}")
             oconn.execute(meta[tbl][0])
-
-        # G10: Only recompute place counts when DIRTY_CORE changed (photo/link hides keep places byte-identical)
-        any_core_dirty = (
-            int(mconn.execute("SELECT COUNT(*) FROM hotels WHERE (dirty_mask & ?) != 0", (DIRTY_CORE,)).fetchone()[0]) > 0
-        )
 
         h_cols = meta["hotels"][1]
         hh_cols = meta["hotels_hold"][1]
@@ -346,9 +371,12 @@ def build_site_sqlite(
         cc_hold_cities: dict[str, set[str]] = collections.defaultdict(set)
         cc_hold_counts: collections.Counter[str] = collections.Counter()
         today_str = datetime.date.today().isoformat()
+        hard_locked_holds = _get_hard_locked_holds(mconn) if apply_locks else set()
 
         for r in mconn.execute("SELECT * FROM hotels ORDER BY id"):
             state = r["state"]
+            if state == "published" and str(r["id"]) in hard_locked_holds:
+                state = "hold"
             if state == "published":
                 rd = _hotel_row_dict(mconn, r, force_from_tables=force_from_tables)
                 oconn.execute(h_sql, tuple(rd.get(c) for c in h_cols))
