@@ -1,0 +1,69 @@
+{
+  "generated_at": "2026-12-22T13:46:11Z",
+  "total_hotels": 14587,
+  "by_state": {
+    "hold": 1348,
+    "published": 13239
+  },
+  "by_baseline_state": {
+    "hold": 1348,
+    "published": 13239
+  },
+  "transitions": {
+    "hold": {
+      "hold": 1348
+    },
+    "published": {
+      "published": 13239
+    }
+  },
+  "checks": {
+    "lodging": {
+      "pending": 14587
+    },
+    "identity": {
+      "pending": 14587
+    },
+    "evidence": {
+      "pending": 14587
+    },
+    "location": {
+      "pending": 14587
+    },
+    "website": {
+      "pending": 14587
+    },
+    "links": {
+      "pending": 14587
+    },
+    "photos": {
+      "blocked": 43,
+      "hide": 176,
+      "ok": 3055,
+      "pending": 11313
+    },
+    "translations": {
+      "pending": 14587
+    }
+  },
+  "pending_any_hotels": 14587,
+  "fully_checked_hotels": 0,
+  "sites_total": 0,
+  "site_statuses": {},
+  "pages_total": 0,
+  "decisions_total": 1442,
+  "translation_quote_keys": 13092,
+  "photos_total": 3508,
+  "links_total": 38355,
+  "recent_runs": [
+    {
+      "run_id": "import-2026-12-22T13:46:03Z",
+      "job": "stage4_import",
+      "started_at": "2026-12-22T13:46:03Z",
+      "finished_at": "2026-12-22T13:46:07Z",
+      "expected": 14587,
+      "processed": 14587,
+      "status": "done"
+    }
+  ]
+}

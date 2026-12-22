@@ -1,0 +1,124 @@
+{
+  "build": {
+    "published": 13239,
+    "hold": 1348,
+    "any_hotel_dirty": false,
+    "safety_gate": {
+      "ok": true,
+      "skipped": true
+    }
+  },
+  "diff_count": 0,
+  "manifest_ok": true,
+  "ok": true,
+  "tables": {
+    "hotels": {
+      "ok": true,
+      "expected_rows": 13239,
+      "actual_rows": 13239,
+      "row_diffs": 0,
+      "col_diff_counts": {},
+      "manifest_ok": true,
+      "float_fmt_note": {
+        "lat": [
+          118129,
+          118090
+        ],
+        "lon": [
+          118067,
+          118027
+        ]
+      }
+    },
+    "hotels_hold": {
+      "ok": true,
+      "expected_rows": 1348,
+      "actual_rows": 1348,
+      "row_diffs": 0,
+      "col_diff_counts": {},
+      "manifest_ok": true,
+      "float_fmt_note": {}
+    },
+    "cities": {
+      "ok": true,
+      "expected_rows": 6859,
+      "actual_rows": 6859,
+      "row_diffs": 0,
+      "col_diff_counts": {},
+      "manifest_ok": true,
+      "float_fmt_note": {
+        "lat": [
+          54464,
+          54460
+        ],
+        "lon": [
+          54615,
+          54611
+        ]
+      }
+    },
+    "cities_hold": {
+      "ok": true,
+      "expected_rows": 567,
+      "actual_rows": 567,
+      "row_diffs": 0,
+      "col_diff_counts": {},
+      "manifest_ok": true,
+      "float_fmt_note": {}
+    },
+    "countries": {
+      "ok": true,
+      "expected_rows": 156,
+      "actual_rows": 156,
+      "row_diffs": 0,
+      "col_diff_counts": {},
+      "manifest_ok": true,
+      "float_fmt_note": {}
+    },
+    "countries_hold": {
+      "ok": true,
+      "expected_rows": 1,
+      "actual_rows": 1,
+      "row_diffs": 0,
+      "col_diff_counts": {},
+      "manifest_ok": true,
+      "float_fmt_note": {}
+    },
+    "hotel_alias": {
+      "ok": true,
+      "expected_rows": 275,
+      "actual_rows": 275,
+      "row_diffs": 0,
+      "col_diff_counts": {},
+      "manifest_ok": true,
+      "float_fmt_note": {}
+    },
+    "city_alias": {
+      "ok": true,
+      "expected_rows": 177,
+      "actual_rows": 177,
+      "row_diffs": 0,
+      "col_diff_counts": {},
+      "manifest_ok": true,
+      "float_fmt_note": {}
+    },
+    "i18n": {
+      "ok": true,
+      "expected_rows": 8,
+      "actual_rows": 8,
+      "row_diffs": 0,
+      "col_diff_counts": {},
+      "manifest_ok": true,
+      "float_fmt_note": {}
+    },
+    "i18n_src": {
+      "ok": true,
+      "expected_rows": 1,
+      "actual_rows": 1,
+      "row_diffs": 0,
+      "col_diff_counts": {},
+      "manifest_ok": true,
+      "float_fmt_note": {}
+    }
+  }
+}
