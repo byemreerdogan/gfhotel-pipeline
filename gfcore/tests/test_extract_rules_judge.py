@@ -312,7 +312,7 @@ def test_judge_disagreement_and_hallucinated_quote(monkeypatch: pytest.MonkeyPat
     recs, st = judge_items(items, pool)
     assert st == "done"
     by_id = {r["id"]: r for r in recs}
-    assert by_id["h1"]["decision"] == "rejected" and "quote_not_verbatim" in by_id["h1"]["reject_codes"]
+    assert by_id["h1"]["decision"] == "review" and "quote_not_verbatim" in by_id["h1"]["reject_codes"]
     assert by_id["h2"]["decision"] == "review" and by_id["h2"]["by"] == "primary+second"
     assert by_id["h3"]["decision"] == "published"
     assert by_id["h3"]["scope"] == ["breakfast"]  # ungrounded dedicated_gf_kitchen stripped!
@@ -1173,6 +1173,213 @@ def test_b23_verbatim_snap_90pct_redirect_own_domain_and_b13_assoc(monkeypatch: 
     assert by_id["a1"]["decision"] == "published" and by_id["a1"]["by"] == "association_b13"
     assert by_id["a2"]["decision"] == "rejected"
     assert by_id["a3"]["decision"] == "review" and by_id["a3"]["by"] == "assoc_site_contradiction"
+
+
+def test_b24_code_gate_post_llm(monkeypatch: pytest.MonkeyPatch) -> None:
+    import gfcore.judge as jmod
+    from gfcore.rules import check_b24_post_llm_gate
+
+    # (a) 14-lang URL signals trigger b24_url
+    for bad_url in (
+        "https://inn.example/ruthven-catering-services/",
+        "https://inn.example/recipe_category/breakfast",
+        "https://inn.example/rezepte/brot",
+        "https://inn.example/ricette/pane",
+        "https://inn.example/recetas/pan",
+        "https://inn.example/recettes/pain",
+        "https://inn.example/tarifler/ekmek",
+        "https://inn.example/nice-food-drs-local-shops/",
+        "https://inn.example/118-Przyjaciolki-Cafe-Klimatyczny-lokal-w-Sopocie.html",
+        "https://inn.example/harmonogram-menu-przyjecie-komunijne/",
+        "https://inn.example/dining/afternoon-tea/festive/",
+        "https://inn.example/denni-menu/menu-21-05-2022/",
+        "https://inn.example/conferences-training-events/menus.aspx",
+        "https://inn.example/lavora-con-noi/",
+    ):
+        assert "b24_url" in check_b24_post_llm_gate(bad_url, "", "We offer gluten-free options."), f"Missed {bad_url}"
+
+    # Upload folder dates & 6+ word slugs alone MUST NOT trigger B24!
+    for ok_url in (
+        "https://inn.example/wp-content/uploads/2026/07/breakfast-menu.pdf",
+        "https://inn.example/our-lovely-hotel-offers-fresh-gluten-free-breakfast-every-morning",
+        "https://inn.example/propertyCode.11399.html",
+    ):
+        assert check_b24_post_llm_gate(ok_url, "", "We offer gluten-free breakfast daily.") == [], f"False hit: {ok_url}"
+
+    # (b) Review signature
+    assert "b24_review_sig" in check_b24_post_llm_gate(
+        "https://inn.example/dining", "",
+        'Great gluten-free options and presentation." Jeannine C.',
+    )
+    assert "b24_review_sig" in check_b24_post_llm_gate(
+        "https://inn.example/dining", "",
+        "Delicious gluten-free options. Yelp Review",
+    )
+
+    # (c) Holiday / seasonal heading or quote
+    assert "b24_holiday" in check_b24_post_llm_gate(
+        "https://inn.example/menus/", "Christmas Menu",
+        "If you require a gluten-free option please ask.",
+    )
+
+    # (d) Unfilled template / lorem ipsum
+    assert "b24_template" in check_b24_post_llm_gate(
+        "https://inn.example/restaurant/", "",
+        "Tenemos alternativas [vegetarianas/veganas/sin gluten] según disponibilidad.",
+    )
+    assert "b24_template" in check_b24_post_llm_gate(
+        "https://inn.example/restaurant/", "",
+        "Lorem ipsum gluten-free menu text.",
+    )
+
+    # Non-overridable even when BOTH primary & second models say publish_candidate!
+    q_hol = "Christmas at the Coach: gluten-free options available on request."
+    monkeypatch.setattr(
+        jmod, "_call_model_json",
+        lambda m, k, p, backoff_base=2.0: ([_base_llm_res("b24_1", q_hol)], "ok"),
+    )
+    pool = JudgePool("dummy", ["gemini-3.5-flash-lite", "gemini-3.5-flash"], call_gap=0.0)
+    recs, _ = judge_items([{
+        "id": "b24_1", "slug": "b24_1", "name": "Coach Inn", "city": "York", "country_code": "GB",
+        "website": "https://coachinn.co.uk",
+        "packets": [_pkt(q_hol, url="https://coachinn.co.uk/dining/festive/", title="Coach Inn York").to_dict()],
+    }], pool)
+    assert recs[0]["decision"] == "review"
+    assert "b24_url" in recs[0]["reject_codes"] or "b24_holiday" in recs[0]["reject_codes"]
+
+
+def test_b25_identity_restaurant_and_chain_branch(monkeypatch: pytest.MonkeyPatch) -> None:
+    import gfcore.judge as jmod
+    from gfcore.extract import extract_site_identity
+    from gfcore.rules import check_b25_identity_gate
+
+    # 1. Restaurant/bar/grille-only name (U17 3601 Bar & Grille)
+    codes_u17 = check_b25_identity_gate(
+        {"name": "3601 Bar & Grille", "city": "Williston", "website": "https://grandwillistonhotel.com/"},
+        [_pkt("Gluten-free buns & pastas on request.", url="https://grandwillistonhotel.com/dining-lounge/", title="Grand Williston Hotel")],
+        site_identity={"titles": ["Grand Williston Hotel & Conference Center"], "ld_names": [], "ld_types": [], "headings": [], "urls": ["https://grandwillistonhotel.com/"]},
+    )
+    assert "b25_restaurant_name" in codes_u17
+    assert "b25_name_not_on_site" in codes_u17
+
+    # 2. Dining sub-entity registered URL (#85 Crudo)
+    codes_85 = check_b25_identity_gate(
+        {"name": "Crudo", "city": "Cabo San Lucas", "website": "https://www.waldorfastorialoscabospedregal.com/dining/crudo"},
+        [_pkt("Gluten-free pancake batter available.", url="https://www.waldorfastorialoscabospedregal.com/culinary/private-dining/", title="Waldorf Astoria")],
+    )
+    assert "b25_dining_subentity_url" in codes_85
+
+    # 3. Sister property in navigation clean_text must NOT spoof extract_site_identity (#30)
+    html_30 = """
+    <html><head><title>Hotel Berghof Wasserkuppe &amp; Rhönwirts Restaurant</title></head><body>
+    <nav><a href="/fuldaquelle">Gästehaus Fuldaquelle</a></nav>
+    <h1>Hotel Berghof Wasserkuppe</h1>
+    <p>Glutenfreie Kost möglich.</p>
+    </body></html>
+    """
+    sr_30 = _site_from_html(html_30, url="https://www.berghof-wasserkuppe.de/", cc="DE")
+    ident_30 = extract_site_identity(sr_30)
+    assert "fuldaquelle" not in " ".join(ident_30["titles"] + ident_30["headings"] + ident_30["ld_names"]).lower()
+    codes_30 = check_b25_identity_gate(
+        {"name": "Genussgasthof Fuldaquelle", "city": "Gersfeld", "website": "https://www.berghof-wasserkuppe.de/"},
+        [_pkt("Glutenfreie Kost möglich.", url="https://berghof-wasserkuppe.de/", title="Hotel Berghof Wasserkuppe")],
+        site_identity=ident_30,
+    )
+    assert "b25_name_not_on_site" in codes_30
+
+    # 4. Chain wrong branch path (carathotels.com/basel/faq/ for carat-hotel-rheingau.de)
+    codes_carat = check_b25_identity_gate(
+        {"name": "carat hotel Rheingau", "slug": "carat-hotel-rheingau-de", "city": "Oestrich-Winkel", "website": "https://carathotels.com/"},
+        [_pkt("We offer gluten-free breakfast.", url="https://carathotels.com/basel/faq/", title="carat hotel Basel FAQ")],
+    )
+    assert any(c.startswith("b25_chain_other_branch:basel") for c in codes_carat)
+
+    # 5. Positive control: real hotel with matching title passes; B13 assoc skipped; blocked-prior without identity skipped
+    assert check_b25_identity_gate(
+        {"name": "Hotel Sole", "city": "Milan", "website": "https://hotelsole.it/"},
+        [_pkt("We offer gluten-free breakfast daily.", url="https://hotelsole.it/breakfast", title="Hotel Sole Milan")],
+        site_identity={"titles": ["Hotel Sole Milan"], "ld_names": ["Hotel Sole"], "ld_types": ["Hotel"], "headings": [], "urls": ["https://hotelsole.it/"]},
+    ) == []
+    assert check_b25_identity_gate(
+        {"name": "Crudo", "city": "Cabo", "website": "https://resort.com/dining/crudo"},
+        [], decision_by="association_b13",
+    ) == []
+    assert check_b25_identity_gate(
+        {"name": "Mystery Inn", "city": "Rome", "website": "https://mystery.it/", "used_prior_blocked": True},
+        [], site_identity={},
+    ) == []
+
+    # 6. Wired into judge_items: non-overridable even when LLM says yes
+    q_u17 = "Gluten-free buns & pastas on request at our lounge."
+    monkeypatch.setattr(
+        jmod, "_call_model_json",
+        lambda m, k, p, backoff_base=2.0: ([_base_llm_res("b25_1", q_u17)], "ok"),
+    )
+    pool = JudgePool("dummy", ["gemini-3.5-flash-lite", "gemini-3.5-flash"], call_gap=0.0)
+    recs, _ = judge_items([{
+        "id": "b25_1", "slug": "b25_1", "name": "3601 Bar & Grille", "city": "Williston", "country_code": "US",
+        "website": "https://grandwillistonhotel.com/",
+        "packets": [_pkt(q_u17, url="https://grandwillistonhotel.com/dining-lounge/", title="Grand Williston Hotel").to_dict()],
+    }], pool)
+    assert recs[0]["decision"] == "review"
+    assert "b25_restaurant_name" in recs[0]["reject_codes"]
+
+
+def test_b26_technical_review_and_blocked_short_quote(monkeypatch: pytest.MonkeyPatch) -> None:
+    import gfcore.judge as jmod
+    from gfcore.rules import snap_verbatim_quote
+
+    # 1. Spanish "se pueden hacer sin gluten" passes pre-LLM alongside allergen wording (#122)
+    dec_es, codes_es, _, _ = evaluate_pre_llm(
+        {"name": "La Casita", "website": "https://lacasita.es"},
+        [_pkt("Ensalada (contiene gluten). Varios platos se pueden hacer sin gluten bajo aviso.")],
+    )
+    assert dec_es == "pass_to_llm" and not codes_es
+
+    # 2. FAQ Q:/FAQ A: prompt prefix stripped cleanly in snap_verbatim_quote (#130)
+    src_faq = "Avete prodotti per celiaci? Assolutamente si. Proponiamo ogni giorno varianti con prodotti gluten-free."
+    llm_prefixed = "FAQ Q: Avete prodotti per celiaci? FAQ A: Assolutamente si. Proponiamo ogni giorno varianti con prodotti gluten-free."
+    snapped, ok = snap_verbatim_quote(llm_prefixed, [src_faq], min_ratio=0.90)
+    assert ok is True and snapped == src_faq and "FAQ Q:" not in snapped
+
+    # 3. tiny_quote (non-blocked) and allergen_only -> review, NOT rejected
+    pool = JudgePool("dummy", ["gemini-3.5-flash-lite", "gemini-3.5-flash"], call_gap=0.0)
+    recs_tech, _ = judge_items([
+        {"id": "t_short", "slug": "t_short", "name": "Corner House", "city": "Somerset", "country_code": "GB",
+         "website": "https://cornerhouse.example", "fetch_status": "read_ok", "is_live_hotel": True,
+         "packets": [_pkt("Gluten-free options", url="https://cornerhouse.example/facilities").to_dict()]},
+        {"id": "t_alg", "slug": "t_alg", "name": "Allergen Hotel", "city": "Rome", "country_code": "IT",
+         "website": "https://alg.example", "fetch_status": "read_ok", "is_live_hotel": True,
+         "packets": [_pkt("Allergens: wheat, milk, eggs, contains gluten.", url="https://alg.example/menu").to_dict()]},
+        # 4. Blocked LIVE hotel with short prior_quote (<20 chars) stays published with OLD prior_checked!
+        {"id": "t_blk", "slug": "t_blk", "name": "Radisson Cardiff", "city": "Cardiff", "country_code": "GB",
+         "website": "https://radisson.example", "fetch_status": "blocked", "is_live_hotel": True,
+         "prior_quote": "Gluten-free menu", "prior_checked": "2026-08-15", "packets": []},
+    ], pool)
+    by_id = {r["id"]: r for r in recs_tech}
+    assert by_id["t_short"]["decision"] == "review" and "tiny_quote" in by_id["t_short"]["reject_codes"]
+    assert by_id["t_alg"]["decision"] == "review" and "allergen_only" in by_id["t_alg"]["reject_codes"]
+    assert by_id["t_blk"]["decision"] == "published"
+    assert by_id["t_blk"]["by"] == "blocked_prior_b26"
+    assert by_id["t_blk"]["checked"] == "2026-08-15"
+    assert by_id["t_blk"]["used_prior_blocked"] is True
+
+    # 5. menu_items contradiction (offers_gf="no" on publishable hotel_dining page) -> review (#83/#101)
+    q_menu = "Breakfast MENU GF = Gluten Free GFO = Gluten Free Option."
+    monkeypatch.setattr(
+        jmod, "_call_model_json",
+        lambda m, k, p, backoff_base=2.0: ([_base_llm_res(
+            "m1", q_menu, offers_gf="no", commitment="none",
+            evidence_type="menu_items", page_kind="hotel_dining", provider="unclear",
+        )], "ok"),
+    )
+    recs_m, _ = judge_items([{
+        "id": "m1", "slug": "m1", "name": "Lake Resort", "city": "St Laurent", "country_code": "CA",
+        "website": "https://lakeresort.ca",
+        "packets": [_pkt(q_menu, url="https://lakeresort.ca/menu.pdf", title="Lake Resort").to_dict()],
+    }], pool)
+    assert recs_m[0]["decision"] == "review"
+    assert "menu_items_contradiction" in recs_m[0]["reject_codes"]
 
 
 

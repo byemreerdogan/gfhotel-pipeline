@@ -406,7 +406,12 @@ AFFIRMATIVE_GF_OFFER_RE = re.compile(
     r"(?:gluten[\s\-]?free|co?eliac)"
     r"|\b(?:possiamo\s+adattare|adattare\s+i\s+nostri\s+piatti|preparare\s+piatti|piatti\s+per\s+celiaci|prodotti\s+per\s+celiaci)\b"
     r"|(?:gluten[\s\-]?free|senza\s+glutine|sin\s+gluten|sans\s+gluten|glutenfrei|glutensiz|glutenvrij|sem\s+gl[uú]ten|bezgluten)"
-    r"[^.]{0,45}\b(?:available|options?|menu|breakfast|bread|pasta|pizza|meals?|dishes?|products?|upon\s+request|on\s+request|disponibil|su\s+richiesta|bajo\s+petici|sur\s+demande|auf\s+anfrage|mevcuttur|talep\s+[üu]zerine|beschikbaar|dost[ęe]pn))",
+    r"[^.]{0,45}\b(?:available|options?|menu|breakfast|bread|pasta|pizza|meals?|dishes?|products?|upon\s+request|on\s+request|disponibil|su\s+richiesta|bajo\s+petici|sur\s+demande|auf\s+anfrage|mevcuttur|talep\s+[üu]zerine|beschikbaar|dost[ęe]pn)"
+    r"|\b(?:se\s+pueden?\s+hacer|puede\s+hacerse|adaptables?)\s+sin\s+gluten\b"
+    r"|\bcan\s+be\s+made\s+gluten[\s\-]?free\b"
+    r"|\bpu[òo]\s+essere\s+preparat[oaie]\s+senza\s+glutine\b"
+    r"|\bkann\s+glutenfrei\s+zubereitet\s+werden\b"
+    r"|\bpeut\s+[êe]tre\s+pr[ée]par[ée]e?\s+sans\s+gluten\b)",
     re.I,
 )
 
@@ -456,7 +461,7 @@ NON_LODGING_STRONG_RE = re.compile(
     r"taproom|winery|supermarket|grocery|market\s*hall|butcher|bridal|wedding\s+venue|tour\s+operator|"
     r"tours?\b|travel\s*agency|ski\s*(?:school|area|resort\s+lifts)|cooking\s*class|catering|food\s*truck|"
     r"dormitory|student\s*housing|river\s+hall|hospital|clinic|pharmacy|fashion\s+(?:shop|boutique)|"
-    r"bar\s*&\s*grill|\bpub\b|steakhouse|sushi|taqueria|cantina|creperie|cr[êe]perie|waffle|"
+    r"bar\s*&\s*grille?|grille?|\bpub\b|steakhouse|sushi|taqueria|cantina|creperie|cr[êe]perie|waffle|"
     r"boardwalk|beach\s+club|country\s+club|ocean\s+club|golf\s+club)\b",
     re.I,
 )
@@ -667,12 +672,20 @@ def verify_verbatim_quote(quote: str, stored_texts: list[str]) -> bool:
 _SNAP_SENT_SPLIT_RE = re.compile(r"(?<=[.!?…。！？])\s+|\n+")
 
 
-def snap_verbatim_quote(quote: str, stored_texts: list[str], min_ratio: float = 0.90) -> tuple[str, bool]:
-    """B23: Return exact source text if verbatim OR >= min_ratio similar full sentence from source.
+_FAQ_PREFIX_RE = re.compile(r"(?:^|\s)(?:FAQ\s+)?[QA]\s*:\s*", re.I)
 
-    ALWAYS returns the source text (never the LLM's typo/paraphrase).
+
+def _strip_faq_prefixes(s: str) -> str:
+    return _norm_ws(_FAQ_PREFIX_RE.sub(" ", s or ""))
+
+
+def snap_verbatim_quote(quote: str, stored_texts: list[str], min_ratio: float = 0.90) -> tuple[str, bool]:
+    """B23/B26: Return exact source text if verbatim OR >= min_ratio similar full sentence from source.
+
+    Strips echoed FAQ Q:/FAQ A: prompt labels before matching. ALWAYS returns source text.
     """
-    nq = _norm_sub(quote)
+    cleaned_q = _strip_faq_prefixes(quote) if _FAQ_PREFIX_RE.search(quote or "") else (quote or "")
+    nq = _norm_sub(cleaned_q)
     if nq.endswith("…") or nq.endswith("..."):
         nq = nq.rstrip(".… ").strip()
     if not nq:
@@ -690,7 +703,7 @@ def snap_verbatim_quote(quote: str, stored_texts: list[str], min_ratio: float = 
                 pair = f"{sents[i]} {sents[i + 1]}"
                 if nq in _norm_sub(pair) and len(pair) <= 600:
                     return pair, True
-            return _norm_ws(quote), True
+            return _norm_ws(cleaned_q), True
 
     best_r = 0.0
     best_cand = ""
@@ -1229,3 +1242,228 @@ def evaluate_pre_llm(
     extras["surviving_count"] = len(surviving)
     extras["surviving_packets"] = surviving
     return "pass_to_llm", [], flags, extras
+
+
+# ---------------- B26: Technical failure codes (review, never reject) ----------------
+TECHNICAL_REVIEW_CODES = frozenset({
+    "tiny_quote",
+    "quote_not_verbatim",
+    "allergen_only",
+    "quote_missing_kw",
+    "incomplete_quote",
+})
+
+# ---------------- B24: Post-LLM code gate (non-overridable -> review) ----------------
+B24_URL_RE = re.compile(
+    r"(?:(?:^|[/\-_])(?:"
+    r"recipes?|recipe[-_]category|rezepte?|ricett[ae]|recetas?|recettes?|recept(?:y|en)?|przepisy?|tarif(?:ler|i)?|resept(?:er|it)?|"
+    r"catering|traiteur|partyservice|"
+    r"weddings?|wesel[ae]|komuni[a-z]*|hochzeit(?:en)?|matrimon(?:io|i)|bodas?|mariages?|bruiloft(?:en)?|casamentos?|"
+    r"conferences?|banquets?|events?|eventi|eventos|veranstaltungen|evenements?|wydarzenia|konferencje|tagung(?:en)?|"
+    r"private[-_]dining|specjalne[-_]menu|special[-_]events?|"
+    r"festive|christmas|xmas|noel|weihnacht(?:en|s)?|natale|navidad|ostern|pasqua|pascua|paques|sylwester|thanksgiving|valentine(?:s)?|halloween|"
+    r"local[-_](?:shops|eats|guide|dining)|eating[-_]out|eat[-_]out|things[-_]to[-_]do|sightseeing|area[-_]guide|nearby|where[-_]to[-_]eat|places[-_]to[-_]eat|"
+    r"blogs?|news|aktualnosci|actualites|notizie|noticias|neuigkeiten|nieuws|nyheter|uutiset|articles?|journal|magazine|stories|"
+    r"jobs?|careers?|karriere|vacancies|stellenangebote|empleo|lavora[-_]con[-_]noi|recrutement|"
+    r"denni[-_]menu|daily[-_]menu|tageskarte|menu[-_]del[-_](?:giorno|dia)|menu[-_]du[-_]jour|"
+    r"menu[-_]\d{1,2}[-_]\d{1,2}[-_]\d{2,4}|menu[-_]\d{4}[-_]\d{2}[-_]\d{2}|"
+    r"20(?:1\d|2[0-5])[-_](?:menu|carta|speisekarte)|menu[-_]20(?:1\d|2[0-5])"
+    r")(?:$|[/\-_.?#])"
+    r"|/\d{2,6}-[a-z0-9_\-]{8,}\.html?$)",
+    re.I,
+)
+
+B24_REVIEW_SIG_RE = re.compile(
+    r"(?:[\"”»’]\s*[—\-–|]?\s*[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ]{2,}\s+[A-ZÀ-ÖØ-Þ]\."
+    r"|\b(?:yelp|tripadvisor|google\s+reviews?|booking\.com\s+reviews?|expedia\s+reviews?|verified\s+guest|reviewed\s+by)\b)",
+    re.I,
+)
+
+B24_HOLIDAY_RE = re.compile(
+    r"\b(?:christmas|xmas|festive\s+(?:menu|afternoon|dining|season|package|feast)|"
+    r"new\s+year['’]?s\s+(?:eve|day|dinner|menu)|thanksgiving|"
+    r"easter\s+(?:menu|brunch|lunch|dinner|monday|sunday)|"
+    r"valentine['’]?s\s+(?:day|menu|dinner)|"
+    r"weihnachts(?:men[üu]|feier|essen)|men[uù]\s+d[ei]\s+(?:no[ëe]l|natale|navidad)|"
+    r"przyj[ęe]cie\s+komunijne|komunijn[aeoy]|sylwester)\b",
+    re.I,
+)
+
+B24_TEMPLATE_RE = re.compile(
+    r"(?:\[[^\]]{3,80}(?:gluten|sin\s+gluten|sans\s+gluten|senza\s+glutine|glutenfrei|vegan|vegetarian)[^\]]*\]"
+    r"|\blorem\s+ipsum\b)",
+    re.I,
+)
+
+
+def check_b24_post_llm_gate(
+    evidence_url: str,
+    heading_path: str,
+    quote: str,
+    full_context: str = "",
+) -> list[str]:
+    """B24: Non-overridable post-LLM code gate -> review.
+
+    Excludes /wp-content/uploads/ from URL path checks and never flags 6+ word slugs alone.
+    """
+    reasons: list[str] = []
+    if evidence_url:
+        try:
+            url_path = urllib.parse.urlparse(evidence_url).path.lower()
+        except Exception:
+            url_path = evidence_url.lower()
+        if url_path and "/wp-content/uploads/" not in url_path and B24_URL_RE.search(url_path):
+            reasons.append("b24_url")
+    sig_hay = f"{quote or ''} {full_context or ''}"
+    if sig_hay.strip() and B24_REVIEW_SIG_RE.search(sig_hay):
+        reasons.append("b24_review_sig")
+    hol_hay = f"{heading_path or ''} {quote or ''}"
+    if hol_hay.strip() and B24_HOLIDAY_RE.search(hol_hay):
+        reasons.append("b24_holiday")
+    if sig_hay.strip() and B24_TEMPLATE_RE.search(sig_hay):
+        reasons.append("b24_template")
+    return reasons
+
+
+# ---------------- B25: Identity, restaurant sub-entity & chain-branch gate (non-overridable -> review) ----------------
+B25_DINING_SUBENTITY_URL_RE = re.compile(
+    r"/(?:dining|culinary|restaurants?|ristorante|bars?|eat-and-drink)/[a-z0-9\-]{2,}",
+    re.I,
+)
+B25_RESTAURANT_LD_TYPES = frozenset({
+    "restaurant", "barorpub", "cafeorcoffeeshop", "bakery", "fastfoodrestaurant",
+})
+B25_STOP_NAME_TOKS = frozenset({
+    "hotel", "hotels", "hoteli", "hotell", "inn", "inns", "resort", "resorts", "spa",
+    "suites", "suite", "lodge", "hostel", "motel", "pension", "pensione", "gasthof",
+    "gasthaus", "genussgasthof", "landgasthof", "vitalhotel", "biohotel", "bio",
+    "boutique", "grand", "park", "city", "beach", "royal", "palace", "central", "plaza",
+    "villa", "villas", "casa", "residence", "apartments", "apartment", "rooms", "house",
+    "guesthouse", "bnb", "bed", "breakfast", "restaurant", "ristorante", "bar", "grille",
+    "grill", "cafe", "the", "and", "for", "with", "der", "die", "das", "und", "del",
+    "della", "les", "des", "los", "las", "san", "santa", "saint", "van", "von", "zum",
+    "zur", "b", "at", "in", "by", "of", "on", "de", "la", "le", "di", "da", "el",
+})
+B25_GENERIC_URL_SEGS = frozenset({
+    "about", "dining", "restaurant", "restaurants", "breakfast", "food", "menu", "menus",
+    "faq", "faqs", "services", "amenities", "rooms", "suites", "stay", "offers", "packages",
+    "info", "contact", "gallery", "wellness", "spa", "hotel", "hotels", "home", "page",
+    "pages", "en", "de", "fr", "it", "es", "nl", "pt", "pl", "sv", "cs", "tr", "uk", "us",
+    "wp-content", "uploads", "assets", "files", "media", "pdf", "pdfs", "en-us", "en-gb",
+})
+B25_STD_SUBPAGES = frozenset({
+    "faq", "faqs", "dining", "restaurant", "breakfast", "rooms", "services", "menu",
+    "menus", "food", "eat", "culinary", "stay", "info", "about",
+})
+_LOCALE_SEG_RE = re.compile(r"^[a-z]{2}(?:[-_][a-z]{2})?$", re.I)
+
+
+def check_b25_identity_gate(
+    hotel: dict[str, Any],
+    packets: list[EvidencePacket],
+    site_identity: dict[str, list[str]] | None = None,
+    evidence_url: str = "",
+    decision_by: str = "",
+) -> list[str]:
+    """B25: Non-overridable post-LLM identity & restaurant-subentity gate -> review.
+
+    Strictly checks titles + JSON-LD names/types + headings + URLs (NEVER nav/body clean_text).
+    Skipped for association_b13 decisions. Name/LD checks skipped on blocked-prior without site_identity.
+    """
+    if decision_by == "association_b13":
+        return []
+    reasons: list[str] = []
+    name = str(hotel.get("name") or "").strip()
+    city = str(hotel.get("city") or "").strip()
+    website = str(hotel.get("website") or "").strip()
+    has_lodging_word = bool(LODGING_WORDS_RE.search(name))
+
+    # (a) Restaurant/bar/grille-only name
+    if name and NON_LODGING_STRONG_RE.search(name) and not has_lodging_word:
+        reasons.append("b25_restaurant_name")
+
+    # (b) Dining sub-entity registered URL (e.g., /dining/crudo)
+    if website and not has_lodging_word:
+        try:
+            wpath = urllib.parse.urlparse(website).path.lower()
+        except Exception:
+            wpath = website.lower()
+        if B25_DINING_SUBENTITY_URL_RE.search(wpath):
+            reasons.append("b25_dining_subentity_url")
+
+    ident = site_identity if isinstance(site_identity, dict) else {}
+    has_ident = any(bool(ident.get(k)) for k in ("titles", "ld_names", "ld_types", "headings", "urls"))
+    skip_site_checks = bool(hotel.get("used_prior_blocked")) and not has_ident
+
+    if not skip_site_checks:
+        # (c) Restaurant-only JSON-LD types
+        ld_types = {str(t).lower() for t in (ident.get("ld_types") or [])}
+        for p in packets:
+            ld_types.update(str(t).lower() for t in (p.json_ld_types or []))
+        if (ld_types & B25_RESTAURANT_LD_TYPES) and not (ld_types & LODGING_LD_TYPES) and not has_lodging_word:
+            reasons.append("b25_restaurant_ld_only")
+
+        # (d) Distinctive hotel name tokens absent from site identity (titles + ld_names + urls + headings ONLY)
+        hay_parts: list[str] = []
+        for k in ("titles", "ld_names", "urls", "headings"):
+            hay_parts.extend(str(v) for v in (ident.get(k) or []) if v)
+        for p in packets:
+            if p.page_title:
+                hay_parts.append(p.page_title)
+            if p.page_url:
+                hay_parts.append(p.page_url)
+            if p.heading_path:
+                hay_parts.append(p.heading_path)
+        if name and hay_parts:
+            raw_hay = " ".join(hay_parts)
+            folded_hay = _fold_ascii(raw_hay)
+            compact_hay = folded_hay.replace(" ", "")
+            city_toks = set()
+            for cv in _city_variants(city):
+                city_toks.update(cv.split())
+            name_toks = [t for t in _fold_ascii(name).split() if len(t) >= 3]
+            dtoks = [t for t in name_toks if t not in B25_STOP_NAME_TOKS and t not in city_toks]
+            if dtoks and not any((t in folded_hay or t in compact_hay) for t in dtoks):
+                # Check structured address fallback (must match city AND distinctive street/name token if present)
+                addr_ok = False
+                addrs = hotel.get("site_addresses") or []
+                if isinstance(addrs, list) and addrs and city_toks:
+                    for a in addrs:
+                        if not isinstance(a, dict):
+                            continue
+                        aloc = _fold_ascii(str(a.get("locality") or ""))
+                        astreet = _fold_ascii(str(a.get("street") or ""))
+                        if aloc and any(ct in aloc for ct in city_toks) and any(dt in astreet for dt in dtoks):
+                            addr_ok = True
+                            break
+                if not addr_ok:
+                    reasons.append("b25_name_not_on_site")
+
+    # (e) Chain / multi-branch wrong branch path (e.g., carathotels.com/basel/faq/ for carat-hotel-rheingau.de)
+    ev_u = evidence_url or (packets[0].page_url if packets else "")
+    if website and ev_u:
+        try:
+            w_path = (urllib.parse.urlparse(website).path or "").strip("/")
+            e_segs_raw = [s for s in (urllib.parse.urlparse(ev_u).path or "").split("/") if s]
+        except Exception:
+            w_path, e_segs_raw = "", []
+        e_segs = [s.lower() for s in e_segs_raw]
+        while e_segs and _LOCALE_SEG_RE.match(e_segs[0]):
+            e_segs = e_segs[1:]
+        if (not w_path) and len(e_segs) >= 2:
+            seg1, seg2 = e_segs[0], e_segs[1].split(".")[0]
+            if seg1 not in B25_GENERIC_URL_SEGS and seg2 in B25_STD_SUBPAGES and not seg1.isdigit():
+                f_seg1 = _fold_ascii(seg1)
+                self_hay = _fold_ascii(f"{name} {city} {hotel.get('slug') or ''}")
+                if f_seg1 and f_seg1 not in self_hay and f_seg1.replace(" ", "") not in self_hay.replace(" ", ""):
+                    ev_title = packets[0].page_title if packets else ""
+                    ev_hay = _fold_ascii(f"{ev_u} {ev_title}")
+                    check_toks = [
+                        t for t in _fold_ascii(f"{name} {city}").split()
+                        if len(t) >= 3 and t not in B25_STOP_NAME_TOKS
+                    ]
+                    if check_toks and any(t not in ev_hay and t not in ev_hay.replace(" ", "") for t in check_toks):
+                        reasons.append(f"b25_chain_other_branch:{seg1}")
+
+    return reasons
+

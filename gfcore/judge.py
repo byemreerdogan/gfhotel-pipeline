@@ -28,6 +28,7 @@ from typing import Any
 import requests
 
 from gfcore.extract import EvidencePacket, packets_from_raw_snippets
+from gfcore.keywords import KW
 from gfcore.rules import (
     ALL_PAGE_KINDS,
     NEGATIVE_NO_OFFER_RE,
@@ -35,10 +36,14 @@ from gfcore.rules import (
     PUBLISHABLE_PAGE_KINDS,
     REJECT_PAGE_KINDS,
     REVIEW_PAGE_KINDS,
+    TECHNICAL_REVIEW_CODES,
     _domain_of,
     _has_pure_positive_gf,
+    _norm_sub,
     _own_domains,
     _reg_domain,
+    check_b24_post_llm_gate,
+    check_b25_identity_gate,
     collect_second_opinion_flags,
     enforce_cross_contamination,
     ensure_quote_has_kw,
@@ -80,6 +85,7 @@ Answer ALL structured questions separately for each item:
      * shampoo/cosmetics/pet food, unanswered FAQ questions, template/placeholder text, hacked/spam/parked pages,
      * generic food-culture, wedding/banquet-planning blog articles, third-person generic hotel/etiquette articles, or past-tense one-off community event recaps.
    - "unclear" if ambiguous or insufficient context.
+   - A hotel restaurant/breakfast menu marking specific dishes with 'GF', 'GFO', 'Gluten-Free', 'Sin gluten', 'Senza glutine', 'Sem glúten', or similar dietary legend/tags IS valid evidence: set offers_gf="yes", commitment="offers", evidence_type="menu_items".
    - IMPORTANT: If a hotel says "we are not a gluten-free kitchen / cannot guarantee zero cross-contamination / do not have a separate kitchen, HOWEVER we offer gluten-free bread/options or can adapt our dishes", then offers_gf="yes", commitment="offers" (or "on_request_yes"), cross_contamination="warning_stated", warning_quote=<exact warning sentence>. (This is distinct from "not suitable for celiacs", which is offers_gf="no", commitment="none", and distinct from "contact us to discuss", which is commitment="contact_only".)
 4. page_kind (pick the single best description of the evidence page):
    - "hotel_dining": this hotel's own regular restaurant, breakfast, dining, or menu page/PDF.
@@ -455,6 +461,17 @@ def _classify_llm_verdict(res: dict[str, Any]) -> tuple[str, list[str]]:
         rej_reasons.append("commitment:none")
     if ev not in OK_EVIDENCE_TYPES and ev != "unclear":
         rej_reasons.append(f"evidence_type:{ev}")
+    # B26: hotel menu explicitly classified as menu_items but model toggled offers_gf=no/commitment=none -> review
+    if (
+        ev == "menu_items"
+        and res.get("is_lodging") == "yes"
+        and res.get("is_this_hotel") == "yes"
+        and pk in PUBLISHABLE_PAGE_KINDS
+        and prov != "other_business"
+        and res.get("offers_gf") == "no"
+        and set(rej_reasons) <= {"offers_gf_no", "commitment:none"}
+    ):
+        return "review", ["menu_items_contradiction"]
     if rej_reasons:
         return "rejected", rej_reasons
 
@@ -557,6 +574,34 @@ def _packet_objs(item: dict[str, Any]) -> list[EvidencePacket]:
             page_title=str(item.get("site_title") or ""),
         )
     return []
+
+
+def _pick_evidence_packet(pkts: list[EvidencePacket], quote: str) -> EvidencePacket | None:
+    if not pkts:
+        return None
+    nq = _norm_sub(quote)[:60]
+    if nq:
+        for p in pkts:
+            if nq in _norm_sub(p.full_context_text()) or nq in _norm_sub(p.quote):
+                return p
+    return pkts[0]
+
+
+def _apply_b24_b25_gate(
+    it: dict[str, Any],
+    pkts: list[EvidencePacket],
+    quote: str,
+    decision_by: str,
+) -> list[str]:
+    ev_pkt = _pick_evidence_packet(pkts, quote)
+    ev_url = ev_pkt.page_url if ev_pkt else str(it.get("evidence_url") or "")
+    hpath = ev_pkt.heading_path if ev_pkt else ""
+    ctx = ev_pkt.full_context_text() if ev_pkt else ""
+    b24 = check_b24_post_llm_gate(ev_url, hpath, quote, ctx)
+    b25 = check_b25_identity_gate(
+        it, pkts, it.get("site_identity"), evidence_url=ev_url, decision_by=decision_by
+    )
+    return sorted(set(b24) | set(b25))
 
 
 def judge_items(
@@ -684,6 +729,31 @@ def judge_items(
                 continue
 
         if dec == "reject":
+            # B26 (§4.4): live blocked hotel failing ONLY tiny_quote keeps old checked date
+            if (
+                it.get("used_prior_blocked")
+                and set(rej_codes) == {"tiny_quote"}
+                and KW.search(str(it.get("prior_quote") or ""))
+            ):
+                _emit({
+                    "id": iid, "slug": it.get("slug", ""), "cohort": it.get("cohort", ""),
+                    "decision": "published", "by": "blocked_prior_b26", "reject_codes": [],
+                    "quote": str(it.get("prior_quote") or "").strip(),
+                    "evidence_url": str(it.get("evidence_url") or it.get("website") or ""),
+                    "checked": prior_checked,
+                    "used_prior_blocked": True,
+                    "drop_website": False,
+                    "reason": "Blocked live hotel with short prior quote preserved under old check date (B26)",
+                })
+                continue
+            # B26: technical failure codes emit review, never silent reject
+            if rej_codes and set(rej_codes) <= TECHNICAL_REVIEW_CODES:
+                _emit({
+                    "id": iid, "slug": it.get("slug", ""), "cohort": it.get("cohort", ""),
+                    "decision": "review", "by": "rules_technical", "reject_codes": rej_codes,
+                    "drop_website": bool(extras.get("drop_website")), "reason": ",".join(rej_codes),
+                })
+                continue
             _emit({
                 "id": iid, "slug": it.get("slug", ""), "cohort": it.get("cohort", ""),
                 "decision": "rejected", "by": "rules", "reject_codes": rej_codes,
@@ -756,11 +826,11 @@ def judge_items(
                     })
                     continue
 
-                # Hard post-LLM grounding failures for publish candidates
+                # Hard post-LLM grounding failures for publish candidates (B26: technical -> review)
                 if p_cls == "publish_candidate" and not ground["quote_verbatim"]:
                     _emit({
                         "id": iid, "slug": it.get("slug", ""), "cohort": it.get("cohort", ""),
-                        "decision": "rejected", "by": "verbatim_check", "reject_codes": ["quote_not_verbatim"],
+                        "decision": "review", "by": "verbatim_check", "reject_codes": ["quote_not_verbatim"],
                         "primary_model": prim_model, "primary": p_res, "flags": all_flags,
                         **meta, "drop_website": False,
                         "reason": "Quote did not appear verbatim or >=90% similar in stored page text",
@@ -796,26 +866,35 @@ def judge_items(
                     flagged_for_second.append((it, pkts, all_flags, p_res, prim_model))
                     continue
 
+                out_by = "primary"
+                out_codes = p_reasons
                 if p_cls == "publish_candidate":
-                    final_dec = "published"
+                    gate_codes = _apply_b24_b25_gate(it, pkts, ground["quote"], "primary")
+                    if gate_codes:
+                        final_dec = "review"
+                        out_by = "b24_b25_gate"
+                        out_codes = gate_codes
+                    else:
+                        final_dec = "published"
                 elif p_cls == "rejected":
                     final_dec = "rejected"
                 else:
                     final_dec = "review"
+                ev_pkt = _pick_evidence_packet(pkts, ground["quote"])
                 _emit({
                     "id": iid, "slug": it.get("slug", ""), "cohort": it.get("cohort", ""),
-                    "decision": final_dec, "by": "primary", "primary_model": prim_model,
-                    "second_model": "", "flags": all_flags, "reject_codes": p_reasons if final_dec != "published" else [],
+                    "decision": final_dec, "by": out_by, "primary_model": prim_model,
+                    "second_model": "", "flags": all_flags, "reject_codes": out_codes if final_dec != "published" else [],
                     "primary": p_res, **meta,
                     "quote": ground["quote"], "quote_verbatim": ground["quote_verbatim"],
                     "quote_has_kw": ground["quote_has_kw"],
                     "cc": ground["cc"], "warning_quote": ground["warning_quote"],
                     "scope": ground["scope"], "scope_proof": ground["scope_proof"],
-                    "evidence_url": pkts[0].page_url if pkts else "",
+                    "evidence_url": ev_pkt.page_url if ev_pkt else "",
                     "checked": str(it.get("prior_checked") or "") if it.get("used_prior_blocked") else datetime.date.today().isoformat(),
                     "used_prior_blocked": bool(it.get("used_prior_blocked")),
                     "drop_website": p_res.get("evidence_type") == "hacked_spam",
-                    "reason": str(p_res.get("reason") or (",".join(p_reasons))),
+                    "reason": str(p_res.get("reason") or (",".join(out_codes))),
                 })
 
         # Second opinion pass for flagged items (batch <= 5, distinct model!)
@@ -849,7 +928,7 @@ def judge_items(
                         elif p_cls == "publish_candidate" and s_cls == "publish_candidate":
                             locked_flags = sorted(NON_OVERRIDABLE_REVIEW_FLAGS & set(all_flags))
                             if not ground["quote_verbatim"]:
-                                final_dec = "rejected"
+                                final_dec = "review"
                                 cap_codes = ["quote_not_verbatim"]
                             elif not ground["quote_has_kw"]:
                                 final_dec = "review"
@@ -861,34 +940,40 @@ def judge_items(
                                 # B17 & B20: nearby_or_local_heading and country_mismatch CANNOT be overridden.
                                 final_dec = "review"
                                 cap_codes = locked_flags
-                            elif "external_domain" in all_flags:
-                                hname_low = str(it.get("name") or "").strip().lower()
-                                hay_parts: list[str] = []
-                                for p in pkts:
-                                    hay_parts.append(p.paragraph)
-                                    hay_parts.append(p.heading_path)
-                                    hay_parts.append(p.page_url)
-                                    if p.page_title.strip().lower() != hname_low:
-                                        hay_parts.append(p.page_title)
-                                hay = " ".join(hay_parts).lower()
-                                _ext_generic = {
-                                    "strandhotel", "meer", "grand", "park", "city", "beach", "royal",
-                                    "palace", "central", "plaza", "hotel", "inn", "resort", "spa",
-                                    "the", "and", "am", "von", "der", "des",
-                                }
-                                c_toks = [t for t in re.findall(r"[a-z0-9\u00c0-\u024f]{3,}", str(it.get("city") or "").lower())]
-                                c_set = set(c_toks)
-                                h_toks = [
-                                    t for t in re.findall(r"[a-z0-9\u00c0-\u024f]{3,}", hname_low)
-                                    if t not in _ext_generic and t not in c_set
-                                ]
-                                name_ok = bool(h_toks) and any(t in hay for t in h_toks)
-                                city_ok = (not c_toks) or any(t in hay for t in c_toks)
-                                final_dec = "published" if (name_ok and city_ok) else "review"
-                                if final_dec == "review":
-                                    cap_codes = ["external_domain"]
                             else:
-                                final_dec = "published"
+                                gate_codes = _apply_b24_b25_gate(it, pkts, ground["quote"], "primary+second")
+                                if gate_codes:
+                                    # B24 & B25: non-overridable code gate after both models agree
+                                    final_dec = "review"
+                                    cap_codes = gate_codes
+                                elif "external_domain" in all_flags:
+                                    hname_low = str(it.get("name") or "").strip().lower()
+                                    hay_parts: list[str] = []
+                                    for p in pkts:
+                                        hay_parts.append(p.paragraph)
+                                        hay_parts.append(p.heading_path)
+                                        hay_parts.append(p.page_url)
+                                        if p.page_title.strip().lower() != hname_low:
+                                            hay_parts.append(p.page_title)
+                                    hay = " ".join(hay_parts).lower()
+                                    _ext_generic = {
+                                        "strandhotel", "meer", "grand", "park", "city", "beach", "royal",
+                                        "palace", "central", "plaza", "hotel", "inn", "resort", "spa",
+                                        "the", "and", "am", "von", "der", "des",
+                                    }
+                                    c_toks = [t for t in re.findall(r"[a-z0-9\u00c0-\u024f]{3,}", str(it.get("city") or "").lower())]
+                                    c_set = set(c_toks)
+                                    h_toks = [
+                                        t for t in re.findall(r"[a-z0-9\u00c0-\u024f]{3,}", hname_low)
+                                        if t not in _ext_generic and t not in c_set
+                                    ]
+                                    name_ok = bool(h_toks) and any(t in hay for t in h_toks)
+                                    city_ok = (not c_toks) or any(t in hay for t in c_toks)
+                                    final_dec = "published" if (name_ok and city_ok) else "review"
+                                    if final_dec == "review":
+                                        cap_codes = ["external_domain"]
+                                else:
+                                    final_dec = "published"
                         elif p_cls == "rejected" and s_cls == "rejected":
                             final_dec = "rejected"
                             cap_codes = sorted(set(p_reasons) | set(s_reasons))
@@ -896,6 +981,7 @@ def judge_items(
                             final_dec = "review"
                             cap_codes = sorted(set(p_reasons) | set(s_reasons)) or ["model_disagreement"]
 
+                        ev_pkt = _pick_evidence_packet(pkts, ground["quote"])
                         _emit({
                             "id": iid, "slug": it.get("slug", ""), "cohort": it.get("cohort", ""),
                             "decision": final_dec, "by": "primary+second", "primary_model": prim_model,
@@ -906,7 +992,7 @@ def judge_items(
                             "quote_has_kw": ground["quote_has_kw"],
                             "cc": ground["cc"], "warning_quote": ground["warning_quote"],
                             "scope": ground["scope"], "scope_proof": ground["scope_proof"],
-                            "evidence_url": pkts[0].page_url if pkts else "",
+                            "evidence_url": ev_pkt.page_url if ev_pkt else "",
                             "checked": str(it.get("prior_checked") or "") if it.get("used_prior_blocked") else datetime.date.today().isoformat(),
                             "used_prior_blocked": bool(it.get("used_prior_blocked")),
                             "drop_website": (p_res.get("evidence_type") == "hacked_spam") or (s_res.get("evidence_type") == "hacked_spam"),

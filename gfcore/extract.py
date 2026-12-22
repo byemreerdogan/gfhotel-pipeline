@@ -145,6 +145,79 @@ def extract_site_addresses(site_record: SiteRecord, limit: int = 5) -> list[dict
     return out
 
 
+def _collect_ld_identity(obj: Any, names: list[str], seen_n: set[str], types: list[str], seen_t: set[str]) -> None:
+    if isinstance(obj, list):
+        for el in obj:
+            _collect_ld_identity(el, names, seen_n, types, seen_t)
+        return
+    if not isinstance(obj, dict):
+        return
+    raw_t = obj.get("@type")
+    vals_t = raw_t if isinstance(raw_t, list) else ([raw_t] if raw_t else [])
+    for v in vals_t:
+        s = str(v).strip()
+        low = s.lower()
+        if s and low not in seen_t:
+            seen_t.add(low)
+            types.append(s)
+    # Collect organization/lodging/entity names; skip breadcrumb item names to avoid nav noise
+    top_types = {str(v).strip().lower() for v in vals_t}
+    if "breadcrumblist" not in top_types and "listitem" not in top_types:
+        nm = obj.get("name")
+        if isinstance(nm, str):
+            snm = _norm_ws(nm)
+            if snm and snm.lower() not in seen_n:
+                seen_n.add(snm.lower())
+                names.append(snm)
+    if "@graph" in obj:
+        _collect_ld_identity(obj["@graph"], names, seen_n, types, seen_t)
+
+
+def extract_site_identity(site_record: SiteRecord) -> dict[str, list[str]]:
+    """Extract deduplicated site identity signals strictly from titles, JSON-LD names/types, headings, and URLs (B25).
+
+    Intentionally excludes nav/body clean_text so sister-property links in navigation bars never spoof identity.
+    """
+    titles: list[str] = []
+    seen_titles: set[str] = set()
+    ld_names: list[str] = []
+    seen_ld_names: set[str] = set()
+    ld_types: list[str] = []
+    seen_ld_types: set[str] = set()
+    headings: list[str] = []
+    seen_headings: set[str] = set()
+    urls: list[str] = []
+    seen_urls: set[str] = set()
+
+    for pg in site_record.pages:
+        if pg.outcome != "ok":
+            continue
+        t = _norm_ws(pg.title or "")
+        if t and t.lower() not in seen_titles:
+            seen_titles.add(t.lower())
+            titles.append(t)
+        for u in (pg.final_url, pg.url):
+            su = (u or "").strip()
+            if su and su.lower() not in seen_urls:
+                seen_urls.add(su.lower())
+                urls.append(su)
+        for obj in pg.json_ld or []:
+            _collect_ld_identity(obj, ld_names, seen_ld_names, ld_types, seen_ld_types)
+        for h in pg.headings or []:
+            sh = _norm_ws(str(h))
+            if sh and sh.lower() not in seen_headings:
+                seen_headings.add(sh.lower())
+                headings.append(sh)
+
+    return {
+        "titles": titles[:20],
+        "ld_names": ld_names[:20],
+        "ld_types": ld_types[:20],
+        "headings": headings[:40],
+        "urls": urls[:30],
+    }
+
+
 def has_lodging_signal(site_record: SiteRecord) -> tuple[bool, bool]:
     """Returns (has_lodging_ld, has_lodging_text)."""
     ld_types = {t.lower() for t in extract_json_ld_types(site_record)}
