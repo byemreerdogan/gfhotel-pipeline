@@ -8,6 +8,16 @@ on:
       shards: { description: "Model başına makine sayısı", default: "5" }
       parallel: { description: "Sunucu paralel slot", default: "4" }
       budget_min: { description: "Makine başına süre (dk)", default: "330" }
+      runner:
+        description: "legacy (validate_local.py) veya gfcore_local_judge (G14 Yol B)"
+        type: choice
+        options:
+          - legacy
+          - gfcore_local_judge
+        default: "legacy"
+      extra_recipient:
+        description: "Opsiyonel geçici age1... açık anahtarı"
+        default: ""
 permissions:
   contents: write
 env:
@@ -42,28 +52,47 @@ jobs:
       matrix: ${{ fromJson(needs.setup.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get install -y -qq age && pip install -q requests && nproc && free -g
+      - run: sudo apt-get install -y -qq age && pip install -q requests aiohttp selectolax pypdf && nproc && free -g
       - name: llama.cpp + model
         run: |
           docker pull -q ghcr.io/ggml-org/llama.cpp:server
           curl -sL "https://huggingface.co/${{ matrix.repo }}/resolve/main/${{ matrix.file }}" -o /tmp/model.gguf; ls -la /tmp/model.gguf
       - name: decrypt input
-        env: { INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}" }
+        env:
+          INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}"
+          RUNNER_MODE: "${{ inputs.runner || 'legacy' }}"
+          IN_FILE: "${{ inputs.input_file }}"
         run: |
           mkdir -p out; umask 077; printf '%s\n' "$INPUT_AGE_KEY" > /tmp/in.key
-          age -d -i /tmp/in.key "${{ inputs.input_file }}" | gunzip > out/input.jsonl; rm /tmp/in.key; wc -l out/input.jsonl; touch out/labels.jsonl
+          if [ "$RUNNER_MODE" = "gfcore_local_judge" ] && [ ! -f "$IN_FILE" ]; then
+            git fetch -q origin data:refs/remotes/origin/data
+            git show "origin/data:${IN_FILE}" | age -d -i /tmp/in.key | gunzip > out/input.jsonl
+          else
+            age -d -i /tmp/in.key "$IN_FILE" | gunzip > out/input.jsonl
+          fi
+          rm -f /tmp/in.key; wc -l out/input.jsonl; touch out/labels.jsonl
       - name: label
+        env:
+          RUNNER_MODE: "${{ inputs.runner || 'legacy' }}"
         run: |
           P=${{ inputs.parallel }}
           docker run -d --name ll -p 8080:8080 -v /tmp:/models ghcr.io/ggml-org/llama.cpp:server -m /models/model.gguf -t $(nproc) -c $((P*3072)) --parallel $P --jinja --host 0.0.0.0 --port 8080
-          for i in $(seq 1 150); do curl -s 127.0.0.1:8080/health | grep -q ok && break; sleep 2; done; docker logs ll 2>&1 | tail -5
-          python pipeline/validate_local.py out/input.jsonl out/labels.jsonl local-${{ matrix.name }} $P ${{ inputs.budget_min }} ${{ matrix.shard }} ${{ inputs.shards }}
+          for i in $(seq 1 150); do curl -s 127.0.0.1:8080/health | grep -q ok && break; sleep 2; done; docker logs ll 2>&1 | tail -8
+          if [ "$RUNNER_MODE" = "gfcore_local_judge" ]; then
+            python3 -m gfcore.local_judge --in out/input.jsonl --out out/labels.jsonl --model local-${{ matrix.name }} --parallel $P --budget-min ${{ inputs.budget_min }} --shard ${{ matrix.shard }} --shards ${{ inputs.shards }}
+          else
+            python pipeline/validate_local.py out/input.jsonl out/labels.jsonl local-${{ matrix.name }} $P ${{ inputs.budget_min }} ${{ matrix.shard }} ${{ inputs.shards }}
+          fi
           docker logs ll 2>&1 | grep -E "prompt eval time|eval time" | tail -4 || true
       - name: encrypt labels
         if: always()
+        env:
+          EXTRA_REC: "${{ inputs.extra_recipient }}"
         run: |
           mkdir -p enc; touch out/labels.jsonl; wc -l out/labels.jsonl
-          gzip -c out/labels.jsonl | age -r $AGE_RECIPIENT -r $INPUT_RECIPIENT -o enc/labels_local-${{ matrix.name }}_${{ matrix.shard }}.jsonl.gz.age
+          REC_ARGS=(-r "$AGE_RECIPIENT" -r "$INPUT_RECIPIENT")
+          if [ -n "$EXTRA_REC" ]; then REC_ARGS+=(-r "$EXTRA_REC"); fi
+          gzip -c out/labels.jsonl | age "${REC_ARGS[@]}" -o enc/labels_local-${{ matrix.name }}_${{ matrix.shard }}.jsonl.gz.age
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "labels-${{ matrix.name }}-${{ matrix.shard }}", path: enc/, retention-days: 5 }

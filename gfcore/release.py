@@ -526,6 +526,7 @@ def verify_g11_roundtrip(
         p1_img_diffs = 0
         p1_links_diffs = 0
         p1_img_shape_notes: collections.Counter[str] = collections.Counter()
+        p1_img_diff_reasons: collections.Counter[str] = collections.Counter()
         p1_links_key_notes: collections.Counter[str] = collections.Counter()
         p1_intra_dup_img_hotels = 0
 
@@ -557,6 +558,29 @@ def verify_g11_roundtrip(
                 p1_intra_dup_img_hotels += 1
             if not _exact_json_eq(exp_img_obj, p1_img_obj):
                 p1_img_diffs += 1
+                if isinstance(exp_img_obj, list) and isinstance(p1_img_obj, list):
+                    def _eu(el: Any) -> str:
+                        return str(el[0]).strip() if isinstance(el, list) and el else str(el).strip()
+
+                    e_map = {_eu(el): el for el in exp_img_obj}
+                    p_map = {_eu(el): el for el in p1_img_obj}
+                    if set(p_map.keys()) - set(e_map.keys()):
+                        p1_img_diff_reasons["extra_url"] += 1
+                    if set(e_map.keys()) - set(p_map.keys()):
+                        p1_img_diff_reasons["missing_url"] += 1
+                    if [_eu(el) for el in exp_img_obj] != [_eu(el) for el in p1_img_obj] and set(e_map.keys()) == set(p_map.keys()):
+                        p1_img_diff_reasons["order_mismatch"] += 1
+                    for u in set(e_map.keys()) & set(p_map.keys()):
+                        el, pl = e_map[u], p_map[u]
+                        if type(el) is not type(pl) or (isinstance(el, list) and isinstance(pl, list) and len(el) != len(pl)):
+                            p1_img_diff_reasons["fmt_mismatch"] += 1
+                        elif isinstance(el, list) and isinstance(pl, list):
+                            if len(el) >= 3 and (el[1] != pl[1] or el[2] != pl[2]):
+                                p1_img_diff_reasons["dim_mismatch"] += 1
+                            if len(el) >= 4 and el[3] != pl[3]:
+                                p1_img_diff_reasons["rank_mismatch"] += 1
+                else:
+                    p1_img_diff_reasons["type_mismatch"] += 1
                 if isinstance(exp_img_obj, list) and exp_img_obj:
                     e0 = exp_img_obj[0]
                     p1_img_shape_notes[f"live_{type(e0).__name__}_{len(e0) if isinstance(e0, list) else 0}"] += 1
@@ -651,6 +675,7 @@ def verify_g11_roundtrip(
                 "links_diffs": p1_links_diffs,
                 "intra_hotel_dup_img_hotels": p1_intra_dup_img_hotels,
                 "img_shape_notes": dict(p1_img_shape_notes),
+                "img_diff_reasons": dict(p1_img_diff_reasons),
                 "links_key_notes": dict(p1_links_key_notes),
             },
             "pass2_exclude_hidden": {

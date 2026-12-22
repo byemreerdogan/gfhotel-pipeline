@@ -85,15 +85,17 @@ def _parse_img_entry(entry: Any, idx: int) -> tuple[str, int | None, int | None,
 
 
 def backfill_photos_from_raw(conn: Any) -> int:
-    """Populate `photos` + raw tuple metadata from `hotels.raw_img_json` without clobbering audited status/rank."""
+    """Populate `photos` + raw tuple metadata from `hotels.raw_img_json` and remove orphan test-D1 rows."""
     touched = 0
-    rows = conn.execute(
-        "SELECT id, raw_img_json FROM hotels WHERE raw_img_json IS NOT NULL AND raw_img_json NOT IN ('', '[]', 'null')"
-    ).fetchall()
+    valid_keys: set[tuple[str, str]] = set()
+    rows = conn.execute("SELECT id, raw_img_json FROM hotels").fetchall()
     for r in rows:
         hid = str(r["id"])
+        raw = r["raw_img_json"]
+        if not raw or raw in ("", "[]", "null"):
+            continue
         try:
-            imgs = json.loads(r["raw_img_json"])
+            imgs = json.loads(raw)
         except Exception:
             continue
         if not isinstance(imgs, list):
@@ -103,6 +105,7 @@ def backfill_photos_from_raw(conn: Any) -> int:
             if not parsed:
                 continue
             u, w_val, h_val, rank_val, raw_rank, raw_fmt = parsed
+            valid_keys.add((hid, u))
             cur = conn.execute(
                 """INSERT INTO photos(hotel_id, url, width, height, status, cover_rank, raw_fmt, orig_idx, raw_rank, checked_at)
                    VALUES(?,?,?,?, 'pending', ?, ?, ?, ?, NULL)
@@ -115,6 +118,27 @@ def backfill_photos_from_raw(conn: Any) -> int:
                 (hid, u, w_val, h_val, rank_val, raw_fmt, idx, raw_rank),
             )
             touched += cur.rowcount
+
+    # Clean orphan test-D1 overlay rows (source_page IS NULL and not in hotel's raw_img_json)
+    orphan_ids: list[int] = []
+    orphan_hotels: set[str] = set()
+    for pr in conn.execute("SELECT id, hotel_id, url FROM photos WHERE source_page IS NULL"):
+        key = (str(pr["hotel_id"]), str(pr["url"] or "").strip())
+        if key not in valid_keys:
+            orphan_ids.append(int(pr["id"]))
+            orphan_hotels.add(key[0])
+    if orphan_ids:
+        for i in range(0, len(orphan_ids), 500):
+            batch = orphan_ids[i : i + 500]
+            ph = ",".join("?" for _ in batch)
+            conn.execute(f"DELETE FROM photos WHERE id IN ({ph})", batch)
+        for hid in orphan_hotels:
+            conn.execute(
+                """UPDATE checks SET status='pending', rule_no='c_cover_orphan_reset',
+                          detail='orphan_removed', checked_at=NULL
+                   WHERE hotel_id=? AND field='photos' AND rule_no='c_cover_audit'""",
+                (hid,),
+            )
     return touched
 
 

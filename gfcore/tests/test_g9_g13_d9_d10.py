@@ -376,6 +376,21 @@ def test_g10_g11_dirty_bits_exact_live_format_and_dry_run_verifier(tmp_path: Pat
     mconn.commit()
     mconn.close()
 
+    # Inject an orphan test-D1 photo (source_page IS NULL, not in raw_img_json) -> backfill cleans it & resets c_cover_audit!
+    from gfcore.photos import backfill_photos_from_raw
+
+    mconn = sqlite3.connect(str(master_db))
+    mconn.row_factory = sqlite3.Row
+    mconn.execute(
+        "INSERT INTO photos(hotel_id, url, width, height, status, cover_rank, checked_at) VALUES('h-001','https://test-only.example/orphan.jpg',640,480,'ok',0,'2026-12-20')"
+    )
+    mconn.execute("INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no) VALUES('h-001','photos','ok','c_cover_audit')")
+    backfill_photos_from_raw(mconn)
+    assert mconn.execute("SELECT COUNT(*) FROM photos WHERE hotel_id='h-001' AND url='https://test-only.example/orphan.jpg'").fetchone()[0] == 0
+    assert tuple(mconn.execute("SELECT status, rule_no FROM checks WHERE hotel_id='h-001' AND field='photos'").fetchone()) == ("pending", "c_cover_orphan_reset")
+    mconn.commit()
+    mconn.close()
+
     # G11 forced table roundtrip across ALL rows MUST report ok=True, 0 unexpected diffs, 0 flag diffs!
     g11 = verify_g11_roundtrip(str(master_db), str(live_db))
     assert g11["ok"] is True, g11
@@ -513,6 +528,7 @@ def test_g13_evidence_first_gate_dup_url_ban_and_3x3_contact_sheet(tmp_path: Pat
     conn.execute("INSERT INTO photos(hotel_id, url, width, height, status, cover_rank) VALUES('h-009','https://hotel9.it/own.jpg',800,600,'pending',1)")
     conn.execute("INSERT INTO photos(hotel_id, url, width, height, status, cover_rank) VALUES('h-010','https://cdn.example/stock.jpg',800,600,'ok',0)")
     conn.execute("INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no) VALUES('h-009','photos','ok','c_cover_audit')")
+    conn.execute("UPDATE photos SET source_page='live_fixture'")
     conn.commit()
     conn.close()
 
@@ -585,5 +601,39 @@ def test_g13_evidence_first_gate_dup_url_ban_and_3x3_contact_sheet(tmp_path: Pat
     assert conn.execute("SELECT status, cover_rank FROM photos WHERE hotel_id='h-000' AND url='https://hotel0.it/alt0.jpg'").fetchone() == ("ok", 0)
     assert conn.execute("SELECT status FROM photos WHERE hotel_id='h-000' AND url='https://hotel0.it/unique0.jpg'").fetchone()[0] == "hide"
     conn.close()
+
+
+def test_g14_local_judge_schema_and_single_call(monkeypatch: pytest.MonkeyPatch) -> None:
+    import json
+
+    import gfcore.local_judge as lj
+
+    assert lj.SINGLE_JSON_SCHEMA["type"] == "object"
+    assert lj.SINGLE_JSON_SCHEMA["properties"]["scope"]["type"] == "array"
+    assert "id" in lj.SINGLE_JSON_SCHEMA["required"]
+
+    seen: list[dict[str, Any]] = []
+
+    class _Resp:
+        status_code = 200
+
+        def json(self) -> dict[str, Any]:
+            return {
+                "choices": [
+                    {"message": {"content": '<|thought|>ok<|/thought|>' + json.dumps(_ok_verdict("loc1"))}}
+                ]
+            }
+
+    def _fake_post(url: str, json: dict[str, Any] | None = None, timeout: int = 300) -> _Resp:
+        seen.append(json or {})
+        return _Resp()
+
+    monkeypatch.setattr(lj.requests, "post", _fake_post)
+    obj, st = lj.call_local_one(_make_item("loc1"), "local-gemma4-e4b", url="http://127.0.0.1:8080/v1/chat/completions")
+    assert st == "ok" and obj is not None and obj["id"] == "loc1" and obj["offers_gf"] == "yes"
+    assert seen[0]["temperature"] == 0
+    assert seen[0]["chat_template_kwargs"] == {"enable_thinking": False}
+    assert seen[0]["response_format"]["json_schema"]["schema"]["type"] == "object"
+
 
 

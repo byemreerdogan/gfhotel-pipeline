@@ -627,50 +627,67 @@ def _import_cover_progress(
                 continue
             if st in ("ok", "kept_on_second_check"):
                 u = str(rec.get("old_url") or "")
+                matched = 0
                 if u:
-                    conn.execute(
-                        """INSERT OR REPLACE INTO photos(hotel_id, url, photo_class, status, cover_rank, checked_at)
-                           VALUES(?,?,?,?,?,?)""",
-                        (hid, u, str(rec.get("cat") or rec.get("p2_cat") or "hotel"), "ok", 0, now),
+                    cur = conn.execute(
+                        """UPDATE photos SET photo_class=?, status='ok', cover_rank=0, checked_at=?
+                           WHERE hotel_id=? AND url=?""",
+                        (str(rec.get("cat") or rec.get("p2_cat") or "hotel"), now, hid, u),
                     )
-                conn.execute(
-                    """INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at)
-                       VALUES(?,?,?,?,?,?)""",
-                    (hid, "photos", "ok", "c_cover_audit", st, now),
-                )
+                    matched += cur.rowcount
+                if matched > 0:
+                    conn.execute(
+                        """INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at)
+                           VALUES(?,?,?,?,?,?)""",
+                        (hid, "photos", "ok", "c_cover_audit", st, now),
+                    )
+                else:
+                    continue
             elif st == "reordered":
                 old_u = str(rec.get("old_url") or "")
                 new_u = str(rec.get("new_url") or "")
+                matched = 0
                 if old_u:
-                    conn.execute(
-                        """INSERT OR REPLACE INTO photos(hotel_id, url, photo_class, status, cover_rank, checked_at)
-                           VALUES(?,?,?,?,?,?)""",
-                        (hid, old_u, str(rec.get("old_cat") or "bad"), "hide", 99, now),
+                    cur = conn.execute(
+                        """UPDATE photos SET photo_class=?, status='hide', cover_rank=99, checked_at=?
+                           WHERE hotel_id=? AND url=?""",
+                        (str(rec.get("old_cat") or "bad"), now, hid, old_u),
                     )
+                    matched += cur.rowcount
                 if new_u:
-                    conn.execute(
-                        """INSERT OR REPLACE INTO photos(hotel_id, url, width, height, photo_class, status, cover_rank, checked_at)
-                           VALUES(?,?,?,?,?,?,?,?)""",
-                        (hid, new_u, rec.get("new_w"), rec.get("new_h"), str(rec.get("new_cat") or "hotel"), "ok", 0, now),
+                    cur = conn.execute(
+                        """UPDATE photos SET width=COALESCE(width, ?), height=COALESCE(height, ?),
+                                  photo_class=?, status='ok', cover_rank=0, checked_at=?
+                           WHERE hotel_id=? AND url=?""",
+                        (rec.get("new_w"), rec.get("new_h"), str(rec.get("new_cat") or "hotel"), now, hid, new_u),
                     )
-                conn.execute(
-                    """INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at)
-                       VALUES(?,?,?,?,?,?)""",
-                    (hid, "photos", "ok", "c_cover_audit", "reordered", now),
-                )
+                    matched += cur.rowcount
+                if matched > 0:
+                    conn.execute(
+                        """INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at)
+                           VALUES(?,?,?,?,?,?)""",
+                        (hid, "photos", "ok", "c_cover_audit", "reordered", now),
+                    )
+                else:
+                    continue
             elif st == "no_good":
                 old_u = str(rec.get("old_url") or "")
+                matched = 0
                 if old_u:
-                    conn.execute(
-                        """INSERT OR REPLACE INTO photos(hotel_id, url, photo_class, status, cover_rank, checked_at)
-                           VALUES(?,?,?,?,?,?)""",
-                        (hid, old_u, str(rec.get("old_cat") or "bad"), "hide", 99, now),
+                    cur = conn.execute(
+                        """UPDATE photos SET photo_class=?, status='hide', cover_rank=99, checked_at=?
+                           WHERE hotel_id=? AND url=?""",
+                        (str(rec.get("old_cat") or "bad"), now, hid, old_u),
                     )
-                conn.execute(
-                    """INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at)
-                       VALUES(?,?,?,?,?,?)""",
-                    (hid, "photos", "hide", "c_cover_audit", "no_good", now),
-                )
+                    matched += cur.rowcount
+                if matched > 0:
+                    conn.execute(
+                        """INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at)
+                           VALUES(?,?,?,?,?,?)""",
+                        (hid, "photos", "hide", "c_cover_audit", "no_good", now),
+                    )
+                else:
+                    continue
             elif st == "cover_unreachable":
                 conn.execute(
                     """INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at)
