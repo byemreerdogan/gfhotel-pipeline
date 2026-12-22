@@ -32,6 +32,10 @@ LODGING_TEXT_RE = re.compile(
 SENT_SPLIT_RE = re.compile(r"(?<=[.!?…。！？])\s+(?=[A-ZÀ-ÖØ-Þ0-9\"'“„«(\u3040-\u9fff\uac00-\ud7af])|\n+")
 MIN_QUOTE_CHARS = 20
 MAX_PACKETS = 5
+STANDALONE_DISTANCE_RE = re.compile(
+    r"^(?:approx\.?\s*|about\s*|~\s*)?\d+(?:[.,]\d+)?\s*(?:km|mi|miles?|kilomet(?:er|re)s?|m|كم)\s*(?:away)?$",
+    re.I,
+)
 
 
 @dataclass
@@ -54,6 +58,7 @@ class EvidencePacket:
     is_pdf: bool = False
     json_ld_types: list[str] = field(default_factory=list)
     lodging_text_signal: bool = False
+    nearby_distance_signal: bool = False
 
     def full_context_text(self) -> str:
         parts = [self.heading_path, self.faq_question, self.faq_answer, self.prev_paragraph, self.paragraph, self.next_paragraph]
@@ -64,7 +69,8 @@ class EvidencePacket:
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> "EvidencePacket":
-        return cls(**d)
+        allowed = set(cls.__dataclass_fields__.keys())
+        return cls(**{k: v for k, v in d.items() if k in allowed})
 
 
 def _sha256(s: str) -> str:
@@ -87,6 +93,56 @@ def extract_json_ld_types(site_record: SiteRecord) -> list[str]:
                     seen.add(low)
                     types.append(s)
     return types
+
+
+def extract_site_addresses(site_record: SiteRecord, limit: int = 5) -> list[dict[str, str]]:
+    """Extract deduplicated JSON-LD PostalAddress objects from fetched pages (B20)."""
+    out: list[dict[str, str]] = []
+    seen: set[tuple[str, str, str]] = set()
+    for pg in site_record.pages:
+        if pg.outcome != "ok":
+            continue
+        for obj in pg.json_ld or []:
+            if not isinstance(obj, dict):
+                continue
+            raw_t = obj.get("@type")
+            parent_type = str(raw_t[0] if isinstance(raw_t, list) and raw_t else (raw_t or "")).strip()
+            addr = obj.get("address")
+            if isinstance(addr, list):
+                addr_list = addr
+            elif addr:
+                addr_list = [addr]
+            else:
+                continue
+            for a in addr_list:
+                if isinstance(a, dict):
+                    rec = {
+                        "locality": _norm_ws(str(a.get("addressLocality") or "")),
+                        "region": _norm_ws(str(a.get("addressRegion") or "")),
+                        "country": _norm_ws(str(a.get("addressCountry") or "")),
+                        "street": _norm_ws(str(a.get("streetAddress") or "")),
+                        "parent_type": parent_type,
+                    }
+                elif isinstance(a, str) and a.strip():
+                    rec = {
+                        "locality": "",
+                        "region": "",
+                        "country": "",
+                        "street": _norm_ws(a)[:200],
+                        "parent_type": parent_type,
+                    }
+                else:
+                    continue
+                if not any((rec["locality"], rec["country"], rec["street"])):
+                    continue
+                key = (rec["locality"].lower(), rec["country"].lower(), rec["street"].lower()[:60])
+                if key in seen:
+                    continue
+                seen.add(key)
+                out.append(rec)
+                if len(out) >= limit:
+                    return out
+    return out
 
 
 def has_lodging_signal(site_record: SiteRecord) -> tuple[bool, bool]:
@@ -258,6 +314,10 @@ def build_evidence_packets(
 
             prev_p = _norm_ws(blocks[idx - 1].get("text", ""))[:500] if idx > 0 else ""
             next_p = _norm_ws(blocks[idx + 1].get("text", ""))[:500] if idx + 1 < len(blocks) else ""
+            nearby_dist = any(
+                j != idx and STANDALONE_DISTANCE_RE.match(_norm_ws(blocks[j].get("text") or ""))
+                for j in range(max(0, idx - 5), min(len(blocks), idx + 6))
+            )
 
             # Pair question heading / <dt> / <summary> with following answer block (B1).
             if not faq_q and (tag in ("dt", "summary") or txt.rstrip().endswith("?")):
@@ -300,6 +360,7 @@ def build_evidence_packets(
                 is_pdf=pg.is_pdf,
                 json_ld_types=ld_types,
                 lodging_text_signal=lodging_any,
+                nearby_distance_signal=nearby_dist,
             )
             pkt.strength = round(_score_packet(pkt, cc), 2)
             packets.append(pkt)

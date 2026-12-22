@@ -265,6 +265,57 @@ def _should_fetch_evidence(ev_url: str, home_url: str) -> bool:
     return False
 
 
+_MULTI_PROP_RE = re.compile(
+    r"^(?:/[a-z]{2}(?:[-_][a-z]{2})?)?"
+    r"(/(?:obiekt|obiekty|noclegi|hotel|hotels|hoteles|hotelli|alberghi|property|properties|"
+    r"listing|listings|place|places|establecimientos|venues|accommodations?|unterkunft|"
+    r"hebergement|alloggi|alojamiento|locations|resorts|inns|pubs|vara-hotell|vara-pubar)/)"
+    r"(\d+/[a-z0-9_\-]+|\d+|[a-z0-9_\-]{3,})(?:/|$)",
+    re.I,
+)
+
+
+def multi_property_prefix(url: str) -> tuple[str, str]:
+    """Return (root_section, property_prefix) normalized without locale segment (B20).
+
+    Example:
+      http://holiday.pl/obiekt/781/noclegi_u_adama/ -> ('/obiekt/', '/obiekt/781/noclegi_u_adama')
+      https://chain.com/es/hotel/hotel-alpha/dining -> ('/hotel/', '/hotel/hotel-alpha')
+    Returns ('', '') when URL is not a multi-property path.
+    """
+    try:
+        pth = urllib.parse.urlparse(url or "").path.lower()
+    except Exception:
+        return "", ""
+    if not pth or pth == "/":
+        return "", ""
+    m = _MULTI_PROP_RE.match(pth)
+    if not m:
+        return "", ""
+    root = m.group(1).lower()
+    prop_seg = m.group(2).lower().rstrip("/")
+    # Ignore pure locale/category/single-hotel page tokens that aren't specific properties
+    _generic_mp = {
+        "all", "en", "es", "de", "fr", "it", "pt", "nl", "pl", "sv", "no", "da", "fi",
+        "cs", "sk", "hu", "el", "tr", "ru", "ja", "zh", "ko", "ar",
+        "index", "search", "overview", "list",
+        "travel", "hotel-information", "home", "welcome", "willkommen", "about", "info",
+        "dining", "restaurant", "restaurants", "breakfast", "food", "menu",
+        "rooms", "suites", "zimmer", "chambres", "habitaciones", "camere",
+        "faq", "faqs", "contact", "kontakt", "contacto", "contatti",
+        "services", "facilities", "amenities", "spa", "wellness",
+        "offers", "deals", "booking", "book", "reservations",
+        "gallery", "photos", "location", "map",
+        "events", "meetings", "weddings", "reviews", "blog", "news", "careers", "jobs",
+    }
+    if prop_seg in _generic_mp:
+        return "", ""
+    # For numeric ID + slug portals (e.g., /obiekt/781/slug), match on numeric ID root '/obiekt/781'
+    if "/" in prop_seg and prop_seg.split("/", 1)[0].isdigit():
+        prop_seg = prop_seg.split("/", 1)[0]
+    return root, root + prop_seg
+
+
 def _origin_of(url: str) -> str:
     p = urllib.parse.urlparse(url)
     return f"{p.scheme}://{p.netloc}"
@@ -1318,8 +1369,18 @@ async def fetch_site(
                 allow_spa=allow_spa,
             )
 
+    home_mp_root, home_mp_prop = multi_property_prefix(home_url)
+
+    def _is_sibling_property(lu: str) -> bool:
+        if not home_mp_root:
+            return False
+        l_root, l_prop = multi_property_prefix(lu)
+        return bool(l_root and l_root == home_mp_root and l_prop != home_mp_prop)
+
     def _collect_links(found: list[tuple[str, str]]) -> None:
         for lu, anchor in found:
+            if _is_sibling_property(lu):
+                continue
             if re.search(r"\.pdf(?:\?|$)", lu, re.I):
                 if PDF_PRI.search(lu) or PDF_PRI.search(anchor):
                     pdf_links.append((lu, anchor))

@@ -275,6 +275,7 @@ def test_judge_disagreement_and_hallucinated_quote(monkeypatch: pytest.MonkeyPat
         if "id=h1" in text:
             out.append({
                 "id": "h1", "is_lodging": "yes", "is_this_hotel": "yes", "offers_gf": "yes",
+                "page_kind": "hotel_dining", "provider": "this_hotel", "commitment": "offers", "location_match": "yes",
                 "evidence_type": "official_statement", "quote": "Completely invented quote not in page text.",
                 "warning_quote": "", "cross_contamination": "not_mentioned", "scope": ["breakfast"], "reason": "ok",
             })
@@ -282,6 +283,8 @@ def test_judge_disagreement_and_hallucinated_quote(monkeypatch: pytest.MonkeyPat
             verdict = "yes" if "lite" in model else "no"
             out.append({
                 "id": "h2", "is_lodging": "yes", "is_this_hotel": "yes", "offers_gf": verdict,
+                "page_kind": "hotel_dining", "provider": "this_hotel" if verdict == "yes" else "other_business",
+                "commitment": "offers" if verdict == "yes" else "none", "location_match": "yes",
                 "evidence_type": "official_statement" if verdict == "yes" else "other_place",
                 "quote": "We serve gluten-free breakfast options for guests every morning.",
                 "warning_quote": "", "cross_contamination": "not_mentioned", "scope": ["breakfast"], "reason": "check",
@@ -289,6 +292,7 @@ def test_judge_disagreement_and_hallucinated_quote(monkeypatch: pytest.MonkeyPat
         if "id=h3" in text:
             out.append({
                 "id": "h3", "is_lodging": "yes", "is_this_hotel": "yes", "offers_gf": "yes",
+                "page_kind": "hotel_dining", "provider": "this_hotel", "commitment": "on_request_yes", "location_match": "yes",
                 "evidence_type": "official_statement",
                 "quote": "We offer gluten-free breakfast daily upon request at Hotel Sole.",
                 "warning_quote": "", "cross_contamination": "not_mentioned", "scope": ["breakfast", "dedicated_gf_kitchen"], "reason": "clear",
@@ -549,6 +553,7 @@ def test_stage2_v3_regressions_and_windowing(monkeypatch: pytest.MonkeyPatch) ->
     def fake_yes(model: str, api_key: str, text: str, backoff_base: float = 2.0) -> tuple[Any, str]:
         return [{
             "id": "ext1", "is_lodging": "yes", "is_this_hotel": "yes", "offers_gf": "yes",
+            "page_kind": "hotel_dining", "provider": "this_hotel", "commitment": "offers", "location_match": "yes",
             "evidence_type": "official_statement", "quote": "Gluten-free bread alternatives are always in stock.",
             "warning_quote": "", "cross_contamination": "not_mentioned", "scope": ["breakfast"], "reason": "ok",
         }], "ok"
@@ -593,6 +598,7 @@ def test_stage2_v4_surviving_packets_and_remaining_traps(monkeypatch: pytest.Mon
         seen_prompts.append(text)
         return [{
             "id": "mix1", "is_lodging": "yes", "is_this_hotel": "yes", "offers_gf": "yes",
+            "page_kind": "hotel_dining", "provider": "this_hotel", "commitment": "on_request_yes", "location_match": "yes",
             "evidence_type": "official_statement",
             "quote": "We offer dedicated gluten-free breakfast rolls and bread on request.",
             "warning_quote": "", "cross_contamination": "not_mentioned",
@@ -653,6 +659,521 @@ def test_stage2_v4_surviving_packets_and_remaining_traps(monkeypatch: pytest.Mon
             [_pkt(txt, url=u)],
         )
         assert dec == "reject" and ({"blog_or_event_url", "generic_article"} & set(codes)), f"Missed {u}: {codes}"
+
+
+def _base_llm_res(item_id: str, quote: str, **overrides: Any) -> dict[str, Any]:
+    res: dict[str, Any] = {
+        "id": item_id,
+        "is_lodging": "yes",
+        "is_this_hotel": "yes",
+        "offers_gf": "yes",
+        "page_kind": "hotel_dining",
+        "provider": "this_hotel",
+        "commitment": "offers",
+        "location_match": "yes",
+        "evidence_type": "official_statement",
+        "quote": quote,
+        "warning_quote": "",
+        "cross_contamination": "not_mentioned",
+        "scope": ["breakfast"],
+        "reason": "test",
+    }
+    res.update(overrides)
+    return res
+
+
+def test_b16_page_kind_all_12_types(monkeypatch: pytest.MonkeyPatch) -> None:
+    import gfcore.judge as jmod
+    from gfcore.rules import ALL_PAGE_KINDS, PUBLISHABLE_PAGE_KINDS, REJECT_PAGE_KINDS, REVIEW_PAGE_KINDS
+
+    assert len(ALL_PAGE_KINDS) == 12
+    # Two distinct realistic scenarios per page_kind (24 total checks)
+    cases: dict[str, list[tuple[str, str]]] = {
+        "hotel_dining": [
+            ("Our main restaurant serves dedicated gluten-free pasta and bread daily.", "https://hotel.example/dining"),
+            ("Gluten-free breakfast rolls and cereals are offered every morning.", "https://hotel.example/breakfast-menu"),
+        ],
+        "faq": [
+            ("Yes, we offer gluten-free breakfast items upon advance request.", "https://hotel.example/faq"),
+            ("Gluten-free meals are prepared in our kitchen with advance notice.", "https://hotel.example/questions"),
+        ],
+        "services": [
+            ("Hotel services include gluten-free breakfast and dinner options daily.", "https://hotel.example/services"),
+            ("Our guest amenities include certified gluten-free breakfast options.", "https://hotel.example/about"),
+        ],
+        "rooms": [
+            ("All room packages include daily breakfast with gluten-free bread.", "https://hotel.example/rooms"),
+            ("Deluxe suites include complimentary gluten-free breakfast options.", "https://hotel.example/suites"),
+        ],
+        "job": [
+            ("Seeking a breakfast chef experienced in gluten-free meal preparation.", "https://hotel.example/team-openings"),
+            ("Join our kitchen staff; familiarity with celiac-safe menus is a plus.", "https://hotel.example/work-with-us"),
+        ],
+        "one_off_event": [
+            ("Our special Christmas dinner menu features gluten-free dessert choices.", "https://hotel.example/christmas-dinner-menu"),
+            ("Guests enjoyed gluten-free appetizers at last year's charity gala.", "https://hotel.example/annual-gala"),
+        ],
+        "article": [
+            ("Travel tips: how hotels prepare gluten-free dishes for travelers.", "https://hotel.example/magazine/gf-tips"),
+            ("A seasonal essay about regional wheat and gluten-free traditions.", "https://hotel.example/journal/baking"),
+        ],
+        "nearby_guide": [
+            ("Downtown cafe serves excellent gluten-free bagels and pastries daily.", "https://hotel.example/explore-town"),
+            ("Try the bistro down the street for great gluten-free pizza options.", "https://hotel.example/area-favorites"),
+        ],
+        "other_property": [
+            ("Our sister property in another city offers gluten-free brunch daily.", "https://hotel.example/sister-hotels"),
+            ("Visit our mountain branch for a full gluten-free tasting menu.", "https://hotel.example/branches/alpine"),
+        ],
+        "template": [
+            ("Standard placeholder text for gluten-free breakfast description.", "https://hotel.example/sample"),
+            ("Auto-filled summary mentioning gluten-free options at this property.", "https://hotel.example/overview"),
+        ],
+        "guest_review": [
+            ("Wonderful morning spread with fresh gluten-free toast and fruit.", "https://hotel.example/guest-impressions"),
+            ("Fresh gluten-free bread served at breakfast, great hospitality.", "https://hotel.example/guest-notes"),
+        ],
+        "directory": [
+            ("Browse dozens of properties across the region offering gluten-free food.", "https://hotel.example/listings"),
+            ("Region catalog highlighting hotels with gluten-free breakfast menus.", "https://hotel.example/catalog"),
+        ],
+    }
+    assert set(cases.keys()) == set(ALL_PAGE_KINDS)
+
+    # Also verify career URL segments are deterministically rejected before LLM (B16)
+    for bad_job_url in (
+        "https://hotel.example/jobs/chef/",
+        "https://hotel.example/careers/kitchen",
+        "https://hotel.example/karriere/koch",
+        "https://hotel.example/vacancies/",
+        "https://hotel.example/stellenangebote/service",
+        "https://hotel.example/empleo/cocina",
+        "https://hotel.example/lavora-con-noi/",
+        "https://hotel.example/recrutement/",
+    ):
+        dec, codes, _, _ = evaluate_pre_llm(
+            {"name": "Hotel Test", "website": "https://hotel.example"},
+            [_pkt("We offer gluten-free meals.", url=bad_job_url)],
+        )
+        assert dec == "reject" and "blog_or_event_url" in codes, f"Job URL leaked: {bad_job_url}"
+
+    for pk, examples in cases.items():
+        expected = "published" if pk in PUBLISHABLE_PAGE_KINDS else ("review" if pk in REVIEW_PAGE_KINDS else "rejected")
+        assert pk in PUBLISHABLE_PAGE_KINDS or pk in REVIEW_PAGE_KINDS or pk in REJECT_PAGE_KINDS
+        for idx, (txt, url) in enumerate(examples):
+            iid = f"{pk}_{idx}"
+
+            def _make_fake(target_id: str, target_pk: str, target_q: str):
+                def _fake(model: str, api_key: str, prompt: str, backoff_base: float = 2.0) -> tuple[Any, str]:
+                    return [_base_llm_res(target_id, target_q, page_kind=target_pk)], "ok"
+                return _fake
+
+            monkeypatch.setattr(jmod, "_call_model_json", _make_fake(iid, pk, txt))
+            pool = JudgePool("dummy", ["gemini-3.5-flash-lite", "gemini-3.5-flash"], call_gap=0.0)
+            recs, st = judge_items(
+                [{
+                    "id": iid, "slug": iid, "name": "Hotel Example", "city": "Rome",
+                    "country_code": "IT", "website": "https://hotel.example",
+                    "packets": [_pkt(txt, url=url, title="Hotel Example").to_dict()],
+                }],
+                pool,
+            )
+            assert st == "done"
+            assert recs[0]["decision"] == expected, f"page_kind={pk}#{idx}: expected {expected}, got {recs[0]}"
+            assert recs[0]["page_kind"] == pk
+
+
+def test_b17_provider_neighbor_distance_and_non_overridable_nearby(monkeypatch: pytest.MonkeyPatch) -> None:
+    import gfcore.judge as jmod
+
+    # 1. Neighbor standalone distance within ±5 blocks (like chain dining cards) triggers nearby_distance_signal
+    html = """
+    <html><head><title>Chain Hotel Dining</title></head><body>
+    <h1>Dining</h1>
+    <p>Five Loaves Cafe</p>
+    <p>Fresh breakfast sandwiches and gluten-free bread options daily.</p>
+    <p>Open 7am to 3pm</p>
+    <p>Casual cafe</p>
+    <p>4.2 Miles</p>
+    </body></html>
+    """
+    sr = _site_from_html(html, url="https://chain.example/hotel-a/dining", cc="US")
+    pkts = build_evidence_packets(sr)
+    assert pkts and any(p.nearby_distance_signal for p in pkts)
+    dec, codes, _, _ = evaluate_pre_llm({"name": "Chain Hotel", "website": "https://chain.example/hotel-a"}, pkts)
+    assert dec == "reject" and "nearby_distance" in codes
+
+    # 2. Metric standalone distance (0.2 KM) also caught
+    html_km = """
+    <html><head><title>Hotel Dining</title></head><body>
+    <p>Corner Bistro</p>
+    <p>Serves pizza and gluten-free pasta.</p>
+    <p>0.2 KM</p>
+    </body></html>
+    """
+    sr_km = _site_from_html(html_km, url="https://chain.example/hotel-b/dining", cc="IT")
+    pkts_km = build_evidence_packets(sr_km)
+    assert pkts_km and any(p.nearby_distance_signal for p in pkts_km)
+    dec_km, codes_km, _, _ = evaluate_pre_llm({"name": "Hotel B", "website": "https://chain.example/hotel-b"}, pkts_km)
+    assert dec_km == "reject" and "nearby_distance" in codes_km
+
+    # 3. Benign "What extra services do they offer?" must NOT trigger nearby_or_local_heading
+    clean_flags = collect_second_opinion_flags(
+        {"name": "Hotel Calm", "city": "Rome", "website": "https://hotelcalm.it"},
+        [_pkt("What extra services do they offer? We offer gluten-free breakfast daily.", url="https://hotelcalm.it/faq", title="Hotel Calm Rome")],
+    )
+    assert "nearby_or_local_heading" not in clean_flags
+
+    # 4. provider="other_business" -> rejected; provider="unclear" -> review
+    for prov, expected in (("other_business", "rejected"), ("unclear", "review")):
+        q = "Partner cafe offers gluten-free bread daily for guests."
+
+        def _fake_prov(model: str, api_key: str, prompt: str, backoff_base: float = 2.0, _prov: str = prov, _q: str = q):
+            return [_base_llm_res("p1", _q, provider=_prov)], "ok"
+
+        monkeypatch.setattr(jmod, "_call_model_json", _fake_prov)
+        pool = JudgePool("dummy", ["gemini-3.5-flash-lite", "gemini-3.5-flash"], call_gap=0.0)
+        recs, _ = judge_items([{
+            "id": "p1", "slug": "p1", "name": "Hotel P", "city": "Rome", "country_code": "IT",
+            "website": "https://hotelp.it", "packets": [_pkt(q, url="https://hotelp.it/dining", title="Hotel P").to_dict()],
+        }], pool)
+        assert recs[0]["decision"] == expected
+
+    # 5. Non-overridable nearby_or_local_heading: even when BOTH primary & second say publish_candidate -> review!
+    q_near = "Gluten-free meals are served at our terrace overlooking the nearby village."
+
+    def _fake_both_yes(model: str, api_key: str, prompt: str, backoff_base: float = 2.0):
+        return [_base_llm_res("n1", q_near)], "ok"
+
+    monkeypatch.setattr(jmod, "_call_model_json", _fake_both_yes)
+    pool = JudgePool("dummy", ["gemini-3.5-flash-lite", "gemini-3.5-flash"], call_gap=0.0)
+    recs, _ = judge_items([{
+        "id": "n1", "slug": "n1", "name": "Hotel N", "city": "Rome", "country_code": "IT",
+        "website": "https://hoteln.it",
+        "packets": [_pkt(q_near, url="https://hoteln.it/dining", title="Hotel N", heading="Nearby Restaurants").to_dict()],
+    }], pool)
+    assert recs[0]["by"] == "primary+second"
+    assert "nearby_or_local_heading" in recs[0]["flags"]
+    assert recs[0]["decision"] == "review"
+
+
+def test_b18_not_suitable_celiac_14_langs_vs_cc_warning(monkeypatch: pytest.MonkeyPatch) -> None:
+    import gfcore.judge as jmod
+
+    # 15 languages unconditional "not suitable for celiacs" -> ALWAYS rejected
+    unsuitable = [
+        "This kitchen is not suitable for celiacs, although we offer gluten-free bread.",
+        "Not recommended for severe coeliacs, however gluten-free rolls are available.",
+        "Questo hotel non è adatto ai celiaci, ma abbiamo pane senza glutine.",
+        "No apto para celíacos, aunque ofrecemos pan sin gluten.",
+        "Ce service ne convient pas aux cœliaques.",
+        "Diese Küche ist nicht für Zöliakie geeignet, bietet aber glutenfreies Brot.",
+        "Não adequado para celíacos.",
+        "Niet geschikt voor mensen met coeliakie.",
+        "Bu mutfak çölyak hastaları için uygun değildir, ancak glutensiz ekmek vardır.",
+        "Nieodpowiednie dla osób z celiakią.",
+        "Inte lämplig för personer med celiaki.",
+        "Není vhodné pro celiaky.",
+        "Cöliákiások számára nem ajánlott.",
+        "Ei sovellu keliaakikoille.",
+        "Δεν είναι κατάλληλο για άτομα με κοιλιοκάκη.",
+        "Не подходит для людей с целиакией.",
+    ]
+    assert len(unsuitable) >= 15
+    for txt in unsuitable:
+        dec, codes, _, _ = evaluate_pre_llm(
+            {"name": "Hotel Test", "website": "https://hoteltest.example"},
+            [_pkt(txt)],
+        )
+        assert dec == "reject" and "not_suitable_celiac" in codes, f"B18 leaked: {txt} -> {codes}"
+
+    # Mixed packets on hotel's own site (packet 1 positive, packet 2 not suitable) -> STILL rejected!
+    def _should_not_call(*args: Any, **kwargs: Any):
+        raise AssertionError("LLM must not be called when own-site packet says not suitable for celiacs")
+
+    monkeypatch.setattr(jmod, "_call_model_json", _should_not_call)
+    pool = JudgePool("dummy", ["gemini-3.5-flash-lite", "gemini-3.5-flash"], call_gap=0.0)
+    recs, _ = judge_items([{
+        "id": "b18mix", "slug": "b18mix", "name": "Hotel Mix", "city": "Rome", "country_code": "IT",
+        "website": "https://hotelmix.example",
+        "packets": [
+            _pkt("We offer gluten-free breakfast bread daily.", url="https://hotelmix.example/breakfast").to_dict(),
+            _pkt("Our dining room is not suitable for celiacs.", url="https://hotelmix.example/faq").to_dict(),
+        ],
+    }], pool)
+    assert recs[0]["decision"] == "rejected" and "not_suitable_celiac" in recs[0]["reject_codes"]
+
+    # Honest cross-contamination warning + affirmative offer MUST pass with warning_stated!
+    for ok_warn in (
+        "We are not a gluten-free kitchen, however we offer gluten-free bread and pasta.",
+        "We cannot guarantee zero cross-contamination in our shared kitchen, but we provide gluten-free breakfast rolls.",
+    ):
+        dec, codes, flags, _ = evaluate_pre_llm(
+            {"name": "Honest Inn", "website": "https://honestinn.example"},
+            [_pkt(ok_warn)],
+        )
+        assert dec == "pass_to_llm" and not codes, f"Honest warning wrongly rejected: {ok_warn}"
+        cc, wq = enforce_cross_contamination(ok_warn, "not_mentioned", "")
+        assert cc == "warning_stated" and wq
+
+
+def test_b19_commitment_contact_only_goes_to_review(monkeypatch: pytest.MonkeyPatch) -> None:
+    import gfcore.judge as jmod
+
+    q_contact = "For gluten-free options please contact us in advance and we will check what is possible."
+    flags = collect_second_opinion_flags(
+        {"name": "Hotel Ask", "city": "Rome", "website": "https://hotelask.it"},
+        [_pkt(q_contact, url="https://hotelask.it/dining", title="Hotel Ask Rome")],
+    )
+    assert "weak_commitment" in flags
+
+    for comm, expected in (("contact_only", "review"), ("none", "rejected"), ("on_request_yes", "published")):
+        q = "We offer gluten-free breakfast rolls upon advance request." if comm == "on_request_yes" else q_contact
+
+        def _fake(model: str, api_key: str, prompt: str, backoff_base: float = 2.0, _comm: str = comm, _q: str = q):
+            return [_base_llm_res("c1", _q, commitment=_comm)], "ok"
+
+        monkeypatch.setattr(jmod, "_call_model_json", _fake)
+        pool = JudgePool("dummy", ["gemini-3.5-flash-lite", "gemini-3.5-flash"], call_gap=0.0)
+        recs, _ = judge_items([{
+            "id": "c1", "slug": "c1", "name": "Hotel C", "city": "Rome", "country_code": "IT",
+            "website": "https://hotelc.it", "packets": [_pkt(q, url="https://hotelc.it/dining", title="Hotel C Rome").to_dict()],
+        }], pool)
+        assert recs[0]["decision"] == expected, f"commitment={comm}: got {recs[0]}"
+        assert recs[0]["commitment"] == comm
+
+
+def test_b20_country_city_mismatch_and_directory_own_path(monkeypatch: pytest.MonkeyPatch) -> None:
+    import gfcore.judge as jmod
+    from gfcore.fetch import multi_property_prefix
+    from gfcore.rules import check_country_mismatch, is_wrong_directory_property_path
+
+    # 1. ccTLD & JSON-LD country mismatch; UK==GB normalized; vanity .io ignored
+    cm_nz, _ = check_country_mismatch(
+        {"name": "Northampton Hotel", "country_code": "GB", "website": "https://hotel.co.nz"},
+        [_pkt("We offer gluten-free breakfast.", url="https://hotel.co.nz/dining")],
+    )
+    assert cm_nz is True
+    cm_ld, _ = check_country_mismatch(
+        {"name": "Kiwi Lodge", "country_code": "NZ", "website": "https://kiwilodge.com",
+         "site_addresses": [{"locality": "Sydney", "country": "AU", "parent_type": "Hotel"}]},
+        [_pkt("We offer gluten-free breakfast.", url="https://kiwilodge.com/dining")],
+    )
+    assert cm_ld is True
+    cm_uk, _ = check_country_mismatch(
+        {"name": "Kings Head", "country_code": "GB", "website": "https://kingshead.com",
+         "site_addresses": [{"locality": "Dereham", "country": "UK", "parent_type": "Hotel"}]},
+        [_pkt("We offer gluten-free breakfast.", url="https://kingshead.com/dining")],
+    )
+    assert cm_uk is False
+    cm_io, _ = check_country_mismatch(
+        {"name": "Modern Stay", "country_code": "US", "website": "https://modernstay.io"},
+        [_pkt("We offer gluten-free breakfast.", url="https://modernstay.io/dining")],
+    )
+    assert cm_io is False
+
+    # 2. country_mismatch is NON-OVERRIDABLE (both models say yes -> review!)
+    q_cm = "We offer fresh gluten-free breakfast options every morning."
+    monkeypatch.setattr(
+        jmod, "_call_model_json",
+        lambda m, k, p, backoff_base=2.0: ([_base_llm_res("cm1", q_cm)], "ok"),
+    )
+    pool = JudgePool("dummy", ["gemini-3.5-flash-lite", "gemini-3.5-flash"], call_gap=0.0)
+    recs, _ = judge_items([{
+        "id": "cm1", "slug": "cm1", "name": "Northampton Inn", "city": "Northampton",
+        "country_code": "GB", "website": "https://northamptoninn.co.nz",
+        "packets": [_pkt(q_cm, url="https://northamptoninn.co.nz/dining", title="Northampton Inn").to_dict()],
+    }], pool)
+    assert recs[0]["by"] == "primary+second"
+    assert "country_mismatch" in recs[0]["flags"]
+    assert recs[0]["decision"] == "review"
+
+    # 3. location_match="different_city" / "different_country" -> review
+    for lm in ("different_city", "different_country"):
+        monkeypatch.setattr(
+            jmod, "_call_model_json",
+            lambda m, k, p, backoff_base=2.0, _lm=lm: ([_base_llm_res("lm1", q_cm, location_match=_lm)], "ok"),
+        )
+        recs_lm, _ = judge_items([{
+            "id": "lm1", "slug": "lm1", "name": "Hotel Loc", "city": "Penola",
+            "country_code": "AU", "website": "https://hotelloc.com.au",
+            "packets": [_pkt(q_cm, url="https://hotelloc.com.au/dining", title="Hotel Loc").to_dict()],
+        }], pool)
+        assert recs_lm[0]["decision"] == "review" and recs_lm[0]["location_match"] == lm
+
+    # 4. City exonyms & diacritics do NOT raise city_mismatch_check; truly different city DOES
+    f_rome = collect_second_opinion_flags(
+        {"name": "Hotel Roma", "city": "Rome", "country_code": "IT", "website": "https://hotelroma.it",
+         "site_addresses": [{"locality": "Roma", "country": "IT"}]},
+        [_pkt(q_cm, url="https://hotelroma.it/dining", title="Hotel Roma")],
+    )
+    assert "city_mismatch_check" not in f_rome
+    f_krak = collect_second_opinion_flags(
+        {"name": "Hotel Krak", "city": "Krakow", "country_code": "PL", "website": "https://hotelkrak.pl",
+         "site_addresses": [{"locality": "Kraków", "country": "PL"}]},
+        [_pkt(q_cm, url="https://hotelkrak.pl/dining", title="Hotel Krak")],
+    )
+    assert "city_mismatch_check" not in f_krak
+    f_diff = collect_second_opinion_flags(
+        {"name": "Penola Lodge", "city": "Penola", "country_code": "AU", "website": "https://penolalodge.com.au",
+         "site_addresses": [{"locality": "Gulgong", "country": "AU"}]},
+        [_pkt(q_cm, url="https://penolalodge.com.au/dining", title="Penola Lodge")],
+    )
+    assert "city_mismatch_check" in f_diff
+
+    # 5. Multi-property directory portal & chain path matching
+    assert multi_property_prefix("https://holiday.pl/obiekt/781/hotel-alpha") == ("/obiekt/", "/obiekt/781")
+    assert multi_property_prefix("https://holiday.pl/en/obiekt/999/hotel-beta") == ("/obiekt/", "/obiekt/999")
+    assert multi_property_prefix("https://www.marriott.com/hotels/travel/SEAWH") == ("", "")
+    assert is_wrong_directory_property_path(
+        {"name": "Hotel Alpha", "website": "https://holiday.pl/obiekt/781/hotel-alpha"},
+        _pkt(q_cm, url="https://holiday.pl/obiekt/999/hotel-beta"),
+    ) is True
+    assert is_wrong_directory_property_path(
+        {"name": "Hotel Alpha", "website": "https://holiday.pl/obiekt/781/hotel-alpha"},
+        _pkt(q_cm, url="https://holiday.pl/obiekt/781/hotel-alpha/menu"),
+    ) is False
+    dec_dir, codes_dir, _, _ = evaluate_pre_llm(
+        {"name": "Hotel Alpha", "website": "https://holiday.pl/obiekt/781/hotel-alpha"},
+        [_pkt(q_cm, url="https://holiday.pl/obiekt/999/hotel-beta")],
+    )
+    assert dec_dir == "reject" and "other_property_path" in codes_dir
+
+    # 6. Multi-country chain JSON-LD where hotel's own country IS present -> no mismatch
+    cm_chain, _ = check_country_mismatch(
+        {"name": "Hotel Bilbao", "country_code": "ES", "website": "https://chain.com/es/hotel/bilbao",
+         "site_addresses": [
+             {"locality": "Bilbao", "country": "España", "parent_type": "Hotel"},
+             {"locality": "", "country": "Tanzania", "parent_type": "Hotel"},
+         ]},
+        [_pkt(q_cm, url="https://chain.com/es/hotel/bilbao")],
+    )
+    assert cm_chain is False
+
+    # 7. Multilingual benign landmark distance (French airport) -> no nearby_distance reject
+    dec_fr, codes_fr, _, _ = evaluate_pre_llm(
+        {"name": "Chateau Test", "country_code": "FR", "website": "https://chateau.fr"},
+        [_pkt("Située à 95 km de l'aéroport de Clermont-Ferrand, notre cuisine propose du sans gluten.")],
+    )
+    assert dec_fr == "pass_to_llm" and "nearby_distance" not in codes_fr
+
+
+def test_b21_legacy_fallback_only_live_blocked(monkeypatch: pytest.MonkeyPatch) -> None:
+    import gfcore.judge as jmod
+
+    q = "Our hotel offers dedicated gluten-free breakfast every morning."
+    called: list[str] = []
+
+    def _fake(model: str, api_key: str, prompt: str, backoff_base: float = 2.0):
+        called.append(prompt)
+        return [_base_llm_res("b21_live", q)], "ok"
+
+    monkeypatch.setattr(jmod, "_call_model_json", _fake)
+    pool = JudgePool("dummy", ["gemini-3.5-flash-lite", "gemini-3.5-flash"], call_gap=0.0)
+    recs, _ = judge_items([
+        # Case 1: Readable site (no_gf) with legacy `items` -> MUST NOT use `items`
+        {"id": "b21_read", "slug": "b21_read", "name": "Old Hotel", "city": "Rome", "country_code": "IT",
+         "website": "https://oldhotel.it", "fetch_status": "no_gf", "is_live_hotel": True,
+         "packets": [], "items": [{"url": "https://oldhotel.it", "snippet": q}]},
+        # Case 2: Blocked NEW / held hotel (is_live_hotel=False) with prior_quote -> MUST NOT use prior_quote
+        {"id": "b21_new", "slug": "b21_new", "name": "New Hotel", "city": "Rome", "country_code": "IT",
+         "website": "https://newhotel.it", "fetch_status": "blocked", "is_live_hotel": False,
+         "prior_quote": q, "prior_checked": "2026-12-01", "packets": []},
+        # Case 3: Blocked LIVE hotel (is_live_hotel=True) with fresh prior_quote -> MAY use prior_quote
+        {"id": "b21_live", "slug": "b21_live", "name": "Live Hotel", "city": "Rome", "country_code": "IT",
+         "website": "https://livehotel.it", "fetch_status": "blocked", "is_live_hotel": True,
+         "prior_quote": q, "prior_checked": "2026-12-01", "packets": []},
+    ], pool)
+    by_id = {r["id"]: r for r in recs}
+    assert by_id["b21_read"]["decision"] == "rejected" and by_id["b21_read"]["by"] == "no_evidence"
+    assert by_id["b21_new"]["decision"] == "review" and by_id["b21_new"]["reject_codes"] == ["blocked_no_prior"]
+    assert by_id["b21_live"]["decision"] == "published" and by_id["b21_live"]["used_prior_blocked"] is True
+    assert len(called) == 1
+
+
+def test_b22_published_quote_always_has_kw_with_qa_pairing(monkeypatch: pytest.MonkeyPatch) -> None:
+    import gfcore.judge as jmod
+
+    # 1. FAQ answer alone lacks KW -> auto-paired with FAQ question!
+    faq_q = "Do you offer gluten-free breakfast for celiac guests?"
+    faq_a = "Yes, just let us know before your arrival and we will prepare it."
+    faq_pkt = _pkt(faq_a, url="https://hotelfaq.es/faq", zone="faq", title="Hotel FAQ", faq_q=faq_q, faq_a=faq_a)
+    monkeypatch.setattr(
+        jmod, "_call_model_json",
+        lambda m, k, p, backoff_base=2.0: ([_base_llm_res("q1", faq_a, page_kind="faq")], "ok"),
+    )
+    pool = JudgePool("dummy", ["gemini-3.5-flash-lite", "gemini-3.5-flash"], call_gap=0.0)
+    recs, _ = judge_items([{
+        "id": "q1", "slug": "q1", "name": "Hotel FAQ", "city": "Madrid", "country_code": "ES",
+        "website": "https://hotelfaq.es", "packets": [faq_pkt.to_dict()],
+    }], pool)
+    assert recs[0]["decision"] == "published"
+    assert "gluten-free" in recs[0]["quote"].lower()
+    assert faq_a in recs[0]["quote"]
+
+    # 2. Non-FAQ quote lacking KW with no Q+A pairing -> capped at review (quote_missing_kw)
+    no_kw_quote = "Please inform our reception team at least two days before arrival."
+    plain_pkt = _pkt(no_kw_quote, url="https://hotelplain.es/info", zone="main", title="Hotel Plain")
+    monkeypatch.setattr(
+        jmod, "_call_model_json",
+        lambda m, k, p, backoff_base=2.0: ([_base_llm_res("q2", no_kw_quote, page_kind="services")], "ok"),
+    )
+    recs2, _ = judge_items([{
+        "id": "q2", "slug": "q2", "name": "Hotel Plain", "city": "Madrid", "country_code": "ES",
+        "website": "https://hotelplain.es", "packets": [plain_pkt.to_dict()],
+    }], pool)
+    assert recs2[0]["decision"] == "review" and "quote_missing_kw" in recs2[0]["reject_codes"]
+
+
+def test_b23_verbatim_snap_90pct_redirect_own_domain_and_b13_assoc(monkeypatch: pytest.MonkeyPatch) -> None:
+    import gfcore.judge as jmod
+    from gfcore.rules import snap_verbatim_quote
+
+    # 1. snap_verbatim_quote >=90% snaps to EXACT source sentence (never keeps LLM typo); <90% rejected
+    src = "Our breakfast buffet includes fresh gluten-free bread and warm pastries every morning."
+    llm_typo = "Our breakfast bufet includes fresh gluten-free bread and warm pastries every morning."
+    snapped, ok = snap_verbatim_quote(llm_typo, [src], min_ratio=0.90)
+    assert ok is True and snapped == src and "bufet" not in snapped
+
+    halluc = "We hold a certified 100% dedicated celiac kitchen accredited by the ministry."
+    snapped_bad, ok_bad = snap_verbatim_quote(halluc, [src], min_ratio=0.90)
+    assert ok_bad is False and snapped_bad == ""
+
+    # 2. Redirected final_url domain counts as own domain (no external_domain flag!)
+    redir_flags = collect_second_opinion_flags(
+        {"name": "Hotel Vision", "city": "Rome", "country_code": "IT",
+         "website": "https://oldvision.com", "final_url": "https://newvisionroma.com/en"},
+        [_pkt(src, url="https://newvisionroma.com/en/breakfast", title="Hotel Vision Rome")],
+    )
+    assert "external_domain" not in redir_flags
+
+    # 3. B13 verified association bypasses LLM (ZERO calls!), member recommendation rejected, contradiction -> review
+    def _no_llm(*args: Any, **kwargs: Any):
+        raise AssertionError("B13 verified association must NOT call the LLM")
+
+    monkeypatch.setattr(jmod, "_call_model_json", _no_llm)
+    pool = JudgePool("dummy", ["gemini-3.5-flash-lite", "gemini-3.5-flash"], call_gap=0.0)
+    recs, _ = judge_items([
+        # Valid B13 association with no own-site contradiction -> published by association_b13
+        {"id": "a1", "slug": "a1", "name": "Hotel Gamma", "city": "Milan", "country_code": "IT",
+         "website": "https://hotelgamma.it", "badge": "certified", "assoc_name": "Hotel Gamma Milan",
+         "assoc_verified": True, "fetch_status": "no_gf", "packets": []},
+        # Member recommendation -> NOT bypassed, rejected
+        {"id": "a2", "slug": "a2", "name": "Hotel Socio", "city": "Valencia", "country_code": "ES",
+         "website": "https://hotelsocio.es", "badge": "association",
+         "assoc": [{"name": "Hotel Socio", "kind": "member_recommendation", "note": "Recomendado por socio"}],
+         "fetch_status": "no_gf", "packets": []},
+        # Valid B13 association BUT own-site text contradicts ("not suitable for celiacs") -> review
+        {"id": "a3", "slug": "a3", "name": "Hotel Contra", "city": "Madrid", "country_code": "ES",
+         "website": "https://hotelcontra.es", "badge": "association", "assoc_name": "Hotel Contra",
+         "assoc_match": {"name_match": True, "distance_m": 120},
+         "packets": [_pkt("Our restaurant is not suitable for celiacs.", url="https://hotelcontra.es/dining").to_dict()]},
+    ], pool)
+    by_id = {r["id"]: r for r in recs}
+    assert by_id["a1"]["decision"] == "published" and by_id["a1"]["by"] == "association_b13"
+    assert by_id["a2"]["decision"] == "rejected"
+    assert by_id["a3"]["decision"] == "review" and by_id["a3"]["by"] == "assoc_site_contradiction"
+
 
 
 

@@ -12,12 +12,123 @@ Hard invariants:
 """
 from __future__ import annotations
 
+import difflib
+import html
 import re
+import unicodedata
 import urllib.parse
 from typing import Any
 
-from gfcore.extract import LODGING_LD_TYPES, NON_LODGING_LD_TYPES, EvidencePacket
-from gfcore.fetch import SiteRecord, _norm_ws
+from gfcore.extract import (
+    LODGING_LD_TYPES,
+    NON_LODGING_LD_TYPES,
+    STANDALONE_DISTANCE_RE,
+    EvidencePacket,
+    extract_site_addresses,
+)
+from gfcore.fetch import SiteRecord, _norm_ws, multi_property_prefix
+from gfcore.keywords import KW
+
+# ---------------- B16: Structured page_kind taxonomy ----------------
+PUBLISHABLE_PAGE_KINDS = frozenset({"hotel_dining", "faq", "services", "rooms"})
+REVIEW_PAGE_KINDS = frozenset({"article"})
+REJECT_PAGE_KINDS = frozenset({
+    "job", "one_off_event", "nearby_guide", "other_property",
+    "template", "guest_review", "directory",
+})
+ALL_PAGE_KINDS = tuple(sorted(PUBLISHABLE_PAGE_KINDS | REVIEW_PAGE_KINDS | REJECT_PAGE_KINDS))
+
+# ---------------- B20: Multi-property portals & country/city normalization ----------------
+DIRECTORY_PORTAL_DOMAINS = frozenset({
+    "holiday.pl", "nocowanie.pl", "eholiday.pl", "meteor-turystyka.pl",
+    "e-turysta.pl", "eatbu.com", "bed-and-breakfast.it", "agriturismo.it",
+    "gites-de-france.com",
+})
+# Strict national ccTLDs (excludes generic/vanity TLDs: .io .ai .co .me .tv .cc .gg .to .ly .sh .ag .fm .la .ws .nu)
+CCTLD_TO_ISO2: dict[str, str] = {
+    "uk": "GB", "gb": "GB", "nz": "NZ", "au": "AU", "de": "DE", "at": "AT", "ch": "CH",
+    "it": "IT", "fr": "FR", "es": "ES", "pt": "PT", "nl": "NL", "be": "BE", "pl": "PL",
+    "cz": "CZ", "sk": "SK", "hu": "HU", "gr": "GR", "tr": "TR", "se": "SE", "no": "NO",
+    "dk": "DK", "fi": "FI", "ie": "IE", "jp": "JP", "cn": "CN", "kr": "KR", "br": "BR",
+    "ar": "AR", "mx": "MX", "cl": "CL", "uy": "UY", "ca": "CA", "za": "ZA", "in": "IN",
+    "id": "ID", "th": "TH", "vn": "VN", "my": "MY", "sg": "SG", "hk": "HK", "tw": "TW",
+    "il": "IL", "hr": "HR", "si": "SI", "ro": "RO", "bg": "BG", "rs": "RS", "ru": "RU",
+    "ua": "UA", "is": "IS", "lu": "LU", "mt": "MT", "cy": "CY", "ee": "EE", "lv": "LV",
+    "lt": "LT", "us": "US", "ma": "MA", "eg": "EG", "pe": "PE", "ec": "EC", "cr": "CR",
+    "pa": "PA", "do": "DO", "ph": "PH", "lk": "LK", "ae": "AE", "sa": "SA", "qa": "QA",
+    "ke": "KE", "tz": "TZ", "kh": "KH", "ad": "AD", "mc": "MC", "li": "LI", "ba": "BA",
+    "mk": "MK", "al": "AL", "ge": "GE", "am": "AM", "az": "AZ", "cy": "CY",
+}
+_COUNTRY_NAME_TO_ISO2: dict[str, str] = {
+    "uk": "GB", "gb": "GB", "gbr": "GB", "united kingdom": "GB", "great britain": "GB", "england": "GB", "scotland": "GB", "wales": "GB",
+    "us": "US", "usa": "US", "united states": "US", "united states of america": "US",
+    "de": "DE", "deu": "DE", "germany": "DE", "deutschland": "DE",
+    "at": "AT", "aut": "AT", "austria": "AT", "österreich": "AT",
+    "ch": "CH", "che": "CH", "switzerland": "CH", "schweiz": "CH", "suisse": "CH", "svizzera": "CH",
+    "it": "IT", "ita": "IT", "italy": "IT", "italia": "IT",
+    "fr": "FR", "fra": "FR", "france": "FR",
+    "es": "ES", "esp": "ES", "spain": "ES", "españa": "ES",
+    "pt": "PT", "prt": "PT", "portugal": "PT",
+    "nl": "NL", "nld": "NL", "netherlands": "NL", "nederland": "NL", "holland": "NL",
+    "be": "BE", "bel": "BE", "belgium": "BE",
+    "pl": "PL", "pol": "PL", "poland": "PL", "polska": "PL",
+    "cz": "CZ", "cze": "CZ", "czechia": "CZ", "czech republic": "CZ",
+    "sk": "SK", "svk": "SK", "slovakia": "SK",
+    "hu": "HU", "hun": "HU", "hungary": "HU",
+    "gr": "GR", "grc": "GR", "greece": "GR",
+    "tr": "TR", "tur": "TR", "turkey": "TR", "türkiye": "TR",
+    "se": "SE", "swe": "SE", "sweden": "SE", "sverige": "SE",
+    "no": "NO", "nor": "NO", "norway": "NO", "norge": "NO",
+    "dk": "DK", "dnk": "DK", "denmark": "DK", "danmark": "DK",
+    "fi": "FI", "fin": "FI", "finland": "FI", "suomi": "FI",
+    "ie": "IE", "irl": "IE", "ireland": "IE",
+    "au": "AU", "aus": "AU", "australia": "AU",
+    "nz": "NZ", "nzl": "NZ", "new zealand": "NZ",
+    "ca": "CA", "can": "CA", "canada": "CA",
+    "mx": "MX", "mex": "MX", "mexico": "MX", "méxico": "MX",
+    "ar": "AR", "arg": "AR", "argentina": "AR",
+    "br": "BR", "bra": "BR", "brazil": "BR", "brasil": "BR",
+    "cl": "CL", "chl": "CL", "chile": "CL",
+    "uy": "UY", "ury": "UY", "uruguay": "UY",
+    "jp": "JP", "jpn": "JP", "japan": "JP",
+    "cn": "CN", "chn": "CN", "china": "CN",
+    "kr": "KR", "kor": "KR", "south korea": "KR", "korea": "KR",
+    "in": "IN", "ind": "IN", "india": "IN",
+    "id": "ID", "idn": "ID", "indonesia": "ID",
+    "th": "TH", "tha": "TH", "thailand": "TH",
+    "vn": "VN", "vnm": "VN", "vietnam": "VN",
+    "tz": "TZ", "tza": "TZ", "tanzania": "TZ", "united republic of tanzania": "TZ",
+    "za": "ZA", "zaf": "ZA", "south africa": "ZA",
+    "ma": "MA", "mar": "MA", "morocco": "MA",
+    "hr": "HR", "hrv": "HR", "croatia": "HR",
+    "si": "SI", "svn": "SI", "slovenia": "SI",
+    "cy": "CY", "cyp": "CY", "cyprus": "CY",
+    "il": "IL", "isr": "IL", "israel": "IL",
+    "is": "IS", "isl": "IS", "iceland": "IS",
+    "mc": "MC", "mco": "MC", "monaco": "MC",
+}
+_CITY_EXONYMS: dict[str, set[str]] = {
+    "rome": {"rome", "roma"}, "roma": {"rome", "roma"},
+    "florence": {"florence", "firenze"}, "firenze": {"florence", "firenze"},
+    "venice": {"venice", "venezia"}, "venezia": {"venice", "venezia"},
+    "milan": {"milan", "milano"}, "milano": {"milan", "milano"},
+    "munich": {"munich", "munchen"}, "munchen": {"munich", "munchen"},
+    "vienna": {"vienna", "wien"}, "wien": {"vienna", "wien"},
+    "cologne": {"cologne", "koln"}, "koln": {"cologne", "koln"},
+    "naples": {"naples", "napoli"}, "napoli": {"naples", "napoli"},
+    "turin": {"turin", "torino"}, "torino": {"turin", "torino"},
+    "genoa": {"genoa", "genova"}, "genova": {"genoa", "genova"},
+    "prague": {"prague", "praha"}, "praha": {"prague", "praha"},
+    "warsaw": {"warsaw", "warszawa"}, "warszawa": {"warsaw", "warszawa"},
+    "lisbon": {"lisbon", "lisboa"}, "lisboa": {"lisbon", "lisboa"},
+    "seville": {"seville", "sevilla"}, "sevilla": {"seville", "sevilla"},
+    "athens": {"athens", "athina"}, "athina": {"athens", "athina"},
+    "brussels": {"brussels", "bruxelles", "brussel"}, "bruxelles": {"brussels", "bruxelles", "brussel"},
+    "copenhagen": {"copenhagen", "kobenhavn"}, "kobenhavn": {"copenhagen", "kobenhavn"},
+    "zurich": {"zurich", "zuerich"}, "zuerich": {"zurich", "zuerich"},
+    "geneva": {"geneva", "geneve"}, "geneve": {"geneva", "geneve"},
+    "nuremberg": {"nuremberg", "nurnberg"}, "nurnberg": {"nuremberg", "nurnberg"},
+}
 
 # ---------------- Domains: OTA / Social / Shorteners / Parked (D3, B7) ----------------
 OTA_SOCIAL_SHORTENER_DOMAINS = frozenset({
@@ -136,8 +247,33 @@ TEMPLATE_PLACEHOLDER_RE = re.compile(
 
 DISTANCE_EATERY_RE = re.compile(
     r"(?:\d+(?:[.,]\d+)?\s?كم|"
-    r"^\s*\d+\.\d+\s?(?:km|mi|miles?)\b|"
+    r"^\s*(?:approx\.?\s*|about\s*|~\s*)?\d+(?:[.,]\d+)?\s?(?:km|mi|miles?|kilomet(?:er|re)s?|m)\s*$|"
     r"\b\d+(?:[.,]\d+)?\s?(?:km|mi|miles?)\s+(?:away|from\s+(?:us|the\s+hotel)|this\s+.{0,40}(?:eatery|restaurant|caf[eé])|vegetarian\s+friendly))",
+    re.I,
+)
+_INLINE_DIST_RE = re.compile(
+    r"\b\d+(?:[.,]\d+)?\s?(?:km|mi|miles?|kilomet(?:er|re)s?)\b",
+    re.I,
+)
+_BENIGN_DIST_AFTER_RE = re.compile(
+    r"^\s*(?:from|to|of|away\s+from|drive\s+to|drive\s+from|walk\s+to|walk\s+from|"
+    r"de(?:\s+l['’]|\s+la|\s+le|\s+les|\s+)?|du|des|d['’]|"
+    r"del(?:la|lo|l['’])?|dal(?:la|lo|l['’])?|al(?:la|lo|l['’])?|"
+    r"vom|von(?:\s+der|\s+dem|\s+den)?|bis(?:\s+zu[mr])?|zu[mr]|nach|"
+    r"van(?:\s+de|\s+het)?|naar|"
+    r"od|do|fr[åa]n|till|til|fra)\s*(?:the\s+|our\s+|l['’]|la\s+|le\s+|les\s+|il\s+|lo\s+|el\s+|los\s+|las\s+|der\s+|die\s+|das\s+|dem\s+|den\s+|het\s+|de\s+)?"
+    r"(?:airport|a[ée]roport|aeropuerto|aeroporto|flughafen|luchthaven|lotnisk\w*|flygplats\w*|"
+    r"station|train|bus|metro|gare|estaci[óo]n|stazione|bahnhof|dworzec|"
+    r"beach|sea|lake|ocean|river|plage|playa|spiaggia|strand|see|"
+    r"city|town|village|ville|ciudad|citt[àa]|stadt|cent(?:er|re)|centro|zentrum|centrum|downtown|old\s+town|"
+    r"harbou?r|port|highway|motorway|interstate|exit|autoroute|autopista|autostrada|autobahn|"
+    r"ski|slope|lift|park|national\s+park|ch[âa]teau|castello|schloss|castle|mus[ée]e|museo|museum|"
+    r"market|fair|plaza)\b",
+    re.I,
+)
+_BENIGN_DIST_BEFORE_RE = re.compile(
+    r"(?:elevation|altitude|height|pool|size|area|sq\.?|square|depth|length|width|run|trail|hike|hiking|cycling|route|path|"
+    r"above\s+sea|sea\s+level|located|situated|situ[ée]e?\s+[àa]|ubicad[oa]\s+a|situat[oa]\s+a|gelegen(?:\s+in|\s+op|\s+bei|\s+auf|\s+ca\.?)?)\s*[:\-]?\s*$",
     re.I,
 )
 
@@ -165,6 +301,7 @@ GENERIC_HOTEL_ARTICLE_RE = re.compile(
 HARD_NON_DINING_URL_RE = re.compile(
     r"(?:/(?:blog|blogs|post|posts|news|article|articles|recipes?|wedding\w*|matrimon\w*|hochzeit\w*|boda\w*|"
     r"catering|banquet|boardroom|conference|meeting|tagung|events?|upcoming-events?\w*|past-events?\w*|event-menus?|"
+    r"jobs?|careers?|karriere|vacancies|stellenangebote|empleo|lavora-con-noi|recrutement|"
     r"valentine\w*|sightseeing|things-to-do|where-to-eat|dining-guide|area-guide|"
     r"local-area|nearby|places-to-eat|compendium|insider-tips?|cuisine-guide|eat-and-drink-nearby|"
     r"health-retreat\w*)\b|"
@@ -174,6 +311,41 @@ HARD_NON_DINING_URL_RE = re.compile(
     r"/(?:noclegi|unterkunft|alojamiento|hebergement|alloggi)/[a-z0-9\-]+/[a-z0-9\-]+/\d+|"
     r"/post-|/events?-|/recommended-|/store/p\d+|/shop/product|"
     r"-guide(?:\.html|/|$)|/\d{3,}/[a-z0-9\-]{20,})",
+    re.I,
+)
+
+# ---------------- B18: Unconditional "not suitable for celiacs" (14+ languages) ----------------
+NOT_SUITABLE_CELIAC_RE = re.compile(
+    r"(?:\bnot\s+(?:suitable|safe|recommended|appropriate|intended)\s+for\s+(?:(?:people|guests|persons?|anyone)\s+with\s+|severe\s+|strict\s+)?co?eliac|"
+    r"\bunsuitable\s+for\s+(?:severe\s+|strict\s+)?co?eliac|"
+    r"\bunsafe\s+for\s+(?:severe\s+|strict\s+)?co?eliac|"
+    r"\bnon\s+(?:[èe]\s+|sono\s+|risulta\s+)?(?:adatt[oaie]|indicat[oaie]|idone[oaie]|consigliat[oaie])\s+(?:a|ai|alle|per(?:\s+i|\s+gli)?)\s+celiac|"
+    r"\bno\s+(?:es\s+|son\s+)?(?:apto|apta|aptos|adecuado|adecuada|recomendado|recomendada|indicado|indicada)\s+para\s+(?:personas?\s+)?cel[ií]ac|"
+    r"\b(?:ne\s+convient\s+pas|n['’]est\s+pas\s+adapt[ée]s?|non\s+adapt[ée]s?|pas\s+adapt[ée]s?|d[ée]conseill[ée]s?)\s+(?:aux|pour\s+les)\s+c(?:œ|oe)liaq|"
+    r"\bnicht\s+(?:f[üu]r\s+z[öo]liak\w*\s+geeignet|f[üu]r\s+z[öo]liak\w*\s+empfohlen|z[öo]liak\w*[\-\s]?geeignet)|"
+    r"\bungeeignet\s+f[üu]r\s+z[öo]liak|"
+    r"\bn[aã]o\s+(?:[ée]\s+|s[aã]o\s+)?(?:adequado|adequada|indicado|indicada|apto|apta|recomendado|recomendada)\s+para\s+cel[ií]ac|"
+    r"\bniet\s+geschikt\s+voor\s+(?:mensen\s+met\s+)?coeliak|"
+    r"\b[çc][öo]lyak\w*\s+(?:hastalar[ıi]\s+)?i[çc]in\s+uygun\s+de[ğg]il|"
+    r"\b(?:nieodpowiedni\w*|nie\s+nadaje\s+si[ęe]|nie\s+zaleca\s+si[ęe])\s+dla\s+(?:os[óo]b\s+z\s+)?celiaki|"
+    r"\b(?:inte|ej|ikke)\s+(?:l[äa]mplig|egnet)\s+(?:f[öo]r|for)\s+(?:personer\s+med\s+)?celiaki|"
+    r"\b(?:nen[ií]|nie\s+je)\s+vhodn[éea]\s+(?:pro|pre)\s+celiak|"
+    r"\bc[öo]li[áa]ki[áa]s\w*\s+(?:sz[áa]m[áa]ra\s+)?nem\s+(?:aj[áa]nlott|alkalmas)|"
+    r"\bei\s+sovellu\s+keliaakiko|"
+    r"δεν\s+είναι\s+κατάλληλ\w*\s+για\s+(?:άτομα\s+με\s+)?κοιλιοκάκ|"
+    r"не\s+подходит\s+для\s+(?:людей\s+с\s+|больных\s+)?целиаки)",
+    re.I,
+)
+
+# ---------------- B19: Weak / contact-only commitment hint ----------------
+CONTACT_ONLY_HINT_RE = re.compile(
+    r"(?:please\s+contact\s+us\s+(?:directly|before|prior|in\s+advance)|advise\s+you\s+personally|"
+    r"check\s+what\s+is\s+possible|"
+    r"so\s+we\s+can\s+discuss\s+your\s+needs|merci\s+de\s+nous\s+contacter\s+directement|"
+    r"pour\s+que\s+nous\s+en\s+discutions|sprechen\s+sie\s+uns\s+vor\s+ihrer\s+anreise\s+an|"
+    r"mitgeteilt\s+werden,\s+damit\s+das\s+hotel\s+darauf\s+r[üu]cksicht\s+nehmen\s+kann|"
+    r"darauf\s+r[üu]cksicht\s+nehmen\s+k[öo]nnen|"
+    r"will\s+(?:gladly\s+)?evaluate|do\s+not\s+have\s+a\s+special\s+menu)",
     re.I,
 )
 
@@ -254,7 +426,6 @@ CC_WARN_PHRASES_RE = re.compile(
     r"cross[\s\-]?contamination\s+(?:cannot\s+be\s+(?:ruled\s+out|avoided|guaranteed)|may\s+occur|is\s+possible|risk)|"
     r"risk\s+of\s+(?:cross[\s\-]?)?(?:contamination|contact)|"
     r"may\s+contain\s+traces|traces?\s+of\s+gluten|"
-    r"not\s+recommended\s+for\s+(?:severe|strict)\s+co?eliacs?|"
     r"non\s+(?:è\s+possibile|possiamo|si\s+pu[òo])\s+garantire|non\s+abbiamo\s+una\s+cucina\s+(?:separata|dedicata)|tracce\s+di\s+glutine|contaminazione\s+crociata|"
     r"no\s+podemos\s+garantizar|trazas\s+de\s+gluten|contaminaci[óo]n\s+cruzada|"
     r"spuren\s+von\s+gluten|kreuzkontamination|nicht\s+ausgeschlossen|nicht\s+garantiert|"
@@ -298,7 +469,7 @@ NEARBY_RE = re.compile(
     r"\bnearby\s+restaurants?\b|\brestaurants?\s+(?:in\s+the\s+area|near\s+the\s+hotel|nearby)\b|"
     r"\blocal\s+(?:dining|restaurants?|eateries|chain)\b|\bcatena\s+locale\b|"
     r"\bconsegna\s+in\s+hotel\b|\bdelivery\s+to\s+the\s+hotel\b|\bpartner\s+bar\b|\bbyo\s+licen[cs]e\b|"
-    r"\bthey\s+(?:have|offer|serve|also\s+have)\b|\bserved\s+at\s+nearby\b|"
+    r"\bserved\s+at\s+nearby\b|"
     r"\bacross\s+the\s+street\b|\bnext\s+door\s+restaurant\b|"
     r"\bwalking\s+distance\s+(?:to|from)\s+(?:several\s+)?(?:restaurants?|cafes?|eateries)\b|"
     r"\bsuper\s*market\b|\bmini\s*market\b|\bgrocery\s+store\b|"
@@ -353,8 +524,129 @@ def _tokens(s: str) -> set[str]:
     return {t for t in re.findall(r"[a-z0-9\u00c0-\u024f]{3,}", (s or "").lower()) if t not in CITY_STOPWORDS}
 
 
+def _fold_ascii(s: str) -> str:
+    nfd = unicodedata.normalize("NFKD", (s or "").lower())
+    ascii_s = "".join(ch for ch in nfd if not unicodedata.combining(ch))
+    ascii_s = ascii_s.replace("ø", "o").replace("ł", "l").replace("ß", "ss")
+    ascii_s = re.sub(r"([aou])e", r"\1", ascii_s)
+    return re.sub(r"[^a-z0-9]+", " ", ascii_s).strip()
+
+
+def _city_variants(city: str) -> set[str]:
+    base = _fold_ascii(city)
+    if not base:
+        return set()
+    out = {base}
+    if base in _CITY_EXONYMS:
+        out.update(_CITY_EXONYMS[base])
+    for t in base.split():
+        if t in _CITY_EXONYMS:
+            out.update(_CITY_EXONYMS[t])
+    return out
+
+
+def _own_domains(hotel: dict[str, Any], site_record: SiteRecord | None = None) -> set[str]:
+    """B23: Registered website AND its redirected final_url both count as the hotel's own domain."""
+    doms: set[str] = set()
+    for raw in (hotel.get("website"), hotel.get("final_url"), site_record.final_url if site_record else ""):
+        d = _reg_domain(_domain_of(str(raw or "")))
+        if d:
+            doms.add(d)
+    return doms
+
+
+def normalize_country_iso2(raw: str) -> str:
+    s = _norm_ws(raw).lower()
+    if not s:
+        return ""
+    if s in _COUNTRY_NAME_TO_ISO2:
+        return _COUNTRY_NAME_TO_ISO2[s]
+    if len(s) == 2 and s.isalpha():
+        return "GB" if s == "uk" else s.upper()
+    return ""
+
+
+def check_country_mismatch(
+    hotel: dict[str, Any],
+    packets: list[EvidencePacket],
+    site_record: SiteRecord | None = None,
+) -> tuple[bool, str]:
+    """B20: Flag when ccTLD or JSON-LD addressCountry clearly differs from hotel country_code."""
+    rec_cc = normalize_country_iso2(str(hotel.get("country_code") or ""))
+    if not rec_cc:
+        return False, ""
+    urls = [str(hotel.get("final_url") or ""), str(hotel.get("website") or "")] + [p.page_url for p in packets]
+    for u in urls:
+        dom = _domain_of(u)
+        if not dom or dom in OTA_SOCIAL_SHORTENER_DOMAINS or _reg_domain(dom) in ASSOC_DIRECTORY_DOMAINS:
+            continue
+        tld = dom.rsplit(".", 1)[-1] if "." in dom else ""
+        cc = CCTLD_TO_ISO2.get(tld, "")
+        if cc and cc != rec_cc:
+            return True, f"cctld:{tld}!={rec_cc}"
+    addrs = list(hotel.get("site_addresses") or [])
+    if not addrs and site_record is not None:
+        addrs = extract_site_addresses(site_record)
+    lodg_addrs = [a for a in addrs if str(a.get("parent_type") or "").lower() in LODGING_LD_TYPES]
+    addr_ccs = {
+        normalize_country_iso2(str(a.get("country") or ""))
+        for a in (lodg_addrs or addrs)
+        if normalize_country_iso2(str(a.get("country") or ""))
+    }
+    if addr_ccs and rec_cc not in addr_ccs:
+        other = sorted(addr_ccs)[0]
+        return True, f"ld_country:{other}!={rec_cc}"
+    return False, ""
+
+
+def is_wrong_directory_property_path(hotel: dict[str, Any], pkt: EvidencePacket) -> bool:
+    """B20: On directory/chain/multi-property portals, only the registered property's own path is valid."""
+    reg_urls = [str(u) for u in (hotel.get("website"), hotel.get("final_url")) if u]
+    p_dom = _reg_domain(_domain_of(pkt.page_url))
+    p_root, p_prop = multi_property_prefix(pkt.page_url)
+    for ru in reg_urls:
+        r_dom = _reg_domain(_domain_of(ru))
+        if not r_dom or r_dom != p_dom:
+            continue
+        r_root, r_prop = multi_property_prefix(ru)
+        if r_root and p_root == r_root and p_prop != r_prop:
+            return True
+    if p_dom in DIRECTORY_PORTAL_DOMAINS:
+        for ru in reg_urls:
+            if _reg_domain(_domain_of(ru)) == p_dom:
+                r_root, r_prop = multi_property_prefix(ru)
+                if r_root and (p_root != r_root or p_prop != r_prop):
+                    return True
+    return False
+
+
+def has_nearby_distance(pkt: EvidencePacket) -> bool:
+    """B17: True if neighbor card block or inline distance indicates a separate nearby venue."""
+    if pkt.nearby_distance_signal:
+        return True
+    for fld in (pkt.prev_paragraph, pkt.next_paragraph):
+        if fld and STANDALONE_DISTANCE_RE.match(_norm_ws(fld)):
+            return True
+    for fld in (pkt.prev_paragraph, pkt.paragraph, pkt.next_paragraph):
+        if fld and DISTANCE_EATERY_RE.search(fld):
+            return True
+    for fld in (pkt.prev_paragraph, pkt.paragraph, pkt.next_paragraph):
+        for m in _INLINE_DIST_RE.finditer(fld or ""):
+            before = (fld or "")[max(0, m.start() - 50) : m.start()]
+            after = (fld or "")[m.end() : m.end() + 80]
+            if _BENIGN_DIST_BEFORE_RE.search(before):
+                continue
+            if _BENIGN_DIST_AFTER_RE.search(after):
+                continue
+            return True
+    return False
+
+
 def _norm_sub(s: str) -> str:
-    return re.sub(r"[\s\"'“”„«»’`]+", " ", (s or "").replace("\u00a0", " ")).strip().lower()
+    txt = html.unescape(s or "").replace("\u00a0", " ")
+    txt = re.sub(r"[\s\"'“”„«»’`]+", " ", txt).strip().lower()
+    txt = re.sub(r"\s+([,.;:!?])", r"\1", txt)
+    return txt
 
 
 def verify_verbatim_quote(quote: str, stored_texts: list[str]) -> bool:
@@ -362,7 +654,6 @@ def verify_verbatim_quote(quote: str, stored_texts: list[str]) -> bool:
     nq = _norm_sub(quote)
     if not nq:
         return False
-    # Strip trailing ellipsis only if the core >= 20 chars matches verbatim.
     if nq.endswith("…") or nq.endswith("..."):
         nq = nq.rstrip(".… ").strip()
     if not nq:
@@ -371,6 +662,128 @@ def verify_verbatim_quote(quote: str, stored_texts: list[str]) -> bool:
         if nq in _norm_sub(raw):
             return True
     return False
+
+
+_SNAP_SENT_SPLIT_RE = re.compile(r"(?<=[.!?…。！？])\s+|\n+")
+
+
+def snap_verbatim_quote(quote: str, stored_texts: list[str], min_ratio: float = 0.90) -> tuple[str, bool]:
+    """B23: Return exact source text if verbatim OR >= min_ratio similar full sentence from source.
+
+    ALWAYS returns the source text (never the LLM's typo/paraphrase).
+    """
+    nq = _norm_sub(quote)
+    if nq.endswith("…") or nq.endswith("..."):
+        nq = nq.rstrip(".… ").strip()
+    if not nq:
+        return "", False
+
+    for raw in stored_texts:
+        if not raw:
+            continue
+        if nq in _norm_sub(raw):
+            sents = [s.strip() for s in _SNAP_SENT_SPLIT_RE.split(_norm_ws(raw)) if s.strip()]
+            for s in sents:
+                if nq in _norm_sub(s) and len(s) <= 600:
+                    return s, True
+            for i in range(len(sents) - 1):
+                pair = f"{sents[i]} {sents[i + 1]}"
+                if nq in _norm_sub(pair) and len(pair) <= 600:
+                    return pair, True
+            return _norm_ws(quote), True
+
+    best_r = 0.0
+    best_cand = ""
+    seen: set[str] = set()
+    for raw in stored_texts:
+        cleaned = _norm_ws(raw)
+        if not cleaned:
+            continue
+        sents = [s.strip() for s in _SNAP_SENT_SPLIT_RE.split(cleaned) if s.strip()]
+        cands = list(sents)
+        cands.extend(f"{sents[i]} {sents[i + 1]}" for i in range(len(sents) - 1))
+        if len(cleaned) <= 700:
+            cands.append(cleaned)
+        for c in cands:
+            nc = _norm_sub(c)
+            if not nc or nc in seen:
+                continue
+            seen.add(nc)
+            if len(nc) > len(nq) * 2.5 or len(nq) > len(nc) * 2.5:
+                continue
+            r = difflib.SequenceMatcher(None, nq, nc).ratio()
+            if r > best_r:
+                best_r = r
+                best_cand = c
+    if best_r >= min_ratio and best_cand:
+        return best_cand[:600], True
+    return "", False
+
+
+def ensure_quote_has_kw(quote: str, packets: list[EvidencePacket]) -> tuple[str, bool]:
+    """B22: Every published quote must contain a GF/celiac keyword; pair FAQ Q+A when answer lacks KW."""
+    q = _norm_ws(quote)
+    if not q:
+        return "", False
+    if KW.search(q):
+        return q, True
+    nq = _norm_sub(q)
+    for p in packets:
+        hay = _norm_sub(p.full_context_text())
+        if nq and nq[:40] in hay:
+            if p.faq_question and KW.search(p.faq_question):
+                combined = _norm_ws(f"{p.faq_question} {q}")
+                if KW.search(combined):
+                    return combined[:600], True
+            if p.prev_paragraph and KW.search(p.prev_paragraph) and p.prev_paragraph.rstrip().endswith("?"):
+                combined = _norm_ws(f"{p.prev_paragraph} {q}")
+                if KW.search(combined):
+                    return combined[:600], True
+            if p.quote and KW.search(p.quote) and is_complete_quote(p.quote, p.faq_answer):
+                return _norm_ws(p.quote)[:600], True
+    return "", False
+
+
+def is_b13_verified_association(
+    hotel: dict[str, Any],
+    packets: list[EvidencePacket] | None = None,
+) -> tuple[bool, str]:
+    """B13 + B23: Verify celiac association membership without calling the LLM.
+
+    - Rejects member recommendations ('recomendado por socio' / badge='association_member').
+    - Rejects assoc_name mismatch.
+    - Returns (True, 'b13_verified') when badge is association/certified and B13 criteria hold.
+    """
+    badge = str(hotel.get("badge") or "").lower()
+    prior_q = str(hotel.get("prior_quote") or "")
+    assoc_list = hotel.get("assoc") if isinstance(hotel.get("assoc"), list) else []
+    has_member_kind = any(
+        isinstance(a, dict) and (
+            "member" in str(a.get("kind") or "").lower()
+            or RECOMMENDED_MEMBER_RE.search(str(a.get("name") or "") + " " + str(a.get("note") or ""))
+        )
+        for a in assoc_list
+    )
+    if badge == "association_member" or has_member_kind or RECOMMENDED_MEMBER_RE.search(prior_q):
+        return False, "member_recommendation"
+    if badge not in ("association", "certified"):
+        return False, "not_association"
+    assoc_name = str(hotel.get("assoc_name") or "").strip()
+    if assoc_name:
+        ctoks = _tokens(str(hotel.get("city") or ""))
+        h_toks = _tokens(str(hotel.get("name") or "")) - ctoks
+        a_toks = _tokens(assoc_name) - ctoks
+        if h_toks and a_toks and not (h_toks & a_toks):
+            return False, "assoc_mismatch"
+    if hotel.get("assoc_verified") is True:
+        return True, "b13_verified"
+    match_info = hotel.get("assoc_match")
+    if isinstance(match_info, dict) and match_info.get("name_match") is True:
+        dist_m = match_info.get("distance_m")
+        close = isinstance(dist_m, (int, float)) and dist_m <= 250
+        if close or match_info.get("same_domain") is True or match_info.get("same_address") is True:
+            return True, "b13_verified"
+    return False, "assoc_unverified"
 
 
 def is_complete_quote(quote: str, faq_answer: str = "") -> bool:
@@ -389,10 +802,8 @@ def _has_pure_positive_gf(text: str) -> bool:
     """True when text contains an affirmative GF offer NOT solely inside a negation clause."""
     if not AFFIRMATIVE_GF_OFFER_RE.search(text):
         return False
-    # If the text contains a contrast connector ("however"/"but"/"although"/"ma"/"pero"/"jedoch") followed by GF offer, it's positive-with-warning!
     if re.search(r"(?:however|but|although|though|still|nevertheless|yet|purtroppo|pero|jedoch|toutefois|ancak|hoewel|maar|mas|ale)\b.{0,140}(?:gluten[\s\-]?free|senza\s+glutine|sin\s+gluten|sans\s+gluten|glutenfrei|glutensiz|glutenvrij|sem\s+gl[uú]ten|bezgluten)", text, re.I | re.S):
         return True
-    # Otherwise strip matched negation snippets and see if affirmative offer still remains.
     stripped = NEGATIVE_NO_OFFER_RE.sub(" ", text)
     stripped = ALLERGEN_CONTAINS_RE.sub(" ", stripped)
     return bool(AFFIRMATIVE_GF_OFFER_RE.search(stripped))
@@ -485,7 +896,6 @@ def check_non_lodging_certain(hotel: dict[str, Any], packets: list[EvidencePacke
                 return True
     if re.match(r"^(?:restaurant|ristorante|pizzeria|bakery|boulangerie|caf[eé]|skiworld)\.", dom) and not LODGING_WORDS_RE.search(name):
         return True
-    # E3: university / campus dining / ski tour operator / pub chain / farm-park URLs
     all_urls = " ".join([str(hotel.get("website") or "")] + [p.page_url for p in packets])
     if re.search(r"\.(?:edu|ac\.uk)(?:[/:?#]|$)", dom + "/", re.I) or re.search(r"(?:/campus[\-_]life/|/dinewest/|/chalet[\-_]menus|skiworld\.co\.uk)", all_urls, re.I):
         return True
@@ -515,17 +925,21 @@ def collect_second_opinion_flags(
     site_record: SiteRecord | None = None,
     primary_res: dict[str, Any] | None = None,
 ) -> list[str]:
-    """Collect all 9 rule-based flags from §4.3 item 3 (+ external_domain; NO confidence score — B10!)."""
+    """Collect rule-based flags from §4.3 & B17–B23 (NO confidence score — B10!)."""
     flags: list[str] = []
     name = str(hotel.get("name") or "")
     city = str(hotel.get("city") or "")
-    web_dom = _reg_domain(_domain_of(str(hotel.get("website") or "")))
+    own_doms = _own_domains(hotel, site_record)
+    web_dom = _reg_domain(_domain_of(str(hotel.get("final_url") or hotel.get("website") or "")))
     all_text = " ".join(p.full_context_text() for p in packets)
     all_urls = " ".join(p.page_url for p in packets)
     all_titles = " ".join(p.page_title for p in packets)
 
-    # 1. name_city_mismatch + external_domain
-    if web_dom and any(_reg_domain(_domain_of(p.page_url)) and _reg_domain(_domain_of(p.page_url)) != web_dom for p in packets):
+    # 1. name_city_mismatch + external_domain (B23: redirected final_url counts as own domain!)
+    if own_doms and any(
+        (pd := _reg_domain(_domain_of(p.page_url))) and pd not in own_doms
+        for p in packets
+    ):
         flags.append("external_domain")
         flags.append("name_city_mismatch")
 
@@ -542,8 +956,12 @@ def collect_second_opinion_flags(
     if web_dom in CHAIN_DOMAINS or any(_reg_domain(_domain_of(p.page_url)) in CHAIN_DOMAINS for p in packets):
         flags.append("chain_domain")
 
-    # 3. nearby_or_local_heading
-    if any(NEARBY_RE.search(p.heading_path + " " + p.page_title + " " + p.full_context_text()) for p in packets):
+    # 3. nearby_or_local_heading (B17: non-overridable by second model!)
+    if any(
+        has_nearby_distance(p)
+        or NEARBY_RE.search(p.heading_path + " " + p.page_title + " " + p.full_context_text())
+        for p in packets
+    ):
         flags.append("nearby_or_local_heading")
 
     # 4. restaurant_like_name
@@ -554,9 +972,10 @@ def collect_second_opinion_flags(
     if any(p.zone == "review" or REVIEW_URL_RE.search(p.page_url) or GUEST_VOICE_RE.search(p.full_context_text()) for p in packets):
         flags.append("review_like_language")
 
-    # 6. negation_word_present (also includes generic allergen notices and "will evaluate" disclaimers)
+    # 6. negation_word_present
     if (
         NEGATIVE_NO_OFFER_RE.search(all_text)
+        or NOT_SUITABLE_CELIAC_RE.search(all_text)
         or ALLERGEN_CONTAINS_RE.search(all_text)
         or CC_WARN_PHRASES_RE.search(all_text)
         or re.search(r"(?:do\s+not\s+have\s+a\s+special\s+menu|will\s+(?:gladly\s+)?evaluate|allergen[es]?\s*[\-_]?info|/allergen(?:s|e))", all_text + " " + all_urls, re.I)
@@ -599,6 +1018,30 @@ def collect_second_opinion_flags(
     ):
         flags.append("non_lodging_uncertain")
 
+    # 11. B19: weak / contact-only commitment hint
+    if CONTACT_ONLY_HINT_RE.search(all_text):
+        flags.append("weak_commitment")
+
+    # 12. B20: country mismatch (ccTLD or JSON-LD addressCountry; non-overridable!)
+    cm, _ = check_country_mismatch(hotel, packets, site_record)
+    if cm:
+        flags.append("country_mismatch")
+
+    # 13. B20: city mismatch check directly on structured JSON-LD addresses
+    c_vars = _city_variants(city)
+    if c_vars:
+        addrs = list(hotel.get("site_addresses") or [])
+        if not addrs and site_record is not None:
+            addrs = extract_site_addresses(site_record)
+        loc_addrs = [a for a in addrs if str(a.get("locality") or "").strip()]
+        if loc_addrs:
+            addr_hay = _fold_ascii(" ".join(
+                f"{a.get('locality') or ''} {a.get('region') or ''} {a.get('street') or ''}"
+                for a in loc_addrs
+            ))
+            if not any(cv in addr_hay for cv in c_vars):
+                flags.append("city_mismatch_check")
+
     return flags
 
 
@@ -607,7 +1050,7 @@ def evaluate_pre_llm(
     packets: list[EvidencePacket],
     site_record: SiteRecord | None = None,
 ) -> tuple[str, list[str], list[str], dict[str, Any]]:
-    """Deterministic Stage-2 pre-LLM triage.
+    """Deterministic Stage-2 pre-LLM triage (B1-B23).
 
     Returns: (decision, reject_codes, second_opinion_flags, extras)
     decision: 'reject' (hard reject, skip LLM) | 'pass_to_llm' | 'no_evidence'
@@ -626,21 +1069,28 @@ def evaluate_pre_llm(
     if wdom and (wdom in OTA_SOCIAL_SHORTENER_DOMAINS or _reg_domain(wdom) in OTA_SOCIAL_SHORTENER_DOMAINS):
         reject_codes.append("ota_or_social_website")
         extras["drop_website"] = True
-        # Only hard-reject evidence if evidence itself is on OTA/social or missing
         if not packets or all(_reg_domain(_domain_of(p.page_url)) in OTA_SOCIAL_SHORTENER_DOMAINS for p in packets):
             return "reject", reject_codes, [], extras
 
-    # Emre decision: member_recommendation / assoc_mismatch (production fields only, never test labels)
-    badge = str(hotel.get("badge") or "").lower()
-    wdom_reg = _reg_domain(wdom)
+    # B23: own domains include redirected final_url
+    own_doms = _own_domains(hotel, site_record)
     has_official_own_site_pkt = any(
         p.zone in ("main", "faq", "menu", "pdf")
-        and wdom_reg
-        and _reg_domain(_domain_of(p.page_url)) == wdom_reg
+        and _reg_domain(_domain_of(p.page_url)) in own_doms
         and not RECOMMENDED_MEMBER_RE.search(p.paragraph)
         for p in packets
     )
-    if badge == "association_member" and not has_official_own_site_pkt:
+
+    badge = str(hotel.get("badge") or "").lower()
+    assoc_list = hotel.get("assoc") if isinstance(hotel.get("assoc"), list) else []
+    has_member_assoc = any(
+        isinstance(a, dict) and (
+            "member" in str(a.get("kind") or "").lower()
+            or RECOMMENDED_MEMBER_RE.search(f"{a.get('name') or ''} {a.get('note') or ''}")
+        )
+        for a in assoc_list
+    )
+    if (badge == "association_member" or has_member_assoc or RECOMMENDED_MEMBER_RE.search(str(hotel.get("prior_quote") or ""))) and not has_official_own_site_pkt:
         reject_codes.append("member_recommendation")
         return "reject", reject_codes, [], extras
     if packets and all(RECOMMENDED_MEMBER_RE.search(p.paragraph) for p in packets):
@@ -656,7 +1106,7 @@ def evaluate_pre_llm(
             reject_codes.append("assoc_mismatch")
             return "reject", reject_codes, [], extras
 
-    # Bug A: unverified association directory URLs only (not the hotel's own site) -> no_evidence (never auto-publish!)
+    # Bug A: unverified association directory URLs only (not the hotel's own site) -> no_evidence
     if packets and all(_reg_domain(_domain_of(p.page_url)) in ASSOC_DIRECTORY_DOMAINS for p in packets):
         if hotel.get("assoc_verified") is not True:
             return "no_evidence", [], [], extras
@@ -669,7 +1119,6 @@ def evaluate_pre_llm(
     if not packets:
         return "no_evidence", [], [], extras
 
-    # Evaluate each packet for deterministic traps; keep surviving packets.
     def _norm_locale_path(url: str) -> str:
         try:
             pth = urllib.parse.urlparse(url).path.lower()
@@ -688,6 +1137,11 @@ def evaluate_pre_llm(
         except Exception:
             url_path = p.page_url.lower()
 
+        # B20: Directory / multi-property portal wrong property path
+        if is_wrong_directory_property_path(hotel, p):
+            saw_reasons.add("other_property_path")
+            continue
+
         # B4: guest review zone, URL, or first-person guest narrative
         if p.zone == "review" or REVIEW_URL_RE.search(p.page_url) or GUEST_VOICE_RE.search(p.paragraph):
             saw_reasons.add("guest_review")
@@ -698,8 +1152,13 @@ def evaluate_pre_llm(
             saw_reasons.add("template")
             continue
 
-        # E1: distance to external restaurant/eatery (incl. Arabic كم)
-        if DISTANCE_EATERY_RE.search(txt):
+        # B18: UNCONDITIONAL "not suitable for celiacs" (never bypassed by affirmative offers!)
+        if NOT_SUITABLE_CELIAC_RE.search(txt):
+            saw_reasons.add("not_suitable_celiac")
+            continue
+
+        # B17: distance to external restaurant/eatery (card neighbor ±5 blocks, prev/next, inline, Arabic كم)
+        if has_nearby_distance(p):
             saw_reasons.add("nearby_distance")
             continue
 
@@ -714,7 +1173,7 @@ def evaluate_pre_llm(
             saw_reasons.add("generic_article")
             continue
 
-        # E2: blog / event / catering / guide / store URLs (never standalone proof!)
+        # E2 & B16: blog / event / catering / job / guide / store URLs (never standalone proof!)
         if url_path and (
             HARD_NON_DINING_URL_RE.search(url_path)
             or (

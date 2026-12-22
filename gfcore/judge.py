@@ -1,12 +1,15 @@
-"""Stage 2 decision engine using free-tier Gemini models with strict grounding (B8-B10, §4.3, §4.4).
+"""Stage 2 decision engine using free-tier Gemini models with strict grounding (B8-B23, §4.3, §4.4).
 
 Guarantees:
 - MAX_BATCH_SIZE = 10 (primary), SECOND_BATCH_SIZE = 5 (flagged second opinion) (B9).
 - Strict 1-to-1 batch ID integrity check; mismatched IDs invalidate batch and retry (B9).
 - ZERO use of `confidence` in any decision (B10).
-- Three explicit questions: `is_lodging`, `is_this_hotel`, `offers_gf` (§4.3).
+- Structured decision fields: `is_lodging`, `is_this_hotel`, `offers_gf`,
+  `page_kind` (B16), `provider` (B17), `commitment` (B19), `location_match` (B20).
 - Distinct second model called ONLY when rule flags exist (§4.3 item 3).
 - Disagreement between primary and second model -> `review` (§4.3 item 4).
+- `nearby_or_local_heading` (B17) and `country_mismatch` (B20) cannot be overridden by second model.
+- B13 verified associations bypass the LLM unless own-site text contradicts them (B23).
 - Timeout/connection/5xx -> 5x exponential backoff -> drop model -> `quota_wait` rc=0.
   Missing key, model-list failure, 400/401/403 -> ApiFatalError rc=1.
 """
@@ -26,12 +29,24 @@ import requests
 
 from gfcore.extract import EvidencePacket, packets_from_raw_snippets
 from gfcore.rules import (
+    ALL_PAGE_KINDS,
+    NEGATIVE_NO_OFFER_RE,
+    NOT_SUITABLE_CELIAC_RE,
+    PUBLISHABLE_PAGE_KINDS,
+    REJECT_PAGE_KINDS,
+    REVIEW_PAGE_KINDS,
+    _domain_of,
+    _has_pure_positive_gf,
+    _own_domains,
+    _reg_domain,
     collect_second_opinion_flags,
     enforce_cross_contamination,
+    ensure_quote_has_kw,
     evaluate_pre_llm,
     ground_scope_tags,
+    is_b13_verified_association,
     is_complete_quote,
-    verify_verbatim_quote,
+    snap_verbatim_quote,
 )
 
 GEMINI_API = "https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent"
@@ -42,33 +57,60 @@ DAILY_QUOTA_RE = re.compile(
 MAX_BATCH_SIZE = 10
 SECOND_BATCH_SIZE = 5
 OK_EVIDENCE_TYPES = frozenset({"official_statement", "menu_items", "certification"})
+NON_OVERRIDABLE_REVIEW_FLAGS = frozenset({"nearby_or_local_heading", "country_mismatch"})
+PROVIDER_VALUES = ("this_hotel", "other_business", "unclear")
+COMMITMENT_VALUES = ("offers", "on_request_yes", "contact_only", "none")
+LOCATION_MATCH_VALUES = ("yes", "different_city", "different_country", "unclear")
 
 JUDGE_SYS_PROMPT = """You verify hotels for travelers with celiac disease. One wrong "yes" can make someone sick, so be strict.
-For each item you get the hotel identity (name, city, country, website) and up to 5 contextual evidence packets from pages read on that website (title, headings, zone, full paragraph, neighbors, FAQ Q&A).
+For each item you get the hotel identity (name, city, country, website, optional final_url and site_addresses) and up to 5 contextual evidence packets from pages read on that website (title, headings, zone, full paragraph, neighbors, FAQ Q&A).
 
-Answer THREE separate questions for each item:
-1. is_lodging: "yes" ONLY if this is an accommodation property (hotel, B&B, inn, resort, hostel, guesthouse, agriturismo, chalet, residence, vacation rental, lodge, campground). "no" for standalone restaurants, cafes, bars, pubs, bakeries, cheese shops, delis, tour operators, ski areas, beach clubs, dormitories, fashion shops, boardwalks.
-2. is_this_hotel: "yes" ONLY if the evidence belongs to THIS exact property (not a nearby restaurant, not a sister hotel or different city on a chain site, not a chain-wide blog/article/event/wedding guide).
-3. offers_gf: "yes" ONLY if the property ITSELF states it offers gluten-free / celiac-safe food or products (official statement, FAQ answer, breakfast/restaurant description, menu dishes, or celiac association certification). "On request" counts as "yes".
+Answer ALL structured questions separately for each item:
+1. is_lodging: "yes" ONLY if this is an accommodation property (hotel, B&B, inn, resort, hostel, guesthouse, agriturismo, chalet, residence, vacation rental, lodge, campground). "no" for standalone restaurants, cafes, bars, pubs, bakeries, cheese shops, delis, tour operators, ski areas, beach clubs, dormitories, fashion shops, boardwalks, farm-park cafes, wildlife attractions, care communities without confirmed traveller accommodation.
+2. is_this_hotel: "yes" ONLY if the evidence belongs to THIS exact property (not a nearby restaurant, not a sister hotel or different city on a chain site, not a chain-wide blog/article/event/wedding guide, not an unrelated agency/retreat/guide domain).
+3. offers_gf: "yes" ONLY if the property ITSELF states it offers gluten-free / celiac-safe food or products (official statement, FAQ answer, breakfast/restaurant description, menu dishes, or celiac association certification). Confirmed "on request" counts as "yes".
    - "no" for:
      * guest reviews/testimonials (first-person guest voice like "we stayed", "I am celiac"),
      * generic EU allergen info / allergy notice pages that do not explicitly confirm gluten-free food IS offered ("allergen_only"),
-     * "we do not have a gluten-free/celiac menu, however we can evaluate requests" (no confirmed offer -> offers_gf="no"),
+     * "we do not have a gluten-free/celiac menu, however we can evaluate requests" (no confirmed offer -> offers_gf="no", commitment="contact_only"),
+     * "not suitable for celiacs / coeliacs" in any language -> offers_gf="no", commitment="none",
      * FAQ question mentioning gluten-free where the answer confirms ONLY vegetarian/vegan/lactose-free and omits gluten-free (offers_gf="no"),
      * pure negation ("Diet: No Gluten-free", "we do not offer gluten-free", "we do not have any gluten-free baked goods"),
      * beer/drinks/soft-drink UI filter labels only (e.g. "Fanta, Sprite, Coca-Cola", "mineral water", "Vegan Sugar free Lactose free Gluten free" applied to beverages -> offers_gf="no", evidence_type="beer_only"),
      * shampoo/cosmetics/pet food, unanswered FAQ questions, template/placeholder text, hacked/spam/parked pages,
-     * generic food-culture, wedding/banquet-planning blog articles, third-person generic hotel/etiquette articles (e.g. "some hotels offer", "can typically be provided"), or past-tense one-off community event recaps (e.g. "was enjoyed by all") -> offers_gf="no", evidence_type="other_place".
-   - "no" for is_lodging when:
-     * farm-park cafes, wildlife attractions, pub chains without confirmed hotel rooms, or care communities without confirmed traveller accommodation.
-   - "no" for is_this_hotel when:
-     * supermarkets/mini-markets (e.g. "SUPER MARKET SPIROS ... Gluten Free products"), external partner pastry bars ("agreement with a pastry bar"), local delivery chains ("consegna in hotel", "delivery to the hotel"), external partner bars, or named local eateries (e.g. "Hugo's", "The Copper Pot", "Mott 32", third-person "They have..."),
-     * a different branch/city of a hotel group, or an unrelated agency/retreat/guide domain.
+     * generic food-culture, wedding/banquet-planning blog articles, third-person generic hotel/etiquette articles, or past-tense one-off community event recaps.
    - "unclear" if ambiguous or insufficient context.
-   - IMPORTANT: If a hotel says "we are not a gluten-free kitchen / cannot guarantee zero cross-contamination / do not have a separate kitchen, HOWEVER we offer gluten-free bread/options or can adapt our dishes" (e.g. "non abbiamo una cucina separata, ma possiamo adattare i nostri piatti"), then offers_gf="yes" AND cross_contamination="warning_stated" AND warning_quote=<exact warning sentence>. (This is distinct from "we do not have a gluten-free menu, we can evaluate requests", which is offers_gf="no".)
+   - IMPORTANT: If a hotel says "we are not a gluten-free kitchen / cannot guarantee zero cross-contamination / do not have a separate kitchen, HOWEVER we offer gluten-free bread/options or can adapt our dishes", then offers_gf="yes", commitment="offers" (or "on_request_yes"), cross_contamination="warning_stated", warning_quote=<exact warning sentence>. (This is distinct from "not suitable for celiacs", which is offers_gf="no", commitment="none", and distinct from "contact us to discuss", which is commitment="contact_only".)
+4. page_kind (pick the single best description of the evidence page):
+   - "hotel_dining": this hotel's own regular restaurant, breakfast, dining, or menu page/PDF.
+   - "faq": this hotel's official FAQ page/section.
+   - "services": this hotel's own amenities/services/facilities/homepage/about/booking-info page.
+   - "rooms": this hotel's rooms/packages/stays page describing its own food/breakfast.
+   - "job": recruitment, jobs, careers, chef/staff vacancy listing.
+   - "one_off_event": seasonal/holiday/Christmas/New Year/Easter/wedding/banquet/catering/special event menu or past event recap.
+   - "article": blog post, news article, magazine/guide/tips/culture/etiquette essay.
+   - "nearby_guide": local dining guide, nearby/surrounding restaurants or cafes list, things-to-do page.
+   - "other_property": page belonging to a different branch, sister hotel, or different property/city on a chain or multi-property site.
+   - "template": autogenerated placeholder or Booking/OTA-style template blurb.
+   - "guest_review": guest review, testimonial, rating snippet, or forum comment.
+   - "directory": aggregator or multi-property directory listing page.
+5. provider (who actually prepares/supplies the gluten-free food?):
+   - "this_hotel": this exact hotel/accommodation itself.
+   - "other_business": a separate/nearby restaurant, cafe, partner bakery/pastry bar, supermarket, external catering firm, or delivery chain (even when listed on the hotel's own dining page).
+   - "unclear": text does not clearly establish who provides it.
+6. commitment (how strongly does the hotel commit to offering gluten-free food?):
+   - "offers": clearly states gluten-free options/menu/products are offered/available.
+   - "on_request_yes": explicitly confirms gluten-free food IS available on request / with advance notice.
+   - "contact_only": ONLY invites guests to contact/email/notify them ("ask us", "contact us in advance", "we can evaluate/check") WITHOUT confirming they actually provide gluten-free food.
+   - "none": negation, "not suitable for celiacs", unrelated mention, or no offer at all.
+7. location_match (compare page address, site_addresses, city, and final_url country TLD against the hotel's city and country):
+   - "yes": matches this hotel's city and country (minor spelling, accents, exonyms like Rome/Roma or Krakow/Kraków, or same-municipality suburbs count as "yes").
+   - "different_city": the page/address clearly identifies a different, unrelated city.
+   - "different_country": the page/address or country-specific website clearly belongs to a different country.
+   - "unclear": insufficient location info on the page to verify or contradict.
 
 Field rules:
-- quote: EXACT verbatim sentence copied character-for-character from a provided packet (>= 20 chars when available; never invent words, never give a lone question).
+- quote: EXACT verbatim sentence copied character-for-character from a provided packet (>= 20 chars when available; include a gluten-free/celiac keyword; for FAQ answers lacking the keyword, copy both the question and answer).
 - warning_quote: EXACT verbatim cross-contamination warning sentence if present, else "".
 - cross_contamination: "precautions_stated" | "warning_stated" | "not_mentioned".
 - scope: list strictly from ["breakfast", "restaurant", "room_service", "packaged_products", "dedicated_gf_kitchen", "on_request"] ONLY if explicitly supported by the text.
@@ -85,6 +127,10 @@ JUDGE_SCHEMA: dict[str, Any] = {
             "is_lodging": {"type": "STRING", "enum": ["yes", "no", "unclear"]},
             "is_this_hotel": {"type": "STRING", "enum": ["yes", "no", "unclear"]},
             "offers_gf": {"type": "STRING", "enum": ["yes", "no", "unclear"]},
+            "page_kind": {"type": "STRING", "enum": list(ALL_PAGE_KINDS)},
+            "provider": {"type": "STRING", "enum": list(PROVIDER_VALUES)},
+            "commitment": {"type": "STRING", "enum": list(COMMITMENT_VALUES)},
+            "location_match": {"type": "STRING", "enum": list(LOCATION_MATCH_VALUES)},
             "evidence_type": {
                 "type": "STRING",
                 "enum": [
@@ -100,8 +146,10 @@ JUDGE_SCHEMA: dict[str, Any] = {
             "reason": {"type": "STRING"},
         },
         "required": [
-            "id", "is_lodging", "is_this_hotel", "offers_gf", "evidence_type",
-            "quote", "warning_quote", "cross_contamination", "scope", "reason",
+            "id", "is_lodging", "is_this_hotel", "offers_gf",
+            "page_kind", "provider", "commitment", "location_match",
+            "evidence_type", "quote", "warning_quote",
+            "cross_contamination", "scope", "reason",
         ],
     },
 }
@@ -340,6 +388,21 @@ def format_batch_prompt(items: list[dict[str, Any]]) -> str:
             f"hotel: {it.get('name', '')} | city: {it.get('city', '')} | country: {it.get('country_code', '')}",
             f"website: {it.get('website', '')}",
         ]
+        furl = str(it.get("final_url") or "").strip()
+        if furl and furl.rstrip("/") != str(it.get("website") or "").strip().rstrip("/"):
+            lines.append(f"final_url: {furl[:200]}")
+        addrs = it.get("site_addresses") or []
+        if isinstance(addrs, list) and addrs:
+            parts = []
+            for a in addrs[:3]:
+                if not isinstance(a, dict):
+                    continue
+                bits = [str(a.get(k) or "").strip() for k in ("locality", "region", "country") if str(a.get(k) or "").strip()]
+                if bits:
+                    pt = str(a.get("parent_type") or "").strip()
+                    parts.append(f"{', '.join(bits)}" + (f" [{pt}]" if pt else ""))
+            if parts:
+                lines.append("site_addresses: " + " | ".join(parts))
         for k, p in enumerate(pkts[:5], 1):
             lines.append(
                 f"[packet {k}] zone={p.get('zone','')} lang={p.get('lang','')} url={str(p.get('page_url',''))[:180]} title={str(p.get('page_title',''))[:100]}"
@@ -360,38 +423,101 @@ def format_batch_prompt(items: list[dict[str, Any]]) -> str:
     return "\n\n".join(blocks)
 
 
-def _llm_approves(res: dict[str, Any]) -> bool:
-    """B10: Decision uses ONLY the 3 structured answers + evidence_type; NEVER confidence."""
-    return (
-        res.get("is_lodging") == "yes"
-        and res.get("is_this_hotel") == "yes"
-        and res.get("offers_gf") == "yes"
-        and res.get("evidence_type") in OK_EVIDENCE_TYPES
-    )
+def _structured_meta(res: dict[str, Any]) -> dict[str, str]:
+    return {
+        "page_kind": str(res.get("page_kind") or ""),
+        "provider": str(res.get("provider") or ""),
+        "commitment": str(res.get("commitment") or ""),
+        "location_match": str(res.get("location_match") or ""),
+    }
 
 
-def _llm_rejects(res: dict[str, Any]) -> bool:
-    return (
-        res.get("is_lodging") == "no"
-        or res.get("is_this_hotel") == "no"
-        or res.get("offers_gf") == "no"
-    )
+def _classify_llm_verdict(res: dict[str, Any]) -> tuple[str, list[str]]:
+    """B10, B16, B17, B19, B20: Deterministic code decision from structured fields ONLY."""
+    pk = str(res.get("page_kind") or "").strip().lower()
+    prov = str(res.get("provider") or "").strip().lower()
+    comm = str(res.get("commitment") or "").strip().lower()
+    loc = str(res.get("location_match") or "").strip().lower()
+    ev = str(res.get("evidence_type") or "").strip().lower()
+
+    rej_reasons: list[str] = []
+    if res.get("is_lodging") == "no":
+        rej_reasons.append("is_lodging_no")
+    if res.get("is_this_hotel") == "no":
+        rej_reasons.append("is_this_hotel_no")
+    if res.get("offers_gf") == "no":
+        rej_reasons.append("offers_gf_no")
+    if pk in REJECT_PAGE_KINDS:
+        rej_reasons.append(f"page_kind:{pk}")
+    if prov == "other_business":
+        rej_reasons.append("provider:other_business")
+    if comm == "none":
+        rej_reasons.append("commitment:none")
+    if ev not in OK_EVIDENCE_TYPES and ev != "unclear":
+        rej_reasons.append(f"evidence_type:{ev}")
+    if rej_reasons:
+        return "rejected", rej_reasons
+
+    rev_reasons: list[str] = []
+    if pk in REVIEW_PAGE_KINDS:
+        rev_reasons.append(f"page_kind:{pk}")
+    if comm == "contact_only":
+        rev_reasons.append("commitment:contact_only")
+    if prov == "unclear":
+        rev_reasons.append("provider:unclear")
+    if loc in ("different_city", "different_country"):
+        rev_reasons.append(f"location_match:{loc}")
+    if res.get("is_lodging") == "unclear":
+        rev_reasons.append("is_lodging_unclear")
+    if res.get("is_this_hotel") == "unclear":
+        rev_reasons.append("is_this_hotel_unclear")
+    if res.get("offers_gf") == "unclear":
+        rev_reasons.append("offers_gf_unclear")
+    if ev == "unclear":
+        rev_reasons.append("evidence_type:unclear")
+    if pk not in PUBLISHABLE_PAGE_KINDS:
+        rev_reasons.append(f"page_kind_invalid:{pk}")
+    if comm not in ("offers", "on_request_yes"):
+        rev_reasons.append(f"commitment_invalid:{comm}")
+    if prov != "this_hotel":
+        rev_reasons.append(f"provider_invalid:{prov}")
+    if loc not in ("yes", "unclear"):
+        rev_reasons.append(f"location_match_invalid:{loc}")
+    if rev_reasons:
+        return "review", rev_reasons
+
+    return "publish_candidate", []
 
 
 def _apply_grounding(res: dict[str, Any], packets: list[EvidencePacket]) -> dict[str, Any]:
-    """Enforce B1 (complete quote), B8 (verbatim quote), B14 (warning), B15 (scope grounding)."""
-    stored_texts = [p.full_context_text() for p in packets] + [p.paragraph for p in packets] + [p.quote for p in packets]
+    """Enforce B1 (complete), B8/B23 (verbatim snap >=90%), B14 (warning), B15 (scope), B18 (not suitable), B22 (KW)."""
+    stored_texts = (
+        [p.full_context_text() for p in packets]
+        + [p.paragraph for p in packets]
+        + [p.quote for p in packets]
+        + [f"{p.faq_question} {p.faq_answer}".strip() for p in packets if p.faq_question or p.faq_answer]
+    )
     joined_all = " ".join(p.full_context_text() for p in packets)
-    quote = str(res.get("quote") or "").strip()
-    verbatim = verify_verbatim_quote(quote, stored_texts)
+    raw_quote = str(res.get("quote") or "").strip()
+    snapped_q, verbatim = snap_verbatim_quote(raw_quote, stored_texts, min_ratio=0.90)
+    if verbatim:
+        kw_q, has_kw = ensure_quote_has_kw(snapped_q, packets)
+        final_q = kw_q if has_kw else snapped_q
+    else:
+        has_kw = False
+        final_q = ""
     faq_ans = next((p.faq_answer for p in packets if p.faq_answer), "")
-    complete = is_complete_quote(quote, faq_answer=faq_ans)
-    cc, wq = enforce_cross_contamination(joined_all, str(res.get("cross_contamination") or "not_mentioned"), str(res.get("warning_quote") or ""))
+    complete = is_complete_quote(final_q, faq_answer=faq_ans) if verbatim else False
+    raw_wq = str(res.get("warning_quote") or "")
+    cc, wq = enforce_cross_contamination(joined_all, str(res.get("cross_contamination") or "not_mentioned"), raw_wq)
+    not_suitable = bool(NOT_SUITABLE_CELIAC_RE.search(f"{joined_all} {final_q} {wq}"))
     scope, scope_proof = ground_scope_tags(res.get("scope") or [], joined_all)
     return {
-        "quote": quote if verbatim else "",
+        "quote": final_q,
         "quote_verbatim": verbatim,
+        "quote_has_kw": has_kw,
         "quote_complete": complete,
+        "not_suitable_celiac": not_suitable,
         "cc": cc,
         "warning_quote": wq,
         "scope": scope,
@@ -423,7 +549,8 @@ def _packet_objs(item: dict[str, Any]) -> list[EvidencePacket]:
     raw_pkts = item.get("packets") or []
     if raw_pkts:
         return [p if isinstance(p, EvidencePacket) else EvidencePacket.from_dict(p) for p in raw_pkts]
-    if item.get("items"):
+    # B21: NEVER fall back to legacy `items` whenever a crawl ran (fetch_status != "").
+    if str(item.get("fetch_status") or "") == "" and item.get("items"):
         return packets_from_raw_snippets(
             item["items"],
             name=str(item.get("name") or ""),
@@ -440,7 +567,7 @@ def judge_items(
     on_batch_done: Any = None,
     max_seconds: float = 7200.0,
 ) -> tuple[list[dict[str, Any]], str]:
-    """Run full Stage-2 decision pipeline: rules -> primary(<=10) -> flagged second(<=5) -> ground."""
+    """Run full Stage-2 decision pipeline: rules -> B13 assoc bypass -> primary(<=10) -> flagged second(<=5) -> ground."""
     t0 = time.monotonic()
     done = set(done_ids or set())
     results: list[dict[str, Any]] = []
@@ -451,6 +578,21 @@ def judge_items(
         if on_batch_done:
             on_batch_done([rec])
 
+    def _payload_row(it: dict[str, Any], pkts: list[EvidencePacket]) -> dict[str, Any]:
+        row: dict[str, Any] = {
+            "id": str(it["id"]),
+            "name": it.get("name", ""),
+            "city": it.get("city", ""),
+            "country_code": it.get("country_code", ""),
+            "website": it.get("website", ""),
+            "packets": [p.to_dict() for p in pkts],
+        }
+        if it.get("final_url"):
+            row["final_url"] = it.get("final_url")
+        if it.get("site_addresses"):
+            row["site_addresses"] = it.get("site_addresses")
+        return row
+
     for it in items:
         iid = str(it["id"])
         if iid in done:
@@ -460,8 +602,9 @@ def judge_items(
         badge = str(it.get("badge") or "")
         prior_checked = str(it.get("prior_checked") or "")
 
-        # §4.4: Bot-blocked existing hotel with prior context
-        if fetch_status == "blocked" and it.get("prior_quote") and not pkts:
+        # B21 + §4.4: Legacy prior_quote fallback ONLY for existing live hotels whose site blocked us.
+        allow_prior = (fetch_status == "blocked") and bool(it.get("is_live_hotel", False))
+        if allow_prior and it.get("prior_quote") and not pkts:
             pkts = packets_from_raw_snippets(
                 [{"url": str(it.get("evidence_url") or it.get("website") or ""), "snippet": str(it["prior_quote"])}],
                 name=str(it.get("name") or ""),
@@ -472,12 +615,74 @@ def judge_items(
                 try:
                     dt = datetime.date.fromisoformat(prior_checked[:10])
                     if (datetime.date.today() - dt).days > 365:
-                        _emit({"id": iid, "slug": it.get("slug", ""), "cohort": it.get("cohort", ""), "decision": "hold", "reason": "blocked_stale_over_12m", "drop_website": False, "prior_checked": prior_checked})
+                        _emit({
+                            "id": iid, "slug": it.get("slug", ""), "cohort": it.get("cohort", ""),
+                            "decision": "hold", "by": "fetch_status", "reason": "blocked_stale_over_12m",
+                            "drop_website": False, "prior_checked": prior_checked,
+                        })
                         continue
                 except ValueError:
                     pass
 
         dec, rej_codes, rule_flags, extras = evaluate_pre_llm(it, pkts)
+        fatal_rej = bool(
+            {"hacked_spam", "ota_or_social_website", "non_lodging", "member_recommendation", "assoc_mismatch"}
+            & set(rej_codes)
+        )
+
+        # B23: Verified B13 association records bypass the LLM unless own-site text contradicts them.
+        assoc_ok, _ = is_b13_verified_association(it, pkts)
+        if assoc_ok and not fatal_rej:
+            own_doms = _own_domains(it)
+            own_pkts = [p for p in pkts if _reg_domain(_domain_of(p.page_url)) in own_doms] if own_doms else []
+            has_contra = any(
+                NOT_SUITABLE_CELIAC_RE.search(p.full_context_text())
+                or (
+                    NEGATIVE_NO_OFFER_RE.search(p.full_context_text())
+                    and not _has_pure_positive_gf(p.full_context_text())
+                )
+                for p in own_pkts
+            )
+            if has_contra:
+                _emit({
+                    "id": iid, "slug": it.get("slug", ""), "cohort": it.get("cohort", ""),
+                    "decision": "review", "by": "assoc_site_contradiction",
+                    "reject_codes": ["assoc_site_contradiction"],
+                    "drop_website": False,
+                    "reason": "Verified association/certified hotel has contradicting own-site text",
+                })
+            else:
+                aq_raw = str(it.get("prior_quote") or "")
+                aq, aq_ok = ensure_quote_has_kw(aq_raw, own_pkts or pkts) if aq_raw else ("", False)
+                if not aq_ok and own_pkts:
+                    aq, aq_ok = ensure_quote_has_kw(own_pkts[0].quote, own_pkts)
+                _emit({
+                    "id": iid, "slug": it.get("slug", ""), "cohort": it.get("cohort", ""),
+                    "decision": "published", "by": "association_b13", "reject_codes": [],
+                    "quote": aq if aq_ok else "",
+                    "evidence_url": str(it.get("evidence_url") or (own_pkts[0].page_url if own_pkts else it.get("website") or "")),
+                    "checked": datetime.date.today().isoformat(),
+                    "used_prior_blocked": False,
+                    "drop_website": False,
+                    "reason": "Verified B13 association/certified badge with no contradicting own-site text",
+                })
+            continue
+
+        # B18 defense-in-depth: if ANY non-review own-site packet states "not suitable for celiacs", reject hotel.
+        if dec == "pass_to_llm" and pkts:
+            own_doms = _own_domains(it)
+            check_pkts = [
+                p for p in pkts
+                if p.zone != "review" and (not own_doms or _reg_domain(_domain_of(p.page_url)) in own_doms)
+            ]
+            if any(NOT_SUITABLE_CELIAC_RE.search(p.full_context_text()) for p in check_pkts):
+                _emit({
+                    "id": iid, "slug": it.get("slug", ""), "cohort": it.get("cohort", ""),
+                    "decision": "rejected", "by": "rules", "reject_codes": ["not_suitable_celiac"],
+                    "drop_website": False, "reason": "not_suitable_celiac",
+                })
+                continue
+
         if dec == "reject":
             _emit({
                 "id": iid, "slug": it.get("slug", ""), "cohort": it.get("cohort", ""),
@@ -487,18 +692,11 @@ def judge_items(
             continue
         if dec == "no_evidence":
             if badge in ("certified", "association") and not rej_codes:
-                if it.get("assoc_verified") is True:
-                    _emit({
-                        "id": iid, "slug": it.get("slug", ""), "cohort": it.get("cohort", ""),
-                        "decision": "published", "by": "association_only", "reject_codes": [],
-                        "drop_website": False, "reason": "Verified association/certified badge with no contradicting site text",
-                    })
-                else:
-                    _emit({
-                        "id": iid, "slug": it.get("slug", ""), "cohort": it.get("cohort", ""),
-                        "decision": "review", "by": "assoc_unverified", "reject_codes": ["assoc_unverified"],
-                        "drop_website": False, "reason": "Association/certified hotel lacks verified own-site evidence or assoc_verified flag",
-                    })
+                _emit({
+                    "id": iid, "slug": it.get("slug", ""), "cohort": it.get("cohort", ""),
+                    "decision": "review", "by": "assoc_unverified", "reject_codes": ["assoc_unverified"],
+                    "drop_website": False, "reason": "Association/certified hotel lacks verified own-site evidence or B13 verification",
+                })
             elif fetch_status in ("temporary", "partial"):
                 _emit({
                     "id": iid, "slug": it.get("slug", ""), "cohort": it.get("cohort", ""),
@@ -509,7 +707,7 @@ def judge_items(
                 _emit({
                     "id": iid, "slug": it.get("slug", ""), "cohort": it.get("cohort", ""),
                     "decision": "review", "by": "fetch_status", "reject_codes": ["blocked_no_prior"],
-                    "drop_website": False, "reason": "Site blocked; no fresh or prior text",
+                    "drop_website": False, "reason": "Site blocked; no fresh or eligible prior text",
                 })
             else:
                 _emit({
@@ -535,75 +733,93 @@ def judge_items(
                 status = "time_budget"
                 break
             chunk = llm_queue[i : i + MAX_BATCH_SIZE]
-            payload = [
-                {
-                    "id": str(it["id"]),
-                    "name": it.get("name", ""),
-                    "city": it.get("city", ""),
-                    "country_code": it.get("country_code", ""),
-                    "website": it.get("website", ""),
-                    "packets": [p.to_dict() for p in pkts],
-                }
-                for it, pkts, _, _ in chunk
-            ]
+            payload = [_payload_row(it, pkts) for it, pkts, _, _ in chunk]
             by_id, prim_model = _call_batch_with_split(pool, payload, max_size=MAX_BATCH_SIZE)
 
             for it, pkts, pre_flags, extras in chunk:
                 iid = str(it["id"])
                 p_res = by_id[iid]
+                p_cls, p_reasons = _classify_llm_verdict(p_res)
                 ground = _apply_grounding(p_res, pkts)
                 all_flags = sorted(set(pre_flags) | set(collect_second_opinion_flags(it, pkts, primary_res=p_res)))
+                meta = _structured_meta(p_res)
 
-                # Hard post-LLM grounding failures
-                if _llm_approves(p_res) and not ground["quote_verbatim"]:
+                # B18 unconditional post-LLM guard
+                if ground["not_suitable_celiac"]:
+                    _emit({
+                        "id": iid, "slug": it.get("slug", ""), "cohort": it.get("cohort", ""),
+                        "decision": "rejected", "by": "not_suitable_celiac",
+                        "reject_codes": ["not_suitable_celiac"],
+                        "primary_model": prim_model, "primary": p_res, "flags": all_flags,
+                        **meta, "drop_website": False,
+                        "reason": "Evidence contains unconditional not-suitable-for-celiacs statement",
+                    })
+                    continue
+
+                # Hard post-LLM grounding failures for publish candidates
+                if p_cls == "publish_candidate" and not ground["quote_verbatim"]:
                     _emit({
                         "id": iid, "slug": it.get("slug", ""), "cohort": it.get("cohort", ""),
                         "decision": "rejected", "by": "verbatim_check", "reject_codes": ["quote_not_verbatim"],
                         "primary_model": prim_model, "primary": p_res, "flags": all_flags,
-                        "drop_website": False, "reason": "Quote did not appear verbatim in stored page text",
+                        **meta, "drop_website": False,
+                        "reason": "Quote did not appear verbatim or >=90% similar in stored page text",
                     })
                     continue
 
-                if _llm_approves(p_res) and not ground["quote_complete"]:
+                if p_cls == "publish_candidate" and not ground["quote_has_kw"]:
+                    _emit({
+                        "id": iid, "slug": it.get("slug", ""), "cohort": it.get("cohort", ""),
+                        "decision": "review", "by": "quote_missing_kw", "reject_codes": ["quote_missing_kw"],
+                        "primary_model": prim_model, "primary": p_res, "flags": all_flags,
+                        **meta, "quote": ground["quote"], "cc": ground["cc"],
+                        "warning_quote": ground["warning_quote"], "scope": ground["scope"],
+                        "drop_website": False,
+                        "reason": "Quote lacked a gluten-free/celiac keyword even after Q+A pairing",
+                    })
+                    continue
+
+                if p_cls == "publish_candidate" and not ground["quote_complete"]:
                     _emit({
                         "id": iid, "slug": it.get("slug", ""), "cohort": it.get("cohort", ""),
                         "decision": "review", "by": "quote_incomplete", "reject_codes": ["incomplete_quote"],
                         "primary_model": prim_model, "primary": p_res, "flags": all_flags,
-                        "quote": ground["quote"], "cc": ground["cc"], "warning_quote": ground["warning_quote"],
-                        "scope": ground["scope"], "drop_website": False,
+                        **meta, "quote": ground["quote"], "cc": ground["cc"],
+                        "warning_quote": ground["warning_quote"], "scope": ground["scope"],
+                        "drop_website": False,
                         "reason": "Quote shorter than 20 chars or lone question",
                     })
                     continue
 
                 # If flagged and primary did not give a clean rejection, queue for distinct second model (§4.3)
-                if all_flags and not _llm_rejects(p_res):
+                if all_flags and p_cls != "rejected":
                     flagged_for_second.append((it, pkts, all_flags, p_res, prim_model))
                     continue
 
-                # Clean primary decision (unflagged approve, or clean reject)
-                if _llm_approves(p_res):
+                if p_cls == "publish_candidate":
                     final_dec = "published"
-                elif _llm_rejects(p_res):
+                elif p_cls == "rejected":
                     final_dec = "rejected"
                 else:
                     final_dec = "review"
                 _emit({
                     "id": iid, "slug": it.get("slug", ""), "cohort": it.get("cohort", ""),
                     "decision": final_dec, "by": "primary", "primary_model": prim_model,
-                    "second_model": "", "flags": all_flags, "primary": p_res,
+                    "second_model": "", "flags": all_flags, "reject_codes": p_reasons if final_dec != "published" else [],
+                    "primary": p_res, **meta,
                     "quote": ground["quote"], "quote_verbatim": ground["quote_verbatim"],
+                    "quote_has_kw": ground["quote_has_kw"],
                     "cc": ground["cc"], "warning_quote": ground["warning_quote"],
                     "scope": ground["scope"], "scope_proof": ground["scope_proof"],
                     "evidence_url": pkts[0].page_url if pkts else "",
                     "checked": str(it.get("prior_checked") or "") if it.get("used_prior_blocked") else datetime.date.today().isoformat(),
                     "used_prior_blocked": bool(it.get("used_prior_blocked")),
                     "drop_website": p_res.get("evidence_type") == "hacked_spam",
-                    "reason": str(p_res.get("reason") or ""),
+                    "reason": str(p_res.get("reason") or (",".join(p_reasons))),
                 })
 
         # Second opinion pass for flagged items (batch <= 5, distinct model!)
         if status == "done" and flagged_for_second:
-            # Group by primary model so exclude_model applies cleanly per batch
             by_pm: dict[str, list[tuple[dict[str, Any], list[EvidencePacket], list[str], dict[str, Any], str]]] = {}
             for row in flagged_for_second:
                 by_pm.setdefault(row[4], []).append(row)
@@ -614,31 +830,38 @@ def judge_items(
                         status = "time_budget"
                         break
                     chunk = group[i : i + SECOND_BATCH_SIZE]
-                    payload = [
-                        {
-                            "id": str(it["id"]),
-                            "name": it.get("name", ""),
-                            "city": it.get("city", ""),
-                            "country_code": it.get("country_code", ""),
-                            "website": it.get("website", ""),
-                            "packets": [p.to_dict() for p in pkts],
-                        }
-                        for it, pkts, _, _, _ in chunk
-                    ]
+                    payload = [_payload_row(it, pkts) for it, pkts, _, _, _ in chunk]
                     s_by_id, sec_model = _call_batch_with_split(
                         pool, payload, max_size=SECOND_BATCH_SIZE, exclude_model=pm
                     )
                     for it, pkts, all_flags, p_res, prim_model in chunk:
                         iid = str(it["id"])
                         s_res = s_by_id[iid]
-                        p_yes = _llm_approves(p_res)
-                        s_yes = _llm_approves(s_res)
-                        p_no = _llm_rejects(p_res)
-                        s_no = _llm_rejects(s_res)
-                        ground = _apply_grounding(p_res if p_yes else s_res, pkts)
+                        p_cls, p_reasons = _classify_llm_verdict(p_res)
+                        s_cls, s_reasons = _classify_llm_verdict(s_res)
+                        ground = _apply_grounding(p_res if p_cls == "publish_candidate" else s_res, pkts)
+                        meta = _structured_meta(p_res)
+                        cap_codes: list[str] = []
 
-                        if p_yes and s_yes and ground["quote_verbatim"] and ground["quote_complete"]:
-                            if "external_domain" in all_flags:
+                        if ground["not_suitable_celiac"]:
+                            final_dec = "rejected"
+                            cap_codes = ["not_suitable_celiac"]
+                        elif p_cls == "publish_candidate" and s_cls == "publish_candidate":
+                            locked_flags = sorted(NON_OVERRIDABLE_REVIEW_FLAGS & set(all_flags))
+                            if not ground["quote_verbatim"]:
+                                final_dec = "rejected"
+                                cap_codes = ["quote_not_verbatim"]
+                            elif not ground["quote_has_kw"]:
+                                final_dec = "review"
+                                cap_codes = ["quote_missing_kw"]
+                            elif not ground["quote_complete"]:
+                                final_dec = "review"
+                                cap_codes = ["incomplete_quote"]
+                            elif locked_flags:
+                                # B17 & B20: nearby_or_local_heading and country_mismatch CANNOT be overridden.
+                                final_dec = "review"
+                                cap_codes = locked_flags
+                            elif "external_domain" in all_flags:
                                 hname_low = str(it.get("name") or "").strip().lower()
                                 hay_parts: list[str] = []
                                 for p in pkts:
@@ -662,17 +885,25 @@ def judge_items(
                                 name_ok = bool(h_toks) and any(t in hay for t in h_toks)
                                 city_ok = (not c_toks) or any(t in hay for t in c_toks)
                                 final_dec = "published" if (name_ok and city_ok) else "review"
+                                if final_dec == "review":
+                                    cap_codes = ["external_domain"]
                             else:
                                 final_dec = "published"
-                        elif p_no and s_no:
+                        elif p_cls == "rejected" and s_cls == "rejected":
                             final_dec = "rejected"
+                            cap_codes = sorted(set(p_reasons) | set(s_reasons))
                         else:
                             final_dec = "review"
+                            cap_codes = sorted(set(p_reasons) | set(s_reasons)) or ["model_disagreement"]
+
                         _emit({
                             "id": iid, "slug": it.get("slug", ""), "cohort": it.get("cohort", ""),
                             "decision": final_dec, "by": "primary+second", "primary_model": prim_model,
-                            "second_model": sec_model, "flags": all_flags, "primary": p_res, "second": s_res,
+                            "second_model": sec_model, "flags": all_flags,
+                            "reject_codes": cap_codes if final_dec != "published" else [],
+                            "primary": p_res, "second": s_res, **meta,
                             "quote": ground["quote"], "quote_verbatim": ground["quote_verbatim"],
+                            "quote_has_kw": ground["quote_has_kw"],
                             "cc": ground["cc"], "warning_quote": ground["warning_quote"],
                             "scope": ground["scope"], "scope_proof": ground["scope_proof"],
                             "evidence_url": pkts[0].page_url if pkts else "",
