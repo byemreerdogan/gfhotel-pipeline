@@ -1,0 +1,22 @@
+{
+  "ok": false,
+  "hotels_checked": 14587,
+  "pass1_include_hidden": {
+    "img_diffs": 186,
+    "links_diffs": 0,
+    "intra_hotel_dup_img_hotels": 0,
+    "img_shape_notes": {
+      "live_list_3": 185,
+      "live_list": 1
+    },
+    "links_key_notes": {}
+  },
+  "pass2_exclude_hidden": {
+    "hidden_links_removed": 534,
+    "unexpected_links_diffs": 0,
+    "flag_diffs": 0,
+    "hidden_img_removed": 771,
+    "unexpected_img_diffs": 161,
+    "bad_img_shapes": 0
+  }
+}
