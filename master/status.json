@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-22T17:25:05Z",
+  "generated_at": "2026-12-22T18:36:54Z",
   "total_hotels": 14587,
   "by_state": {
     "hold": 1424,
@@ -52,23 +52,28 @@
       "ok": 13372
     },
     "links": {
-      "hide": 2664,
-      "ok": 11923
+      "format_ok": 11645,
+      "hide": 2453,
+      "review": 489
     },
     "photos": {
       "blocked": 43,
-      "hide": 1951,
-      "ok": 3055,
-      "pending": 9538
+      "hide": 2011,
+      "ok": 2862,
+      "pending": 9671
     },
     "translations": {
       "hide": 171,
-      "ok": 13081,
-      "pending": 1335
+      "ok": 13088,
+      "pending": 1328
     }
   },
-  "pending_any_hotels": 14290,
-  "fully_checked_hotels": 297,
+  "pending_any_hotels": 14295,
+  "fully_checked_hotels": 292,
+  "stage5_core_pending_hotels": 13917,
+  "live_open_reviews": 681,
+  "photos_pending_hotels": 9671,
+  "adjudications": {},
   "sites_total": 13276,
   "site_statuses": {
     "blocked": 502,
@@ -81,9 +86,54 @@
   "pages_total": 151385,
   "decisions_total": 1442,
   "translation_quote_keys": 13092,
-  "photos_total": 49546,
+  "photos_total": 49351,
   "links_total": 38355,
   "recent_runs": [
+    {
+      "run_id": "enrich-51137939277-hash",
+      "job": "translate_hash_check",
+      "started_at": "2026-12-22T18:36:53Z",
+      "finished_at": "2026-12-22T18:36:53Z",
+      "expected": 14587,
+      "processed": 14587,
+      "status": "done"
+    },
+    {
+      "run_id": "enrich-51137939277-assoc",
+      "job": "enrich_assoc",
+      "started_at": "2026-12-22T18:36:51Z",
+      "finished_at": "2026-12-22T18:36:51Z",
+      "expected": 758,
+      "processed": 758,
+      "status": "done"
+    },
+    {
+      "run_id": "enrich-51137939277-det",
+      "job": "photos_deterministic",
+      "started_at": "2026-12-22T18:36:51Z",
+      "finished_at": "2026-12-22T18:36:53Z",
+      "expected": 14587,
+      "processed": 14587,
+      "status": "done"
+    },
+    {
+      "run_id": "enrich-51137939277-links",
+      "job": "enrich_links",
+      "started_at": "2026-12-22T18:36:50Z",
+      "finished_at": "2026-12-22T18:36:51Z",
+      "expected": 14587,
+      "processed": 14587,
+      "status": "done"
+    },
+    {
+      "run_id": "enrich-51137939277-places",
+      "job": "enrich_places",
+      "started_at": "2026-12-22T18:36:49Z",
+      "finished_at": "2026-12-22T18:36:50Z",
+      "expected": 14587,
+      "processed": 14587,
+      "status": "done"
+    },
     {
       "run_id": "judge-51101663637",
       "job": "judge_merge",
@@ -127,51 +177,6 @@
       "finished_at": "2026-12-22T15:18:47Z",
       "expected": 14587,
       "processed": 14587,
-      "status": "done"
-    },
-    {
-      "run_id": "enrich-51093672050-places",
-      "job": "enrich_places",
-      "started_at": "2026-12-22T15:18:45Z",
-      "finished_at": "2026-12-22T15:18:45Z",
-      "expected": 14587,
-      "processed": 14587,
-      "status": "done"
-    },
-    {
-      "run_id": "judge-51078494932",
-      "job": "judge_merge",
-      "started_at": "2026-12-22T14:23:30Z",
-      "finished_at": "2026-12-22T14:23:31Z",
-      "expected": 249,
-      "processed": 249,
-      "status": "done"
-    },
-    {
-      "run_id": "enrich-51078183481-det",
-      "job": "photos_deterministic",
-      "started_at": "2026-12-22T14:10:05Z",
-      "finished_at": "2026-12-22T14:10:05Z",
-      "expected": 14587,
-      "processed": 14587,
-      "status": "done"
-    },
-    {
-      "run_id": "enrich-51078183481-hash",
-      "job": "translate_hash_check",
-      "started_at": "2026-12-22T14:10:05Z",
-      "finished_at": "2026-12-22T14:10:06Z",
-      "expected": 14587,
-      "processed": 14587,
-      "status": "done"
-    },
-    {
-      "run_id": "enrich-51078183481-assoc",
-      "job": "enrich_assoc",
-      "started_at": "2026-12-22T14:10:04Z",
-      "finished_at": "2026-12-22T14:10:04Z",
-      "expected": 758,
-      "processed": 758,
       "status": "done"
     }
   ]
