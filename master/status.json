@@ -1,11 +1,11 @@
 {
-  "generated_at": "2026-12-22T19:41:52Z",
+  "generated_at": "2026-12-22T21:25:28Z",
   "total_hotels": 14587,
   "by_state": {
     "hold": 1571,
-    "published": 11520,
-    "rejected": 829,
-    "review": 667
+    "published": 11483,
+    "rejected": 833,
+    "review": 700
   },
   "by_baseline_state": {
     "hold": 1348,
@@ -19,30 +19,30 @@
     },
     "published": {
       "hold": 431,
-      "published": 11520,
-      "rejected": 685,
-      "review": 603
+      "published": 11483,
+      "rejected": 689,
+      "review": 636
     }
   },
   "checks": {
     "lodging": {
       "blocked": 754,
-      "hide": 77,
-      "ok": 3960,
-      "pending": 9796
+      "hide": 80,
+      "ok": 4127,
+      "pending": 9626
     },
     "identity": {
       "blocked": 754,
-      "hide": 56,
-      "ok": 3854,
-      "pending": 9774,
-      "review": 149
+      "hide": 59,
+      "ok": 4007,
+      "pending": 9604,
+      "review": 163
     },
     "evidence": {
-      "hide": 1887,
-      "ok": 2136,
-      "pending": 9796,
-      "review": 768
+      "hide": 1891,
+      "ok": 2267,
+      "pending": 9626,
+      "review": 803
     },
     "location": {
       "ok": 14538,
@@ -65,15 +65,15 @@
       "pending": 9671
     },
     "translations": {
-      "hide": 159,
-      "ok": 12701,
-      "pending": 1727
+      "hide": 156,
+      "ok": 12610,
+      "pending": 1821
     }
   },
-  "pending_any_hotels": 13199,
-  "fully_checked_hotels": 1388,
-  "stage5_core_pending_hotels": 11507,
-  "live_open_reviews": 1139,
+  "pending_any_hotels": 13135,
+  "fully_checked_hotels": 1452,
+  "stage5_core_pending_hotels": 11431,
+  "live_open_reviews": 1173,
   "photos_pending_hotels": 9671,
   "adjudications": {},
   "sites_total": 13276,
@@ -91,6 +91,15 @@
   "photos_total": 49351,
   "links_total": 38355,
   "recent_runs": [
+    {
+      "run_id": "judge-51172333255",
+      "job": "judge_merge",
+      "started_at": "2026-12-22T21:25:28Z",
+      "finished_at": "2026-12-22T21:25:28Z",
+      "expected": 170,
+      "processed": 170,
+      "status": "done"
+    },
     {
       "run_id": "judge-51146661422",
       "job": "judge_merge",
@@ -170,15 +179,6 @@
       "finished_at": "2026-12-22T15:18:48Z",
       "expected": 758,
       "processed": 758,
-      "status": "done"
-    },
-    {
-      "run_id": "enrich-51093672050-det",
-      "job": "photos_deterministic",
-      "started_at": "2026-12-22T15:18:48Z",
-      "finished_at": "2026-12-22T15:18:49Z",
-      "expected": 14587,
-      "processed": 14587,
       "status": "done"
     }
   ]
