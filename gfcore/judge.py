@@ -1336,6 +1336,10 @@ def main() -> None:
                     for rr in w_recs:
                         done_ids.add(str(rr["id"]))
                     if w_st != "done":
+                        alive_now = len(pool.models) - len(pool.dead)
+                        if w_st == "quota_wait" and alive_now >= 1 and len(w_recs) > 0:
+                            st = w_st
+                            continue
                         st = w_st
                         break
         except ApiFatalError as ex:

@@ -264,3 +264,326 @@ def test_g14_gemma4_discovery_plain_fallback_and_path_a_routing(monkeypatch: pyt
     assert r0["second_model"] == "gemini-3.5-flash-lite"
     jmod._GEMMA_PLAIN_MODELS.clear()
 
+
+def test_d9_d10_bid_bmis_flags_country_exceptions_and_dup_ids(tmp_path: Path) -> None:
+    import json
+    import sqlite3
+
+    from gfcore.links import check_booking_link, run_links_checks
+    from gfcore.master import import_live_d1
+    from gfcore.status import build_status_snapshot, render_status_markdown
+    from gfcore.tests.test_master_release import _make_synthetic_live_d1
+
+    live_db, man_path = _make_synthetic_live_d1(tmp_path, num_it_hotels=10)
+    master_db = tmp_path / "master.sqlite"
+    import_live_d1(str(master_db), str(live_db), str(man_path))
+
+    conn = sqlite3.connect(str(master_db))
+    # h-000: bid-only (numeric int) with hv=1 flag, NO bmis -> format_ok!
+    conn.execute("UPDATE hotels SET raw_links_json=?, links_flags_json=NULL WHERE id='h-000'", (json.dumps({"bid": 123456, "hv": 1}),))
+    # h-001: bmis=1 with bid -> Booking hidden, rule_no=d10_bmis_only (NOT no_links!)
+    conn.execute("UPDATE hotels SET raw_links_json=?, links_flags_json=NULL WHERE id='h-001'", (json.dumps({"bid": 999888, "bmis": 1}),))
+    # h-002: bmis=1 with b + valid e -> b hidden, e format_ok -> hotel format_ok
+    conn.execute("UPDATE hotels SET raw_links_json=?, links_flags_json=NULL WHERE id='h-002'", (json.dumps({"b": "https://www.booking.com/hotel/it/h2.html", "e": "h777", "bmis": 1, "ev": 1}),))
+    # h-003: genuinely empty {} -> hide / no_links
+    conn.execute("UPDATE hotels SET raw_links_json='{}', links_flags_json=NULL WHERE id='h-003'")
+    # h-004: Booking URL country mismatch (DE URL on IT hotel) -> review
+    conn.execute("UPDATE hotels SET raw_links_json=?, links_flags_json=NULL WHERE id='h-004'", (json.dumps({"b": "https://www.booking.com/hotel/de/wrong-country.html"}),))
+    # h-005 & h-006: D5 exceptions (GG->GB and SJ->NO) -> format_ok
+    conn.execute("UPDATE hotels SET country_code='GG', raw_links_json=?, links_flags_json=NULL WHERE id='h-005'", (json.dumps({"b": "https://www.booking.com/hotel/gb/guernsey.html"}),))
+    conn.execute("UPDATE hotels SET country_code='SJ', raw_links_json=?, links_flags_json=NULL WHERE id='h-006'", (json.dumps({"b": "https://www.booking.com/hotel/no/svalbard.html"}),))
+    # h-007 & h-008: duplicate Expedia ID h555 -> BOTH review!
+    conn.execute("UPDATE hotels SET raw_links_json=?, links_flags_json=NULL WHERE id='h-007'", (json.dumps({"e": "h555"}),))
+    conn.execute("UPDATE hotels SET raw_links_json=?, links_flags_json=NULL WHERE id='h-008'", (json.dumps({"e": "h555"}),))
+    # Inject stray flag row in links to ensure backfill removes it
+    conn.execute("DELETE FROM links")
+    conn.execute("INSERT INTO links(hotel_id, provider, url, status) VALUES('h-000','hv','1','ok')")
+    conn.commit()
+    conn.close()
+
+    res = run_links_checks(str(master_db), run_id="t-d9-d10")
+    assert res["backfill"]["removed_flag_rows"] == 1
+    assert res["country_mismatch_links"] == 1
+    assert res["dup_id_groups"] == 1
+    assert res["dup_id_links"] == 2
+    assert res["bid_only_format_ok_hotels"] == 1
+
+    conn = sqlite3.connect(str(master_db))
+    conn.row_factory = sqlite3.Row
+    assert conn.execute("SELECT COUNT(*) FROM links WHERE provider IN ('hv','av','ev','bmis','bok')").fetchone()[0] == 0
+    assert conn.execute("SELECT status, rule_no FROM checks WHERE hotel_id='h-000' AND field='links'").fetchone()["status"] == "format_ok"
+    h1_c = conn.execute("SELECT status, rule_no FROM checks WHERE hotel_id='h-001' AND field='links'").fetchone()
+    assert h1_c["status"] == "hide" and h1_c["rule_no"] == "d10_bmis_only"
+    assert conn.execute("SELECT status FROM checks WHERE hotel_id='h-002' AND field='links'").fetchone()["status"] == "format_ok"
+    h3_c = conn.execute("SELECT status, detail FROM checks WHERE hotel_id='h-003' AND field='links'").fetchone()
+    assert h3_c["status"] == "hide" and h3_c["detail"] == "no_links"
+    assert conn.execute("SELECT status, country_ok FROM links WHERE hotel_id='h-004' AND provider='b'").fetchone()[:] == ("review", 0)
+    assert conn.execute("SELECT status, country_ok FROM links WHERE hotel_id='h-005' AND provider='b'").fetchone()[:] == ("format_ok", 1)
+    assert conn.execute("SELECT status, country_ok FROM links WHERE hotel_id='h-006' AND provider='b'").fetchone()[:] == ("format_ok", 1)
+    assert conn.execute("SELECT status FROM checks WHERE hotel_id='h-007' AND field='links'").fetchone()["status"] == "review"
+    assert conn.execute("SELECT status FROM checks WHERE hotel_id='h-008' AND field='links'").fetchone()["status"] == "review"
+    conn.close()
+
+    assert check_booking_link("b", "https://www.booking.com/hotel/im/isle.html", hotel_country_code="IM")[0] == "format_ok"
+    assert check_booking_link("bid", "12345", bmis=True)[0] == "hide"
+
+    snap = build_status_snapshot(str(master_db))
+    assert "format_ok" in render_status_markdown(snap)
+
+
+def test_g10_g11_dirty_bits_exact_live_format_and_dry_run_verifier(tmp_path: Path) -> None:
+    import json
+    import sqlite3
+
+    from gfcore.master import DIRTY_IMG, DIRTY_LINKS, file_sha256, import_live_d1
+    from gfcore.master import _compute_table_col_bytes, SITE_TABLES
+    from gfcore.release import build_site_sqlite, verify_g11_roundtrip
+    from gfcore.tests.test_master_release import _make_synthetic_live_d1
+
+    live_db, man_path = _make_synthetic_live_d1(tmp_path, num_it_hotels=4)
+    # Give h-000 live-shaped 4-tuple photos + links with int bid & bmis/hv/av/ev/bok flags
+    lconn = sqlite3.connect(str(live_db))
+    img0 = json.dumps([
+        ["https://hotel0.it/bad.jpg", 800, 600, 0],
+        ["https://hotel0.it/good.jpg", 1200, 800, 1],
+    ], separators=(",", ":"))
+    lnk0 = json.dumps({"b": "https://www.booking.com/hotel/it/h0.html", "bid": 4242, "e": "h123", "hv": 1, "av": 0, "ev": 1, "bmis": 1, "bok": 0}, separators=(",", ":"))
+    img1 = json.dumps([["https://hotel1.it/three.jpg", 1024, 768]], separators=(",", ":"))
+    lconn.execute("UPDATE hotels SET img=?, links=? WHERE id='h-000'", (img0, lnk0))
+    lconn.execute("UPDATE hotels SET img=? WHERE id='h-001'", (img1,))
+    lconn.commit()
+    tables_n = {}
+    col_bytes = {}
+    for tbl in SITE_TABLES:
+        n, cb = _compute_table_col_bytes(lconn, tbl)
+        tables_n[tbl] = n
+        col_bytes[tbl] = {"n": n, "bytes": cb}
+    lconn.close()
+    man = json.loads(man_path.read_text(encoding="utf-8"))
+    man["tables"] = tables_n
+    man["sha256_sqlite"] = file_sha256(str(live_db))
+    man["column_bytes"] = col_bytes
+    man_path.write_text(json.dumps(man), encoding="utf-8")
+
+    master_db = tmp_path / "master.sqlite"
+    import_live_d1(str(master_db), str(live_db), str(man_path))
+
+    # Hide 1 photo + 1 link on h-000 and set DIRTY_IMG | DIRTY_LINKS (G10)
+    mconn = sqlite3.connect(str(master_db))
+    mconn.execute("UPDATE photos SET status='hide' WHERE hotel_id='h-000' AND url='https://hotel0.it/bad.jpg'")
+    mconn.execute("UPDATE links SET status='hide' WHERE hotel_id='h-000' AND provider='b'")
+    mconn.execute("UPDATE hotels SET dirty_mask = dirty_mask | ? WHERE id='h-000'", (DIRTY_IMG | DIRTY_LINKS,))
+    mconn.commit()
+    mconn.close()
+
+    # G11 forced table roundtrip across ALL rows MUST report ok=True, 0 unexpected diffs, 0 flag diffs!
+    g11 = verify_g11_roundtrip(str(master_db), str(live_db))
+    assert g11["ok"] is True, g11
+    assert g11["pass1_include_hidden"]["img_diffs"] == 0
+    assert g11["pass1_include_hidden"]["links_diffs"] == 0
+    assert g11["pass2_exclude_hidden"]["flag_diffs"] == 0
+    assert g11["pass2_exclude_hidden"]["hidden_links_removed"] == 1
+    assert g11["pass2_exclude_hidden"]["hidden_img_removed"] == 1
+
+    # G10 build: hidden photo & link disappear, preserved flags & [url,w,h,rank] intact, h-001/cities byte-identical!
+    out_db = tmp_path / "out.sqlite"
+    build_site_sqlite(str(master_db), str(out_db), baseline_sqlite_path=str(live_db), enforce_safety_gates=False)
+    oconn = sqlite3.connect(str(out_db))
+    lconn = sqlite3.connect(str(live_db))
+    h0_out = json.loads(oconn.execute("SELECT img FROM hotels WHERE id='h-000'").fetchone()[0])
+    assert h0_out == [["https://hotel0.it/good.jpg", 1200, 800, 1]]
+    h0_lnk = json.loads(oconn.execute("SELECT links FROM hotels WHERE id='h-000'").fetchone()[0])
+    assert h0_lnk == {"bid": 4242, "e": "h123", "hv": 1, "av": 0, "ev": 1, "bmis": 1, "bok": 0}
+    assert oconn.execute("SELECT * FROM hotels WHERE id='h-001'").fetchone() == lconn.execute("SELECT * FROM hotels WHERE id='h-001'").fetchone()
+    assert oconn.execute("SELECT * FROM cities").fetchall() == lconn.execute("SELECT * FROM cities").fetchall()
+    oconn.close()
+    lconn.close()
+
+
+def test_g12_resumable_batch5_adjudication_and_agreed_hold(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import re
+    import sqlite3
+
+    from gfcore.adjudicate import collect_adjudication_candidates, export_adjudication_queues, run_blind_adjudication
+    from gfcore.judge import DailyQuotaError
+    from gfcore.master import import_live_d1, merge_judge_results
+    from gfcore.tests.test_master_release import _make_synthetic_live_d1
+
+    live_db, man_path = _make_synthetic_live_d1(tmp_path, num_it_hotels=7)
+    master_db = tmp_path / "master.sqlite"
+    import_live_d1(str(master_db), str(live_db), str(man_path))
+    merge_judge_results(str(master_db), [
+        {"id": f"h-{i:03d}", "decision": "rejected", "by": "primary", "primary_model": "gemini-3.5-flash-lite", "reject_codes": ["offers_gf_no"], "quote": f"q{i}"}
+        for i in range(7)
+    ])
+    fake_pkts = {
+        f"h-{i:03d}": {"packets": _make_item(f"h-{i:03d}")["packets"], "final_url": f"https://hotel{i}.it/", "site_addresses": []}
+        for i in range(7)
+    }
+
+    batch_calls = 0
+
+    def _fake_call_batch1(model: str, api_key: str, prompt: str, backoff_base: float = 2.0) -> tuple[Any, str]:
+        nonlocal batch_calls
+        batch_calls += 1
+        if batch_calls == 2:
+            return None, "DAILY_QUOTA"
+        ids = re.findall(r"### id=([^\n]+)", prompt)
+        assert len(ids) == 5
+        # First 4 agree reject -> agreed_hold; 5th disagrees (yes) -> queue
+        out = []
+        for idx, iid in enumerate(ids):
+            if idx < 4:
+                out.append({
+                    "id": iid, "is_lodging": "yes", "is_this_hotel": "yes", "offers_gf": "no",
+                    "page_kind": "hotel_dining", "provider": "this_hotel", "commitment": "none", "location_match": "yes",
+                    "evidence_type": "negative", "quote": "", "warning_quote": "", "cross_contamination": "not_mentioned",
+                    "scope": [], "reason": "no",
+                })
+            else:
+                out.append(_ok_verdict(iid))
+        return out, "ok"
+
+    monkeypatch.setattr(jmod, "_call_model_json", _fake_call_batch1)
+    cands1 = collect_adjudication_candidates(str(master_db), fake_pkts)
+    assert len(cands1) == 7
+    pool1 = JudgePool("dummy", ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"], call_gap=0.0)
+    r1 = run_blind_adjudication(str(master_db), cands1, pool1, batch_size=5)
+    assert r1["status"] == "quota_wait"
+    assert r1["processed_now"] == 5 and r1["remaining_unadjudicated"] == 2
+    assert r1["holds_written"] == 4
+
+    # Resume: ONLY remaining 2 candidates are sent (NEVER restarts from 0!)
+    seen_resume: list[list[str]] = []
+
+    def _fake_call_resume(model: str, api_key: str, prompt: str, backoff_base: float = 2.0) -> tuple[Any, str]:
+        ids = re.findall(r"### id=([^\n]+)", prompt)
+        seen_resume.append(ids)
+        return [_ok_verdict(iid) for iid in ids], "ok"
+
+    monkeypatch.setattr(jmod, "_call_model_json", _fake_call_resume)
+    cands2 = collect_adjudication_candidates(str(master_db), fake_pkts)
+    assert [c["id"] for c in cands2] == ["h-005", "h-006"]
+    pool2 = JudgePool("dummy", ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"], call_gap=0.0)
+    r2 = run_blind_adjudication(str(master_db), cands2, pool2, batch_size=5)
+    assert r2["status"] == "done" and seen_resume == [["h-005", "h-006"]]
+
+    q_path = tmp_path / "q.jsonl"
+    a_path = tmp_path / "a.jsonl"
+    exp = export_adjudication_queues(str(master_db), fake_pkts, str(q_path), str(a_path))
+    assert exp == {"queue": 3, "agreed_hold": 4}
+    conn = sqlite3.connect(str(master_db))
+    assert conn.execute("SELECT state, hold_reason FROM hotels WHERE id='h-000'").fetchone()[0] == "hold"
+    assert conn.execute("SELECT hold_reason FROM hotels WHERE id='h-000'").fetchone()[0].startswith("blind_agreed:")
+    conn.close()
+
+
+def test_g13_evidence_first_gate_dup_url_ban_and_3x3_contact_sheet(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import io
+    import json
+    import sqlite3
+    import sys
+    import os
+
+    from PIL import Image
+
+    from gfcore.master import import_live_d1
+    from gfcore.photos import run_deterministic_photo_checks, run_vision_pending
+    from gfcore.tests.test_master_release import _make_synthetic_live_d1
+
+    live_db, man_path = _make_synthetic_live_d1(tmp_path, num_it_hotels=11)
+    master_db = tmp_path / "master.sqlite"
+    import_live_d1(str(master_db), str(live_db), str(man_path))
+
+    # h-009 & h-010 share stock dup_url; h-009 also has a unique fallback!
+    conn = sqlite3.connect(str(master_db))
+    conn.execute("UPDATE hotels SET raw_img_json='[]'")
+    conn.execute("DELETE FROM photos")
+    for i in range(9):
+        conn.execute(
+            "INSERT INTO photos(hotel_id, url, width, height, status, cover_rank, raw_fmt, orig_idx, raw_rank) VALUES(?,?,?,?, 'pending', 0, 'list4', 0, 0)",
+            (f"h-{i:03d}", f"https://hotel{i}.it/unique{i}.jpg", 800, 600),
+        )
+        if i == 0:
+            conn.execute(
+                "INSERT INTO photos(hotel_id, url, width, height, status, cover_rank, raw_fmt, orig_idx, raw_rank) VALUES(?,?,?,?, 'pending', 1, 'list4', 1, 1)",
+                ("h-000", "https://hotel0.it/alt0.jpg", 800, 600),
+            )
+    conn.execute("INSERT INTO photos(hotel_id, url, width, height, status, cover_rank) VALUES('h-009','https://cdn.example/stock.jpg',800,600,'ok',0)")
+    conn.execute("INSERT INTO photos(hotel_id, url, width, height, status, cover_rank) VALUES('h-009','https://hotel9.it/own.jpg',800,600,'pending',1)")
+    conn.execute("INSERT INTO photos(hotel_id, url, width, height, status, cover_rank) VALUES('h-010','https://cdn.example/stock.jpg',800,600,'ok',0)")
+    conn.execute("INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no) VALUES('h-009','photos','ok','c_cover_audit')")
+    conn.commit()
+    conn.close()
+
+    # Deterministic: E3 bans dup_url even on previously c_cover_audit-ok'd h-009/h-010!
+    dres = run_deterministic_photo_checks(str(master_db))
+    assert dres["dup_url_distinct"] == 1
+    conn = sqlite3.connect(str(master_db))
+    assert conn.execute("SELECT status, photo_class FROM photos WHERE hotel_id='h-009' AND url='https://cdn.example/stock.jpg'").fetchone() == ("hide", "dup_url")
+    assert conn.execute("SELECT status, rule_no FROM checks WHERE hotel_id='h-009' AND field='photos'").fetchone() == ("pending", "e3_cover_replaced")
+    assert conn.execute("SELECT status, rule_no FROM checks WHERE hotel_id='h-010' AND field='photos'").fetchone() == ("hide", "e3_dup_only")
+    conn.close()
+
+    # Evidence-first gate: while evidence.pending > 0, Vision returns immediately with 0 API calls!
+    gated = run_vision_pending(str(master_db), api_key="dummy", require_evidence_done=True)
+    assert gated["status"] == "waiting_for_evidence" and gated["checked"] == 0
+
+    # Clear evidence pending -> run 3x3 Vision on the 9 clean hotels (h-000..h-008):
+    # h-000 suspicious on Pass 1 -> Pass 2 reject -> fallback alt0.jpg promoted!
+    conn = sqlite3.connect(str(master_db))
+    conn.execute("UPDATE checks SET status='ok' WHERE field='evidence'")
+    conn.execute("UPDATE checks SET status='ok', rule_no='c_cover_audit' WHERE hotel_id='h-009' AND field='photos'")
+    conn.commit()
+    conn.close()
+
+    import numpy as np
+
+    rng = np.random.default_rng(42)
+    arr = rng.integers(0, 255, size=(400, 600, 3), dtype=np.uint8)
+    buf = io.BytesIO()
+    Image.fromarray(arr, mode="RGB").save(buf, format="JPEG")
+    jpg_bytes = buf.getvalue()
+
+    import gfcore.photos as pmod
+    pipe_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(pmod.__file__))), "pipeline")
+    if pipe_dir not in sys.path:
+        sys.path.insert(0, pipe_dir)
+    import c_cover_audit as cc_mod
+
+    class _FakeResp:
+        status_code = 200
+        content = jpg_bytes
+
+    import photo_vision as pv_mod
+
+    monkeypatch.setattr(pv_mod, "inspect_pixels", lambda _b: {"width": 800, "height": 600, "hard_bad": False})
+    monkeypatch.setattr(pmod.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(pmod.requests, "get", lambda *a, **kw: _FakeResp())
+    monkeypatch.setattr(cc_mod, "_probe_gemini_models_strict", lambda _k: (["gemini-3.5-flash-lite"], "ok"))
+    call_kinds: list[str] = []
+
+    def _fake_vis(model: str, api_key: str, sys_txt: str, user_parts: Any, schema: Any) -> tuple[Any, str]:
+        if schema.get("type") == "ARRAY":
+            call_kinds.append("grid_3x3")
+            return [
+                {"cell": j + 1, "verdict": "reject" if j == 0 else "keep", "category": "logo_text_graphic" if j == 0 else "exterior", "reason": "ok"}
+                for j in range(9)
+            ], "ok"
+        call_kinds.append("single")
+        if "alternative photo" in user_parts[0]["text"]:
+            return {"verdict": "keep", "category": "room", "reason": "clean"}, "ok"
+        return {"verdict": "reject", "category": "logo_text_graphic", "reason": "logo"}, "ok"
+
+    monkeypatch.setattr(cc_mod, "_gemini_call_strict", _fake_vis)
+    vres = run_vision_pending(str(master_db), api_key="dummy", require_evidence_done=True)
+    assert vres["status"] == "done"
+    # EXACTLY 1 3x3 grid call for all 9 hotels + 1 pass-2 single + 1 fallback single = 3 total calls (NOT 9+)!
+    assert call_kinds == ["grid_3x3", "single", "single"]
+    assert vres["counts"]["ok"] == 8 and vres["counts"]["reordered"] == 1
+    conn = sqlite3.connect(str(master_db))
+    assert conn.execute("SELECT status, cover_rank FROM photos WHERE hotel_id='h-000' AND url='https://hotel0.it/alt0.jpg'").fetchone() == ("ok", 0)
+    assert conn.execute("SELECT status FROM photos WHERE hotel_id='h-000' AND url='https://hotel0.it/unique0.jpg'").fetchone()[0] == "hide"
+    conn.close()
+
+

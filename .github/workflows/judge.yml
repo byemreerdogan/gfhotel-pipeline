@@ -198,29 +198,40 @@ jobs:
 
           ADJ_READY=0
           if [ "$RC" -eq 0 ] && [ "$EV_REM" -eq 0 ]; then
-            echo "[judge] Running §4.3 item 5 blind 1-by-1 distinct-model pass"
-            set +e
-            python3 -m gfcore.adjudicate \
-              --master "$WORK/master.sqlite" \
-              --packets "$WORK/stage5_packets.jsonl.zst" \
-              --out-queue "$WORK/adjudication_queue.jsonl" \
-              --out-agreed "$WORK/adjudication_agreed.jsonl" \
-              --max-minutes 25
-            ADJ_RC=$?
-            set -e
-            if [ -s "$WORK/adjudication_queue.jsonl" ]; then
-              gzip -c "$WORK/adjudication_queue.jsonl" | age "${REC_ARGS[@]}" -o "$WORK/adjudication_queue.jsonl.gz.age"
-              ADJ_READY=1
+            ADJ_PEND=$(python3 -m gfcore.adjudicate --master "$WORK/master.sqlite" --count-only | python3 -c "import sys,json; print(json.load(sys.stdin)['pending_adjudications'])")
+            echo "[judge] pending_adjudications=$ADJ_PEND"
+            if [ "$ADJ_PEND" -gt 0 ]; then
+              echo "[judge] Running §4.3 item 5 resumable batch-of-5 blind pass (G12)"
+              set +e
+              python3 -m gfcore.adjudicate \
+                --master "$WORK/master.sqlite" \
+                --packets "$WORK/stage5_packets.jsonl.zst" \
+                --out-queue "$WORK/adjudication_queue.jsonl" \
+                --out-agreed "$WORK/adjudication_agreed.jsonl" \
+                --batch-size 5 \
+                --max-minutes 25 > "$WORK/adj_summary.json"
+              ADJ_RC=$?
+              set -e
+              cat "$WORK/adj_summary.json"
+              ADJ_PROC=$(python3 -c "import json; d=json.load(open('$WORK/adj_summary.json')); print(d.get('processed_now', 0))" 2>/dev/null || echo 0)
+              if [ -s "$WORK/adjudication_queue.jsonl" ]; then
+                gzip -c "$WORK/adjudication_queue.jsonl" | age "${REC_ARGS[@]}" -o "$WORK/adjudication_queue.jsonl.gz.age"
+                ADJ_READY=1
+              fi
+              if [ -s "$WORK/adjudication_agreed.jsonl" ]; then
+                gzip -c "$WORK/adjudication_agreed.jsonl" | age "${REC_ARGS[@]}" -o "$WORK/adjudication_agreed.jsonl.gz.age"
+                gh release upload master-db -R "${{ github.repository }}" "$WORK/adjudication_agreed.jsonl.gz.age" --clobber || true
+              fi
+              echo "[judge] adjudication_rc=$ADJ_RC processed_now=$ADJ_PROC queue_ready=$ADJ_READY"
+              if [ "$ADJ_PROC" -gt 0 ]; then
+                ADJ_MUTATED=1
+              fi
+              python3 -m gfcore.status --master "$WORK/master.sqlite" --out-json "$WORK/status.json" --out-md "$WORK/status.md"
             fi
-            if [ -s "$WORK/adjudication_agreed.jsonl" ]; then
-              gzip -c "$WORK/adjudication_agreed.jsonl" | age "${REC_ARGS[@]}" -o "$WORK/adjudication_agreed.jsonl.gz.age"
-              gh release upload master-db -R "${{ github.repository }}" "$WORK/adjudication_agreed.jsonl.gz.age" --clobber || true
-            fi
-            echo "[judge] adjudication_rc=$ADJ_RC queue_ready=$ADJ_READY"
           fi
 
           # Fast exit when nothing changed (no-quota or no-work run) — avoids re-uploading identical master DB (G9)
-          if [ ! -s "$WORK/j_out.jsonl" ] && [ "$ADJ_READY" -eq 0 ] && [ ! -s "$WORK/adjudication_agreed.jsonl" ]; then
+          if [ ! -s "$WORK/j_out.jsonl" ] && [ "${ADJ_MUTATED:-0}" -eq 0 ] && [ "$ADJ_READY" -eq 0 ]; then
             echo "[judge] No master mutations; skipping snapshot upload (ev_rem=$EV_REM rc=$RC)"
             if [ -f "$WORK/j_status.json" ]; then
               git clone -q --depth 1 -b data "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" /tmp/dd

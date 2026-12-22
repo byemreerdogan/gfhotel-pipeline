@@ -1,4 +1,4 @@
-"""Strictly numeric public-safe status generator for master.sqlite (§5).
+"""Strictly numeric public-safe status generator for master.sqlite (§5, D9, G12, G13).
 
 Hard invariant: ZERO hotel names, slugs, URLs, quotes, or PII ever appear in status output.
 """
@@ -13,6 +13,17 @@ from typing import Any
 
 from gfcore.master import CHECK_FIELDS
 
+STAGE5_REQUIRED_FIELDS = (
+    "evidence",
+    "lodging",
+    "identity",
+    "location",
+    "website",
+    "links",
+    "translations",
+)
+CHECK_STATUS_COLS = ("ok", "format_ok", "hide", "review", "pending", "blocked")
+
 
 def build_status_snapshot(master_path: str) -> dict[str, Any]:
     conn = sqlite3.connect(master_path)
@@ -26,7 +37,6 @@ def build_status_snapshot(master_path: str) -> dict[str, Any]:
             str(r[0]): int(r[1])
             for r in conn.execute("SELECT baseline_state, COUNT(*) FROM hotels GROUP BY baseline_state ORDER BY baseline_state")
         }
-        # Matrix: baseline_state -> state
         transitions: dict[str, dict[str, int]] = {}
         for bs, st, n in conn.execute(
             "SELECT baseline_state, state, COUNT(*) FROM hotels GROUP BY baseline_state, state ORDER BY baseline_state, state"
@@ -52,7 +62,37 @@ def build_status_snapshot(master_path: str) -> dict[str, Any]:
         photos_total = int(conn.execute("SELECT COUNT(*) FROM photos").fetchone()[0])
         links_total = int(conn.execute("SELECT COUNT(*) FROM links").fetchone()[0])
 
-        # Hold/reject reason code counts (sanitized short tags only, never raw free text)
+        # Stage 5 completion metrics (Claude 22 Ara 18:45 / G13): photos tracked separately, does NOT block Stage 6
+        req_ph = ",".join("?" for _ in STAGE5_REQUIRED_FIELDS)
+        stage5_core_pending_hotels = int(
+            conn.execute(
+                f"SELECT COUNT(DISTINCT hotel_id) FROM checks WHERE status='pending' AND field IN ({req_ph})",
+                STAGE5_REQUIRED_FIELDS,
+            ).fetchone()[0]
+        )
+        live_open_reviews = int(
+            conn.execute(
+                f"""SELECT COUNT(DISTINCT c.hotel_id) FROM checks c
+                    JOIN hotels h ON h.id = c.hotel_id
+                    WHERE h.baseline_state='published' AND c.status='review' AND c.field IN ({req_ph})""",
+                STAGE5_REQUIRED_FIELDS,
+            ).fetchone()[0]
+        )
+        photos_pending_hotels = int(
+            conn.execute("SELECT COUNT(*) FROM checks WHERE field='photos' AND status='pending'").fetchone()[0]
+        )
+
+        # Adjudications table (G12) may not exist in legacy snapshots
+        adjudications: dict[str, int] = {}
+        has_adj = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='adjudications'"
+        ).fetchone()
+        if has_adj:
+            adjudications = {
+                str(r[0]): int(r[1])
+                for r in conn.execute("SELECT bucket, COUNT(*) FROM adjudications GROUP BY bucket ORDER BY bucket")
+            }
+
         recent_runs = [
             {
                 "run_id": str(r[0]),
@@ -68,7 +108,6 @@ def build_status_snapshot(master_path: str) -> dict[str, Any]:
             )
         ]
 
-        # All-fields complete count: hotels where no check field is 'pending'
         pending_any_hotels = int(
             conn.execute("SELECT COUNT(DISTINCT hotel_id) FROM checks WHERE status='pending'").fetchone()[0]
         )
@@ -81,6 +120,10 @@ def build_status_snapshot(master_path: str) -> dict[str, Any]:
             "checks": checks_breakdown,
             "pending_any_hotels": pending_any_hotels,
             "fully_checked_hotels": max(0, total_hotels - pending_any_hotels),
+            "stage5_core_pending_hotels": stage5_core_pending_hotels,
+            "live_open_reviews": live_open_reviews,
+            "photos_pending_hotels": photos_pending_hotels,
+            "adjudications": adjudications,
             "sites_total": sum(site_statuses.values()),
             "site_statuses": site_statuses,
             "pages_total": pages_total,
@@ -100,17 +143,24 @@ def render_status_markdown(snap: dict[str, Any]) -> str:
         "",
         f"- Updated: `{snap['generated_at']}`",
         f"- Total hotels: **{snap['total_hotels']}** | Fully checked: **{snap['fully_checked_hotels']}** | Any pending: **{snap['pending_any_hotels']}**",
+        f"- Stage 5 core pending (excl. photos): **{snap.get('stage5_core_pending_hotels', 0)}** | Live open reviews (excl. photos): **{snap.get('live_open_reviews', 0)}** | Photos pending (separate): **{snap.get('photos_pending_hotels', 0)}**",
         f"- States: `{snap['by_state']}`",
         f"- Sites scanned: **{snap['sites_total']}** (`{snap['site_statuses']}`)",
         f"- Pages: **{snap['pages_total']}** | Decisions locked: **{snap['decisions_total']}** | Photos: **{snap['photos_total']}** | Links: **{snap['links_total']}** | Translation quote keys: **{snap['translation_quote_keys']}**",
+    ]
+    if snap.get("adjudications"):
+        lines.append(f"- Adjudications: `{snap['adjudications']}`")
+    lines.extend([
         "",
         "## Checks by Field",
-        "| Field | ok | hide | review | pending | blocked |",
-        "|---|---:|---:|---:|---:|---:|",
-    ]
+        "| Field | ok | format_ok | hide | review | pending | blocked |",
+        "|---|---:|---:|---:|---:|---:|---:|",
+    ])
     for fld in CHECK_FIELDS:
         b = snap["checks"].get(fld, {})
-        lines.append(f"| `{fld}` | {b.get('ok', 0)} | {b.get('hide', 0)} | {b.get('review', 0)} | {b.get('pending', 0)} | {b.get('blocked', 0)} |")
+        lines.append(
+            f"| `{fld}` | {b.get('ok', 0)} | {b.get('format_ok', 0)} | {b.get('hide', 0)} | {b.get('review', 0)} | {b.get('pending', 0)} | {b.get('blocked', 0)} |"
+        )
     if snap.get("recent_runs"):
         lines.extend(["", "## Recent Runs", "| Run | Job | Expected | Processed | Status |", "|---|---|---:|---:|---|"])
         for rr in snap["recent_runs"]:
@@ -134,7 +184,13 @@ def _cli() -> None:
         os.makedirs(os.path.dirname(os.path.abspath(args.out_md)), exist_ok=True)
         with open(args.out_md, "w", encoding="utf-8") as f:
             f.write(render_status_markdown(snap))
-    print(json.dumps({"total_hotels": snap["total_hotels"], "by_state": snap["by_state"], "pending_any": snap["pending_any_hotels"]}), flush=True)
+    print(json.dumps({
+        "total_hotels": snap["total_hotels"],
+        "by_state": snap["by_state"],
+        "stage5_core_pending": snap["stage5_core_pending_hotels"],
+        "live_open_reviews": snap["live_open_reviews"],
+        "photos_pending": snap["photos_pending_hotels"],
+    }), flush=True)
 
 
 if __name__ == "__main__":

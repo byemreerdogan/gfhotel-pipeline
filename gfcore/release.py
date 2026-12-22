@@ -1,7 +1,10 @@
-"""Site SQLite builder, strict 0-diff round-trip verifier, and G7 safety gates (§3, §7, C8, G7).
+"""Site SQLite builder, strict 0-diff round-trip verifier, G10/G11 serialization, and G7 safety gates (§3, §7, G7, G10, G11).
 
 - Never touches `subscribers`, `msg`, `_src`, `assets`, or `i18n` in live swap SQL (§7).
-- Untouched rows (`dirty_mask = 0`) reproduce imported D1 values byte-for-byte.
+- Untouched fields keep raw imported D1 values byte-for-byte; field dirty bits (`DIRTY_IMG`, `DIRTY_LINKS`,
+  `DIRTY_QT`, `DIRTY_TC`, `DIRTY_CORE`) regenerate ONLY that modified field from normalized tables (G10).
+- Normalized serialization emits exact live D1 shapes: `[url, w, h, rank]` / `[url, w, h]` for `img`
+  and preserves integer flags (`hv`, `av`, `ev`, `bmis`, `bok`) + int/str ID types for `links` (G11).
 - Safety gate G7 aborts when published hotels drop >5% overall or >20% in any country (>=10 hotels).
 - Logs contain numeric counts ONLY (public repo hygiene).
 """
@@ -12,11 +15,19 @@ import collections
 import datetime
 import json
 import os
+import shutil
 import sqlite3
 import sys
+import tempfile
 from typing import Any
 
 from gfcore.master import (
+    DIRTY_CORE,
+    DIRTY_IMG,
+    DIRTY_LINKS,
+    DIRTY_QT,
+    DIRTY_TC,
+    LINK_FLAG_KEYS,
     SITE_TABLES,
     _compute_table_col_bytes,
     _compute_table_col_bytes_py,
@@ -40,45 +51,153 @@ def _serialize_qt_tc(conn: sqlite3.Connection, qsha: str | None, kind: str) -> s
     return json.dumps({r[0]: r[1] for r in rows}, ensure_ascii=False, separators=(",", ":"))
 
 
-def _serialize_img(conn: sqlite3.Connection, hotel_id: str, raw_img_json: str | None) -> tuple[str | None, int]:
-    rows = conn.execute(
-        "SELECT url FROM photos WHERE hotel_id=? AND status!='hide' ORDER BY cover_rank ASC, id ASC",
-        (hotel_id,),
-    ).fetchall()
+def _format_photo_entry(row: sqlite3.Row, pos: int, *, include_hidden: bool = False) -> Any:
+    url = str(row["url"])
+    raw_fmt = str(row["raw_fmt"] or "list4")
+    w = row["width"]
+    h = row["height"]
+    raw_rank = row["raw_rank"]
+    cover_rank = row["cover_rank"]
+
+    if raw_fmt == "str":
+        return url
+    if raw_fmt == "list1":
+        return [url]
+    if raw_fmt == "list2":
+        return [url, int(w or 0)]
+    if raw_fmt == "list3":
+        return [url, int(w or 0), int(h or 0)]
+    rank_val = raw_rank if (include_hidden and raw_rank is not None) else (cover_rank if cover_rank is not None else pos)
+    return [url, int(w or 0), int(h or 0), int(rank_val)]
+
+
+def _serialize_img(
+    conn: sqlite3.Connection,
+    hotel_id: str,
+    raw_img_json: str | None,
+    *,
+    include_hidden: bool = False,
+) -> tuple[str | None, int]:
+    """Serialize `photos` rows into exact live D1 JSON format (G11)."""
+    if include_hidden:
+        rows = conn.execute(
+            """SELECT url, width, height, cover_rank, raw_fmt, orig_idx, raw_rank
+               FROM photos WHERE hotel_id=?
+               ORDER BY COALESCE(orig_idx, id) ASC, id ASC""",
+            (hotel_id,),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            """SELECT url, width, height, cover_rank, raw_fmt, orig_idx, raw_rank
+               FROM photos WHERE hotel_id=? AND status!='hide'
+               ORDER BY COALESCE(cover_rank, 9999) ASC, COALESCE(orig_idx, id) ASC, id ASC""",
+            (hotel_id,),
+        ).fetchall()
+
     if not rows:
-        if raw_img_json:
-            return raw_img_json, 1
+        total_any = int(conn.execute("SELECT COUNT(*) FROM photos WHERE hotel_id=?", (hotel_id,)).fetchone()[0])
+        if total_any == 0:
+            if raw_img_json is None:
+                return None, 0
+            if raw_img_json == "":
+                return "", 0
+            if raw_img_json == "null":
+                return "null", 0
         return "[]", 0
-    return json.dumps([r[0] for r in rows], ensure_ascii=False, separators=(",", ":")), 1
+
+    arr = [_format_photo_entry(r, idx, include_hidden=include_hidden) for idx, r in enumerate(rows)]
+    return json.dumps(arr, ensure_ascii=False, separators=(",", ":")), 1
 
 
-def _serialize_links(conn: sqlite3.Connection, hotel_id: str, raw_links_json: str | None) -> str | None:
-    rows = conn.execute(
-        "SELECT provider, url FROM links WHERE hotel_id=? AND status!='hide' ORDER BY provider",
-        (hotel_id,),
-    ).fetchall()
-    if not rows:
-        return raw_links_json
-    return json.dumps({r[0]: r[1] for r in rows}, ensure_ascii=False, separators=(",", ":"))
+def _serialize_links(
+    conn: sqlite3.Connection,
+    hotel_id: str,
+    raw_links_json: str | None,
+    links_flags_json: str | None,
+    *,
+    include_hidden: bool = False,
+) -> str | None:
+    """Serialize `links` rows merged with preserved metadata flags (`hv/av/ev/bmis/bok`) (G11)."""
+    if include_hidden:
+        rows = conn.execute(
+            "SELECT provider, url, raw_is_int FROM links WHERE hotel_id=? ORDER BY id ASC",
+            (hotel_id,),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT provider, url, raw_is_int FROM links WHERE hotel_id=? AND status!='hide' ORDER BY id ASC",
+            (hotel_id,),
+        ).fetchall()
+
+    out: dict[str, Any] = {}
+    for r in rows:
+        prov = str(r["provider"])
+        val = r["url"]
+        if val is None:
+            continue
+        if int(r["raw_is_int"] or 0) == 1:
+            try:
+                out[prov] = int(val)
+            except ValueError:
+                out[prov] = str(val)
+        else:
+            out[prov] = str(val)
+
+    flags_obj = _safe_json_loads(links_flags_json, None)
+    if not isinstance(flags_obj, dict) and raw_links_json:
+        raw_obj = _safe_json_loads(raw_links_json, None)
+        if isinstance(raw_obj, dict):
+            flags_obj = {str(k): v for k, v in raw_obj.items() if str(k) in LINK_FLAG_KEYS}
+    if isinstance(flags_obj, dict):
+        for fk, fv in flags_obj.items():
+            if str(fk) in LINK_FLAG_KEYS:
+                out[str(fk)] = fv
+
+    if not out:
+        total_any = int(conn.execute("SELECT COUNT(*) FROM links WHERE hotel_id=?", (hotel_id,)).fetchone()[0])
+        if total_any == 0 and not flags_obj:
+            if raw_links_json is None:
+                return None
+            if raw_links_json == "":
+                return ""
+            if raw_links_json == "null":
+                return "null"
+        return "{}"
+    return json.dumps(out, ensure_ascii=False, separators=(",", ":"))
 
 
-def _hotel_row_dict(conn: sqlite3.Connection, r: sqlite3.Row) -> dict[str, Any]:
+def _hotel_row_dict(
+    conn: sqlite3.Connection,
+    r: sqlite3.Row,
+    *,
+    force_from_tables: bool = False,
+    include_hidden: bool = False,
+) -> dict[str, Any]:
     d = dict(r)
     dirty = int(d.get("dirty_mask") or 0)
-    if dirty == 0:
-        img_val = d["raw_img_json"]
-        qt_val = d["raw_qt_json"]
-        tc_val = d["raw_tc_json"]
-        links_val = d["raw_links_json"]
-        has_img = d["has_img"]
+
+    if force_from_tables or (dirty & DIRTY_IMG):
+        img_val, has_img = _serialize_img(conn, d["id"], d["raw_img_json"], include_hidden=include_hidden)
     else:
-        if d["raw_img_json"] is not None:
-            img_val, has_img = d["raw_img_json"], d["has_img"]
-        else:
-            img_val, has_img = _serialize_img(conn, d["id"], d["raw_img_json"])
-        qt_val = d["raw_qt_json"] if d["raw_qt_json"] is not None else _serialize_qt_tc(conn, d["quote_sha256"], "qt")
-        tc_val = d["raw_tc_json"] if d["raw_tc_json"] is not None else _serialize_qt_tc(conn, d["quote_sha256"], "tc")
-        links_val = d["raw_links_json"] if d["raw_links_json"] is not None else _serialize_links(conn, d["id"], d["raw_links_json"])
+        img_val, has_img = d["raw_img_json"], d["has_img"]
+
+    if force_from_tables or (dirty & DIRTY_LINKS):
+        links_val = _serialize_links(
+            conn, d["id"], d["raw_links_json"], d.get("links_flags_json"), include_hidden=include_hidden
+        )
+    else:
+        links_val = d["raw_links_json"]
+
+    if (dirty & DIRTY_QT) or ((dirty & DIRTY_CORE) and d["raw_qt_json"] is None):
+        qt_val = _serialize_qt_tc(conn, d["quote_sha256"], "qt")
+    else:
+        qt_val = d["raw_qt_json"]
+
+    if (dirty & DIRTY_TC) or ((dirty & DIRTY_CORE) and d["raw_tc_json"] is None):
+        tc_val = _serialize_qt_tc(conn, d["quote_sha256"], "tc")
+    else:
+        tc_val = d["raw_tc_json"]
+
     return {
         "id": d["id"],
         "slug": d["slug"],
@@ -186,6 +305,7 @@ def build_site_sqlite(
     enforce_safety_gates: bool = True,
     allow_drop: bool = False,
     swap_sql_path: str = "",
+    force_from_tables: bool = False,
 ) -> dict[str, Any]:
     """Rebuild all 10 site tables from master.sqlite into out_sqlite_path."""
     mconn = connect_master(master_path)
@@ -207,9 +327,11 @@ def build_site_sqlite(
                 raise RuntimeError(f"schema_meta missing table {tbl}")
             oconn.execute(meta[tbl][0])
 
-        any_hotel_dirty = int(mconn.execute("SELECT COUNT(*) FROM hotels WHERE dirty_mask != 0").fetchone()[0]) > 0
+        # G10: Only recompute place counts when DIRTY_CORE changed (photo/link hides keep places byte-identical)
+        any_core_dirty = (
+            int(mconn.execute("SELECT COUNT(*) FROM hotels WHERE (dirty_mask & ?) != 0", (DIRTY_CORE,)).fetchone()[0]) > 0
+        )
 
-        # hotels (published) & hotels_hold (hold)
         h_cols = meta["hotels"][1]
         hh_cols = meta["hotels_hold"][1]
         h_sql = f'INSERT INTO "hotels"({",".join(f"{chr(34)}{c}{chr(34)}" for c in h_cols)}) VALUES({",".join("?" for _ in h_cols)})'
@@ -228,7 +350,7 @@ def build_site_sqlite(
         for r in mconn.execute("SELECT * FROM hotels ORDER BY id"):
             state = r["state"]
             if state == "published":
-                rd = _hotel_row_dict(mconn, r)
+                rd = _hotel_row_dict(mconn, r, force_from_tables=force_from_tables)
                 oconn.execute(h_sql, tuple(rd.get(c) for c in h_cols))
                 pub_count += 1
                 cs = str(rd.get("city_slug") or "")
@@ -240,7 +362,7 @@ def build_site_sqlite(
                 if cc:
                     cc_pub_counts[cc] += 1
             elif state == "hold":
-                rd = _hotel_row_dict(mconn, r)
+                rd = _hotel_row_dict(mconn, r, force_from_tables=force_from_tables)
                 if not rd.get("held_at"):
                     rd["held_at"] = today_str
                 if rd.get("hold_reason") is None:
@@ -256,7 +378,6 @@ def build_site_sqlite(
                 if cc:
                     cc_hold_counts[cc] += 1
 
-        # places: lossless when untouched, dynamically recomputed counts when any hotel changed (C8)
         def _insert_places(tbl: str, place_type: str, row_fn: Any) -> None:
             cols = meta[tbl][1]
             ins = f'INSERT INTO "{tbl}"({",".join(f"{chr(34)}{c}{chr(34)}" for c in cols)}) VALUES({",".join("?" for _ in cols)})'
@@ -265,7 +386,7 @@ def build_site_sqlite(
                 if pd is not None:
                     oconn.execute(ins, tuple(pd.get(c) for c in cols))
 
-        if not any_hotel_dirty:
+        if not any_core_dirty:
             _insert_places("cities", "city", lambda d: d)
             _insert_places("cities_hold", "city_hold", lambda d: d)
             _insert_places("countries", "country", lambda d: d)
@@ -308,13 +429,11 @@ def build_site_sqlite(
             _insert_places("countries", "country", _cc_live)
             _insert_places("countries_hold", "country_hold", _cc_hold)
 
-        # aliases
         for r in mconn.execute("SELECT old, new FROM aliases WHERE kind='hotel' ORDER BY old"):
             oconn.execute("INSERT INTO hotel_alias(old, new) VALUES(?,?)", (r[0], r[1]))
         for r in mconn.execute("SELECT old, new FROM aliases WHERE kind='city' ORDER BY old"):
             oconn.execute("INSERT INTO city_alias(old, new) VALUES(?,?)", (r[0], r[1]))
 
-        # i18n
         if include_i18n:
             for r in mconn.execute("SELECT k, json FROM i18n_store WHERE tbl='i18n' ORDER BY k"):
                 oconn.execute("INSERT INTO i18n(lang, json) VALUES(?,?)", (r[0], r[1]))
@@ -328,12 +447,226 @@ def build_site_sqlite(
         return {
             "published": pub_count,
             "hold": hold_count,
-            "any_hotel_dirty": any_hotel_dirty,
+            "any_core_dirty": any_core_dirty,
             "safety_gate": gate_info,
         }
     finally:
         mconn.close()
         oconn.close()
+
+
+def _dedup_img_list(val: Any) -> tuple[Any, bool]:
+    """Deduplicate intra-hotel identical photo URLs (mirrors UNIQUE(hotel_id, url) in normalized table)."""
+    if not isinstance(val, list):
+        return val, False
+    seen: set[str] = set()
+    out: list[Any] = []
+    had_dup = False
+    for el in val:
+        u = el if isinstance(el, str) else (el[0] if isinstance(el, list) and el else None)
+        if isinstance(u, str):
+            us = u.strip()
+            if us in seen:
+                had_dup = True
+                continue
+            seen.add(us)
+            if isinstance(el, list):
+                norm_el = [us] + list(el[1:])
+                out.append(norm_el)
+            else:
+                out.append(us)
+        else:
+            out.append(el)
+    return out, had_dup
+
+
+def _exact_json_eq(a: Any, b: Any) -> bool:
+    if type(a) is not type(b):
+        return False
+    if isinstance(a, dict):
+        if set(a.keys()) != set(b.keys()):
+            return False
+        return all(_exact_json_eq(a[k], b[k]) for k in a)
+    if isinstance(a, list):
+        if len(a) != len(b):
+            return False
+        return all(_exact_json_eq(x, y) for x, y in zip(a, b))
+    return a == b
+
+
+def verify_g11_roundtrip(
+    master_path: str,
+    live_sqlite_path: str,
+    *,
+    prep_temp_copy: bool = False,
+) -> dict[str, Any]:
+    """G11 dry-run verifier: force-serialize `img` & `links` from tables for ALL hotels and semantically diff vs live D1."""
+    tmp_dir = ""
+    work_master = master_path
+    if prep_temp_copy:
+        tmp_dir = tempfile.mkdtemp(prefix="g11_dry_")
+        work_master = os.path.join(tmp_dir, "master_copy.sqlite")
+        shutil.copy2(master_path, work_master)
+        from gfcore.links import run_links_checks
+        from gfcore.photos import run_deterministic_photo_checks
+
+        run_links_checks(work_master)
+        run_deterministic_photo_checks(work_master)
+
+    mconn = connect_master(work_master)
+    lconn = sqlite3.connect(live_sqlite_path)
+    lconn.row_factory = sqlite3.Row
+    try:
+        live_map: dict[str, dict[str, Any]] = {}
+        for tbl in ("hotels", "hotels_hold"):
+            for r in lconn.execute(f"SELECT id, img, links FROM {tbl}"):
+                live_map[str(r["id"])] = {"img": r["img"], "links": r["links"]}
+
+        total_checked = 0
+        p1_img_diffs = 0
+        p1_links_diffs = 0
+        p1_img_shape_notes: collections.Counter[str] = collections.Counter()
+        p1_links_key_notes: collections.Counter[str] = collections.Counter()
+        p1_intra_dup_img_hotels = 0
+
+        p2_hidden_links_removed = 0
+        p2_unexpected_links_diffs = 0
+        p2_flag_diffs = 0
+        p2_hidden_img_removed = 0
+        p2_unexpected_img_diffs = 0
+        p2_bad_img_shapes = 0
+
+        for r in mconn.execute("SELECT * FROM hotels ORDER BY id"):
+            hid = str(r["id"])
+            if hid not in live_map:
+                continue
+            total_checked += 1
+            live_img_raw = live_map[hid]["img"]
+            live_links_raw = live_map[hid]["links"]
+            live_img_obj = _safe_json_loads(live_img_raw, None) if live_img_raw not in (None, "") else live_img_raw
+            live_links_obj = _safe_json_loads(live_links_raw, None) if live_links_raw not in (None, "") else live_links_raw
+
+            # Pass 1: include_hidden=True (must match live D1 semantically!)
+            p1_img_s, _ = _serialize_img(mconn, hid, live_img_raw, include_hidden=True)
+            p1_links_s = _serialize_links(mconn, hid, live_links_raw, r["links_flags_json"], include_hidden=True)
+            p1_img_obj = _safe_json_loads(p1_img_s, None) if p1_img_s not in (None, "") else p1_img_s
+            p1_links_obj = _safe_json_loads(p1_links_s, None) if p1_links_s not in (None, "") else p1_links_s
+
+            exp_img_obj, had_dup = _dedup_img_list(live_img_obj)
+            if had_dup:
+                p1_intra_dup_img_hotels += 1
+            if not _exact_json_eq(exp_img_obj, p1_img_obj):
+                p1_img_diffs += 1
+                if isinstance(exp_img_obj, list) and exp_img_obj:
+                    e0 = exp_img_obj[0]
+                    p1_img_shape_notes[f"live_{type(e0).__name__}_{len(e0) if isinstance(e0, list) else 0}"] += 1
+                else:
+                    p1_img_shape_notes[f"live_{type(exp_img_obj).__name__}"] += 1
+
+            if not _exact_json_eq(live_links_obj, p1_links_obj):
+                p1_links_diffs += 1
+                if isinstance(live_links_obj, dict) and isinstance(p1_links_obj, dict):
+                    for k in set(live_links_obj.keys()) - set(p1_links_obj.keys()):
+                        p1_links_key_notes[f"missing:{k}:{type(live_links_obj[k]).__name__}"] += 1
+                    for k in set(p1_links_obj.keys()) - set(live_links_obj.keys()):
+                        p1_links_key_notes[f"extra:{k}:{type(p1_links_obj[k]).__name__}"] += 1
+                    for k in set(live_links_obj.keys()) & set(p1_links_obj.keys()):
+                        if not _exact_json_eq(live_links_obj[k], p1_links_obj[k]):
+                            p1_links_key_notes[f"mismatch:{k}:{type(live_links_obj[k]).__name__}->{type(p1_links_obj[k]).__name__}"] += 1
+                else:
+                    p1_links_key_notes[f"type:{type(live_links_obj).__name__}->{type(p1_links_obj).__name__}"] += 1
+
+            # Pass 2: include_hidden=False (only hidden rows may disappear; flags preserved 100%)
+            p2_img_s, _ = _serialize_img(mconn, hid, live_img_raw, include_hidden=False)
+            p2_links_s = _serialize_links(mconn, hid, live_links_raw, r["links_flags_json"], include_hidden=False)
+            p2_img_obj = _safe_json_loads(p2_img_s, None) if p2_img_s not in (None, "") else p2_img_s
+            p2_links_obj = _safe_json_loads(p2_links_s, None) if p2_links_s not in (None, "") else p2_links_s
+
+            hidden_links = {
+                str(x[0]) for x in mconn.execute("SELECT provider FROM links WHERE hotel_id=? AND status='hide'", (hid,))
+            }
+            if isinstance(live_links_obj, dict) and isinstance(p2_links_obj, dict):
+                for fk in LINK_FLAG_KEYS:
+                    if fk in live_links_obj:
+                        if fk not in p2_links_obj or not _exact_json_eq(live_links_obj[fk], p2_links_obj[fk]):
+                            p2_flag_diffs += 1
+                for k, v in live_links_obj.items():
+                    if k in LINK_FLAG_KEYS:
+                        continue
+                    if k not in p2_links_obj:
+                        if k in hidden_links:
+                            p2_hidden_links_removed += 1
+                        else:
+                            p2_unexpected_links_diffs += 1
+                    elif not _exact_json_eq(v, p2_links_obj[k]):
+                        p2_unexpected_links_diffs += 1
+                for k in set(p2_links_obj.keys()) - set(live_links_obj.keys()):
+                    p2_unexpected_links_diffs += 1
+            elif not _exact_json_eq(live_links_obj, p2_links_obj):
+                p2_unexpected_links_diffs += 1
+
+            hidden_urls = {
+                str(x[0]).strip() for x in mconn.execute("SELECT url FROM photos WHERE hotel_id=? AND status='hide'", (hid,))
+            }
+            if isinstance(exp_img_obj, list) and isinstance(p2_img_obj, list):
+                def _url_of(el: Any) -> str:
+                    return str(el[0]).strip() if isinstance(el, list) and el else str(el).strip()
+
+                p2_by_u = {_url_of(el): el for el in p2_img_obj}
+                for el in exp_img_obj:
+                    u = _url_of(el)
+                    if u not in p2_by_u:
+                        if u in hidden_urls:
+                            p2_hidden_img_removed += 1
+                        else:
+                            p2_unexpected_img_diffs += 1
+                    else:
+                        pel = p2_by_u[u]
+                        if isinstance(el, list) and isinstance(pel, list):
+                            if len(el) != len(pel):
+                                p2_bad_img_shapes += 1
+                            elif len(el) >= 3 and (el[1] != pel[1] or el[2] != pel[2]):
+                                # Allow dimension fill when original live width/height was 0 or None
+                                if (el[1] not in (0, None) and el[1] != pel[1]) or (el[2] not in (0, None) and el[2] != pel[2]):
+                                    p2_unexpected_img_diffs += 1
+                for u in p2_by_u:
+                    if u not in {_url_of(el) for el in exp_img_obj}:
+                        p2_unexpected_img_diffs += 1
+            elif not _exact_json_eq(exp_img_obj, p2_img_obj):
+                p2_unexpected_img_diffs += 1
+
+        ok = (
+            p1_img_diffs == 0
+            and p1_links_diffs == 0
+            and p2_unexpected_links_diffs == 0
+            and p2_flag_diffs == 0
+            and p2_unexpected_img_diffs == 0
+            and p2_bad_img_shapes == 0
+        )
+        return {
+            "ok": ok,
+            "hotels_checked": total_checked,
+            "pass1_include_hidden": {
+                "img_diffs": p1_img_diffs,
+                "links_diffs": p1_links_diffs,
+                "intra_hotel_dup_img_hotels": p1_intra_dup_img_hotels,
+                "img_shape_notes": dict(p1_img_shape_notes),
+                "links_key_notes": dict(p1_links_key_notes),
+            },
+            "pass2_exclude_hidden": {
+                "hidden_links_removed": p2_hidden_links_removed,
+                "unexpected_links_diffs": p2_unexpected_links_diffs,
+                "flag_diffs": p2_flag_diffs,
+                "hidden_img_removed": p2_hidden_img_removed,
+                "unexpected_img_diffs": p2_unexpected_img_diffs,
+                "bad_img_shapes": p2_bad_img_shapes,
+            },
+        }
+    finally:
+        mconn.close()
+        lconn.close()
+        if tmp_dir and os.path.isdir(tmp_dir):
+            shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
 def _pk_cols(conn: sqlite3.Connection, table: str) -> list[str]:
@@ -379,7 +712,6 @@ def diff_site_dbs(expected_sqlite: str, actual_sqlite: str, manifest_path: str =
                         if type(er[i]) is not type(ar[i]) or er[i] != ar[i]:
                             col_diff_counts[c] += 1
                 else:
-                    # Also ensure strict Python type equality (e.g., 1 vs 1.0)
                     for i, c in enumerate(ecols):
                         if type(er[i]) is not type(ar[i]):
                             row_diffs += 1
@@ -405,7 +737,6 @@ def diff_site_dbs(expected_sqlite: str, actual_sqlite: str, manifest_path: str =
                             if "REAL" not in col_types.get(c, "") and "FLOAT" not in col_types.get(c, "") and "DOUB" not in col_types.get(c, "")
                         }
                         float_fmt_note = {c: d for c, d in cb_diffs.items() if c not in non_float}
-                        # Allow REAL dtoa formatting note ONLY when exact row-by-row DB comparison has 0 diffs
                         cb_diffs = non_float if row_diffs == 0 else cb_diffs
                 if (exp_n is not None and an != int(exp_n)) or cb_diffs:
                     cb_ok = False
@@ -444,6 +775,12 @@ def _cli() -> None:
     p_ver.add_argument("--out-sqlite", default="/tmp/rebuilt_site.sqlite")
     p_ver.add_argument("--out-report", default="")
 
+    p_g11 = sub.add_parser("verify-g11")
+    p_g11.add_argument("--master", required=True)
+    p_g11.add_argument("--against", required=True)
+    p_g11.add_argument("--prep-temp", action="store_true")
+    p_g11.add_argument("--out-report", default="")
+
     p_bld = sub.add_parser("build")
     p_bld.add_argument("--master", required=True)
     p_bld.add_argument("--out-sqlite", required=True)
@@ -470,6 +807,16 @@ def _cli() -> None:
                 f.write("\n")
         print(json.dumps(report), flush=True)
         if not diff["ok"]:
+            sys.exit(1)
+    elif args.cmd == "verify-g11":
+        report = verify_g11_roundtrip(args.master, args.against, prep_temp_copy=args.prep_temp)
+        if args.out_report:
+            os.makedirs(os.path.dirname(os.path.abspath(args.out_report)), exist_ok=True)
+            with open(args.out_report, "w", encoding="utf-8") as f:
+                json.dump(report, f, indent=2)
+                f.write("\n")
+        print(json.dumps(report), flush=True)
+        if not report["ok"]:
             sys.exit(1)
     elif args.cmd == "build":
         res = build_site_sqlite(

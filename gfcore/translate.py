@@ -19,7 +19,7 @@ from typing import Any
 import requests
 
 from gfcore.judge import DAILY_QUOTA_RE, ApiFatalError, _is_daily_quota_text, _probe_models
-from gfcore.master import _now_iso, connect_master, quote_sha256
+from gfcore.master import DIRTY_QT, _now_iso, connect_master, quote_sha256
 
 SITE_LANGS = ("en", "tr", "de", "fr", "es", "it", "nl", "pt", "pl", "ru", "ar", "sv", "ja", "zh")
 GEMINI_API = "https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent"
@@ -169,6 +169,10 @@ def run_translate_pending(
                     """UPDATE checks SET status='ok', rule_no='f1_translated', detail=?, checked_at=?
                        WHERE field='translations' AND hotel_id IN (SELECT id FROM hotels WHERE quote_sha256=?)""",
                     (f"langs={len(tmap)}", now, qsha),
+                )
+                conn.execute(
+                    "UPDATE hotels SET dirty_mask = dirty_mask | ? WHERE quote_sha256=?",
+                    (DIRTY_QT, qsha),
                 )
                 translated += 1
             conn.commit()

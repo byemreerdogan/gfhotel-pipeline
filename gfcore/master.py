@@ -42,8 +42,16 @@ CHECK_FIELDS = (
 )
 
 VALID_STATES = frozenset({"candidate", "published", "review", "hold", "rejected"})
-VALID_CHECK_STATUSES = frozenset({"ok", "hide", "review", "pending", "blocked"})
+VALID_CHECK_STATUSES = frozenset({"ok", "format_ok", "hide", "review", "pending", "blocked"})
+LINK_FLAG_KEYS = frozenset({"hv", "av", "ev", "bmis", "bok"})
 TARGET_LANGS = ("de", "es", "fr", "it", "nl", "pt", "tr")
+
+# Per-field dirty bits (G10)
+DIRTY_CORE = 1
+DIRTY_IMG = 2
+DIRTY_LINKS = 4
+DIRTY_QT = 8
+DIRTY_TC = 16
 
 MASTER_SCHEMA_SQL = """
 PRAGMA journal_mode = WAL;
@@ -87,6 +95,7 @@ CREATE TABLE IF NOT EXISTS hotels (
     raw_links_json TEXT,
     raw_assoc_json TEXT,
     raw_quote_sha256 TEXT,
+    links_flags_json TEXT,
     dirty_mask INTEGER NOT NULL DEFAULT 0,
     imported_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
@@ -155,6 +164,7 @@ CREATE TABLE IF NOT EXISTS links (
     hotel_id TEXT NOT NULL,
     provider TEXT NOT NULL,
     url TEXT,
+    raw_is_int INTEGER NOT NULL DEFAULT 0,
     country_ok INTEGER,
     name_ok INTEGER,
     city_ok INTEGER,
@@ -177,6 +187,9 @@ CREATE TABLE IF NOT EXISTS photos (
     photo_class TEXT,
     status TEXT,
     cover_rank INTEGER,
+    raw_fmt TEXT,
+    orig_idx INTEGER,
+    raw_rank INTEGER,
     license TEXT,
     checked_at TEXT,
     UNIQUE(hotel_id, url),
@@ -207,10 +220,25 @@ CREATE TABLE IF NOT EXISTS decisions (
     UNIQUE(hotel_id, field)
 );
 
+CREATE TABLE IF NOT EXISTS adjudications (
+    hotel_id TEXT PRIMARY KEY,
+    first_decision TEXT NOT NULL,
+    first_by TEXT,
+    primary_model TEXT,
+    reject_codes_json TEXT,
+    blind_model TEXT,
+    blind_cls TEXT NOT NULL,
+    blind_reasons_json TEXT,
+    blind_verdict_json TEXT,
+    bucket TEXT NOT NULL CHECK (bucket IN ('agreed_hold','disagreement','review_open','no_packets_review')),
+    checked_at TEXT NOT NULL,
+    FOREIGN KEY(hotel_id) REFERENCES hotels(id)
+);
+
 CREATE TABLE IF NOT EXISTS checks (
     hotel_id TEXT NOT NULL,
     field TEXT NOT NULL,
-    status TEXT NOT NULL CHECK (status IN ('ok','hide','review','pending','blocked')),
+    status TEXT NOT NULL CHECK (status IN ('ok','format_ok','hide','review','pending','blocked')),
     rule_no TEXT,
     detail TEXT,
     checked_at TEXT,
@@ -290,11 +318,58 @@ def file_sha256(path: str) -> str:
     return h.hexdigest()
 
 
+def _migrate_master_schema(conn: sqlite3.Connection) -> None:
+    """Idempotent migration for existing master.sqlite snapshots (D9/D10/G10/G11/G12)."""
+    h_cols = {r[1] for r in conn.execute("PRAGMA table_info(hotels)").fetchall()}
+    if "links_flags_json" not in h_cols:
+        conn.execute("ALTER TABLE hotels ADD COLUMN links_flags_json TEXT")
+
+    l_cols = {r[1] for r in conn.execute("PRAGMA table_info(links)").fetchall()}
+    if "raw_is_int" not in l_cols:
+        conn.execute("ALTER TABLE links ADD COLUMN raw_is_int INTEGER NOT NULL DEFAULT 0")
+
+    p_cols = {r[1] for r in conn.execute("PRAGMA table_info(photos)").fetchall()}
+    if "raw_fmt" not in p_cols:
+        conn.execute("ALTER TABLE photos ADD COLUMN raw_fmt TEXT")
+    if "orig_idx" not in p_cols:
+        conn.execute("ALTER TABLE photos ADD COLUMN orig_idx INTEGER")
+    if "raw_rank" not in p_cols:
+        conn.execute("ALTER TABLE photos ADD COLUMN raw_rank INTEGER")
+
+    chk_ddl_row = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='checks'").fetchone()
+    chk_ddl = str(chk_ddl_row[0] or "") if chk_ddl_row else ""
+    if chk_ddl and "format_ok" not in chk_ddl:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            conn.execute(
+                """CREATE TABLE checks__new (
+                    hotel_id TEXT NOT NULL,
+                    field TEXT NOT NULL,
+                    status TEXT NOT NULL CHECK (status IN ('ok','format_ok','hide','review','pending','blocked')),
+                    rule_no TEXT,
+                    detail TEXT,
+                    checked_at TEXT,
+                    PRIMARY KEY(hotel_id, field),
+                    FOREIGN KEY(hotel_id) REFERENCES hotels(id)
+                )"""
+            )
+            conn.execute("INSERT INTO checks__new(hotel_id, field, status, rule_no, detail, checked_at) SELECT hotel_id, field, status, rule_no, detail, checked_at FROM checks")
+            conn.execute("DROP TABLE checks")
+            conn.execute("ALTER TABLE checks__new RENAME TO checks")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_checks_field_status ON checks(field, status)")
+            conn.execute("COMMIT")
+        except Exception:
+            conn.execute("ROLLBACK")
+            raise
+    conn.commit()
+
+
 def connect_master(path: str) -> sqlite3.Connection:
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
     conn.executescript(MASTER_SCHEMA_SQL)
+    _migrate_master_schema(conn)
     return conn
 
 
@@ -662,6 +737,17 @@ def import_live_d1(
             sl = str(d["slug"])
             slug_to_id[sl] = hid
             qsha = quote_sha256(d.get("quote"))
+            links_obj = _safe_json_loads(d.get("links"), {})
+            link_flags: dict[str, Any] = {}
+            if isinstance(links_obj, dict):
+                for fk, fv in links_obj.items():
+                    if str(fk) in LINK_FLAG_KEYS:
+                        link_flags[str(fk)] = fv
+            links_flags_json = (
+                json.dumps(link_flags, ensure_ascii=False, separators=(",", ":"))
+                if link_flags
+                else None
+            )
             dst.execute(
                 """INSERT INTO hotels(
                     id, slug, name, hotel_type, lat, lon, address, city, city_slug, admin1, country_code,
@@ -669,8 +755,8 @@ def import_live_d1(
                     evidence_url, checked, has_img, score, rnd, kapak, ctx, src_url, etype,
                     hold_reason, held_at,
                     raw_img_json, raw_qt_json, raw_tc_json, raw_links_json, raw_assoc_json,
-                    raw_quote_sha256, dirty_mask, imported_at, updated_at
-                ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    raw_quote_sha256, links_flags_json, dirty_mask, imported_at, updated_at
+                ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (
                     hid, sl, d.get("name"), "hotel", d.get("lat"), d.get("lon"), d.get("address"),
                     d.get("city"), d.get("city_slug"), d.get("admin1"), d.get("country_code"),
@@ -679,7 +765,7 @@ def import_live_d1(
                     d.get("has_img"), d.get("score"), d.get("rnd"), d.get("kapak"), d.get("ctx"),
                     d.get("src_url"), d.get("etype"), d.get("hold_reason"), d.get("held_at"),
                     d.get("img"), d.get("qt"), d.get("tc"), d.get("links"), d.get("assoc"),
-                    qsha, 0, now, now,
+                    qsha, links_flags_json, 0, now, now,
                 ),
             )
             # Normalized evidence snapshot
@@ -693,26 +779,38 @@ def import_live_d1(
                     d.get("etype"), d.get("scope"), d.get("cc"), state, "baseline_import", d.get("checked"),
                 ),
             )
-            # Normalized links
-            links_obj = _safe_json_loads(d.get("links"), {})
+            # Normalized links (D10: flags go in hotels.links_flags_json, numeric bid/a preserved with raw_is_int!)
             if isinstance(links_obj, dict):
                 for prov, u in links_obj.items():
-                    if isinstance(u, str) and u.strip():
+                    pk = str(prov)
+                    if pk in LINK_FLAG_KEYS:
+                        continue
+                    if isinstance(u, bool) or u is None:
+                        continue
+                    if isinstance(u, int):
                         dst.execute(
-                            """INSERT OR IGNORE INTO links(hotel_id, provider, url, status, checked_at)
-                               VALUES(?,?,?,?,?)""",
-                            (hid, str(prov), u.strip(), "pending", None),
+                            """INSERT OR IGNORE INTO links(hotel_id, provider, url, raw_is_int, status, checked_at)
+                               VALUES(?,?,?,1,'pending',NULL)""",
+                            (hid, pk, str(u)),
+                        )
+                    elif isinstance(u, str) and u.strip():
+                        dst.execute(
+                            """INSERT OR IGNORE INTO links(hotel_id, provider, url, raw_is_int, status, checked_at)
+                               VALUES(?,?,?,0,'pending',NULL)""",
+                            (hid, pk, u.strip()),
                         )
             elif isinstance(links_obj, list):
                 for item in links_obj:
                     if isinstance(item, dict) and item.get("url"):
                         prov = str(item.get("provider") or item.get("p") or "link")
+                        if prov in LINK_FLAG_KEYS:
+                            continue
                         dst.execute(
-                            """INSERT OR IGNORE INTO links(hotel_id, provider, url, status, checked_at)
-                               VALUES(?,?,?,?,?)""",
-                            (hid, prov, str(item["url"]).strip(), "pending", None),
+                            """INSERT OR IGNORE INTO links(hotel_id, provider, url, raw_is_int, status, checked_at)
+                               VALUES(?,?,?,0,'pending',NULL)""",
+                            (hid, prov, str(item["url"]).strip()),
                         )
-            # Normalized photos (live D1 stores [[url, w, h, rank?], ...]; also accept str/dict)
+            # Normalized photos (live D1 stores [[url, w, h, rank?], ...]; record exact raw format for G11!)
             imgs = _safe_json_loads(d.get("img"), [])
             if isinstance(imgs, list):
                 for idx, entry in enumerate(imgs):
@@ -720,12 +818,16 @@ def import_live_d1(
                     w_val = None
                     h_val = None
                     rank_val = idx
+                    raw_rank = None
+                    raw_fmt = "list4"
                     if isinstance(entry, str):
                         u = entry
+                        raw_fmt = "str"
                     elif isinstance(entry, dict):
                         u = str(entry.get("url") or entry.get("u") or "")
                         w_val = entry.get("w") or entry.get("width")
                         h_val = entry.get("h") or entry.get("height")
+                        raw_fmt = "dict"
                     elif isinstance(entry, list) and entry and isinstance(entry[0], str):
                         u = entry[0]
                         if len(entry) >= 2 and isinstance(entry[1], (int, float)) and not isinstance(entry[1], bool):
@@ -734,11 +836,21 @@ def import_live_d1(
                             h_val = int(entry[2])
                         if len(entry) >= 4 and isinstance(entry[3], (int, float)) and not isinstance(entry[3], bool):
                             rank_val = int(entry[3])
+                            raw_rank = int(entry[3])
+                            raw_fmt = "list4"
+                        elif len(entry) == 3:
+                            raw_fmt = "list3"
+                        elif len(entry) == 2:
+                            raw_fmt = "list2"
+                        else:
+                            raw_fmt = "list1"
                     if u and isinstance(u, str) and u.strip():
                         dst.execute(
-                            """INSERT OR IGNORE INTO photos(hotel_id, url, width, height, status, cover_rank, checked_at)
-                               VALUES(?,?,?,?, 'pending', ?, NULL)""",
-                            (hid, u.strip(), w_val, h_val, rank_val),
+                            """INSERT OR IGNORE INTO photos(
+                                hotel_id, url, width, height, status, cover_rank,
+                                raw_fmt, orig_idx, raw_rank, checked_at
+                            ) VALUES(?,?,?,?, 'pending', ?, ?, ?, ?, NULL)""",
+                            (hid, u.strip(), w_val, h_val, rank_val, raw_fmt, idx, raw_rank),
                         )
             # Normalized translations keyed by quote_sha256 (F1)
             if qsha:
@@ -1063,8 +1175,8 @@ def merge_judge_results(
                     conn.execute(
                         """UPDATE hotels SET state=?, quote=?, quote_sha256=?, evidence_url=?, cc=?,
                                   scope=?, checked=?, raw_qt_json=NULL, raw_tc_json=NULL,
-                                  dirty_mask=dirty_mask|1, updated_at=? WHERE id=?""",
-                        (dec, new_q, new_qsha, ev_url, cc, scope_json, checked, now, hid),
+                                  dirty_mask=dirty_mask|?, updated_at=? WHERE id=?""",
+                        (dec, new_q, new_qsha, ev_url, cc, scope_json, checked, DIRTY_CORE | DIRTY_QT | DIRTY_TC, now, hid),
                     )
                     conn.execute(
                         """INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at)

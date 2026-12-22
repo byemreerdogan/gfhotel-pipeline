@@ -5,15 +5,16 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "import_verify | apply_decisions | status_only"
+        description: "import_verify | apply_decisions | status_only | dry_run_g11"
         type: choice
         options:
           - import_verify
           - apply_decisions
           - status_only
+          - dry_run_g11
         default: "import_verify"
       seed_tag:
-        description: "GitHub Release tag containing encrypted live D1 seed (for import_verify)"
+        description: "GitHub Release tag containing encrypted live D1 seed (for import_verify/dry_run_g11)"
         default: "master-seed-2026-12-22"
       decisions_asset:
         description: "Encrypted decisions asset name on master-db release (for apply_decisions)"
@@ -23,7 +24,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: master
+  group: ${{ inputs.mode == 'dry_run_g11' && 'dry-run-g11' || 'master' }}
   cancel-in-progress: false
 
 env:
@@ -229,4 +230,33 @@ jobs:
                 for i in 1 2 3; do git pull -q --rebase origin data && git push -q origin data && break; sleep 5; done
               fi
             )
+
+          elif [ "$MODE" = "dry_run_g11" ]; then
+            echo "[release] G11 read-only dry run across all 14,587 hotels (NO site/D1/master upload)"
+            gh release download master-db -R "${{ github.repository }}" -D "$WORK" -p "master-latest.sqlite.zst.age"
+            gh release download "$SEED_TAG" -R "${{ github.repository }}" -D "$WORK" -p "live_d1_2026-12-22.sqlite.gz.age"
+            age -d -i "$WORK/in.key" "$WORK/master-latest.sqlite.zst.age" | zstd -q -d -o "$WORK/master.sqlite"
+            age -d -i "$WORK/in.key" "$WORK/live_d1_2026-12-22.sqlite.gz.age" | gunzip > "$WORK/live_d1.sqlite"
+            rm -f "$WORK/in.key"
+            set +e
+            python3 -m gfcore.release verify-g11 \
+              --master "$WORK/master.sqlite" \
+              --against "$WORK/live_d1.sqlite" \
+              --prep-temp \
+              --out-report "$WORK/g11_dry_run.json"
+            G_RC=$?
+            set -e
+            git clone -q --depth 1 -b data "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" /tmp/dd
+            mkdir -p /tmp/dd/master
+            cp "$WORK/g11_dry_run.json" /tmp/dd/master/g11_dry_run.json
+            (
+              cd /tmp/dd
+              git config user.name "gf-bot" && git config user.email "gf-bot@users.noreply.github.com"
+              git add master/g11_dry_run.json
+              if ! git diff --cached --quiet; then
+                git commit -qm "g11 dry run ${{ github.run_id }} (rc=$G_RC)"
+                for i in 1 2 3; do git pull -q --rebase origin data && git push -q origin data && break; sleep 5; done
+              fi
+            )
+            exit "$G_RC"
           fi

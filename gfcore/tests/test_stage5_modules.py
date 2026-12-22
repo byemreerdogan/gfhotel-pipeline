@@ -46,7 +46,7 @@ def test_stage5_places_links_assoc_photos_translate(tmp_path: Path) -> None:
     assert check_website_url("https://www.tripadvisor.com/foo")[0] == "hide"
     assert check_website_url("https://realhotel.it")[0] == "ok"
     assert check_booking_link("b", "https://www.booking.com/searchresults.html?ss=Rome")[0] == "hide"
-    assert check_booking_link("e", "h123456")[0] == "ok"
+    assert check_booking_link("e", "h123456")[0] == "format_ok"
     assert check_booking_link("b", "https://www.booking.com/hotel/it/rome.html?aid=12345")[0] == "hide"
     l_res = run_links_checks(str(master_db), run_id="t-links")
     assert l_res["website"]["hide"] >= 1
@@ -104,7 +104,7 @@ def test_stage5_scan_compact_record_and_adjudicate_blind(tmp_path: Path, monkeyp
     comp = _compact_record({"id": "s1", "slug": "hotel-sole", "name": "Hotel Sole", "city": "Milan", "country_code": "IT", "website": "https://hotel-sole.it/"}, sr)
     assert comp["packets"] and comp["site_identity"]["titles"] == ["Hotel Sole Milan"] and comp["pages_meta"][0]["text_sha256"] == "abc123"
 
-    # 2. §4.3 item 5 blind 1-by-1 adjudication: prompt NEVER leaks first_decision or reject_codes!
+    # 2. §4.3 item 5 + G12 blind batch-of-5 adjudication: prompt NEVER leaks first_decision or reject_codes!
     live_db, man_path = _make_synthetic_live_d1(tmp_path, num_it_hotels=3)
     master_db = tmp_path / "master.sqlite"
     import_live_d1(str(master_db), str(live_db), str(man_path))
@@ -124,29 +124,33 @@ def test_stage5_scan_compact_record_and_adjudicate_blind(tmp_path: Path, monkeyp
     def _fake_blind(model: str, api_key: str, prompt: str, backoff_base: float = 2.0) -> tuple[Any, str]:
         seen_prompts.append(prompt)
         assert "offers_gf_no" not in prompt and "b24_url" not in prompt and "rejected" not in prompt
-        # h-000: blind says NO (agrees with reject -> agreed_hold); h-001: review -> queue
-        if "id=h-000" in prompt:
-            return [{
+        # Both arrive in 1 blind batch of 2 (<= 5): h-000 reject -> agreed_hold, h-001 yes -> review_open
+        return [
+            {
                 "id": "h-000", "is_lodging": "yes", "is_this_hotel": "yes", "offers_gf": "no",
                 "page_kind": "hotel_dining", "provider": "this_hotel", "commitment": "none", "location_match": "yes",
                 "evidence_type": "negative", "quote": "", "warning_quote": "", "cross_contamination": "not_mentioned",
                 "scope": [], "reason": "no gf",
-            }], "ok"
-        return [{
-            "id": "h-001", "is_lodging": "yes", "is_this_hotel": "yes", "offers_gf": "yes",
-            "page_kind": "hotel_dining", "provider": "this_hotel", "commitment": "offers", "location_match": "yes",
-            "evidence_type": "official_statement", "quote": "We serve gluten-free bread every morning for celiac guests.",
-            "warning_quote": "", "cross_contamination": "not_mentioned", "scope": ["breakfast"], "reason": "yes",
-        }], "ok"
+            },
+            {
+                "id": "h-001", "is_lodging": "yes", "is_this_hotel": "yes", "offers_gf": "yes",
+                "page_kind": "hotel_dining", "provider": "this_hotel", "commitment": "offers", "location_match": "yes",
+                "evidence_type": "official_statement", "quote": "We serve gluten-free bread every morning for celiac guests.",
+                "warning_quote": "", "cross_contamination": "not_mentioned", "scope": ["breakfast"], "reason": "yes",
+            },
+        ], "ok"
 
     monkeypatch.setattr(jmod, "_call_model_json", _fake_blind)
     pool = JudgePool("dummy", ["gemini-3.5-flash-lite", "gemini-3.5-flash"], call_gap=0.0)
-    agreed, queue, st = run_blind_adjudication(cands, pool)
-    assert st == "done"
-    assert len(seen_prompts) == 2
-    assert len(agreed) == 1 and agreed[0]["id"] == "h-000" and agreed[0]["blind_model"] == "gemini-3.5-flash"
-    assert len(queue) == 1 and queue[0]["id"] == "h-001" and queue[0]["adj_bucket"] == "review_open"
+    res = run_blind_adjudication(str(master_db), cands, pool, batch_size=5)
+    assert res["status"] == "done"
+    assert len(seen_prompts) == 1
+    assert res["buckets"] == {"agreed_hold": 1, "review_open": 1}
+    assert res["holds_written"] == 1
     conn = sqlite3.connect(str(master_db))
+    assert conn.execute("SELECT state FROM hotels WHERE id='h-000'").fetchone()[0] == "hold"
+    assert conn.execute("SELECT bucket, blind_model FROM adjudications WHERE hotel_id='h-000'").fetchone() == ("agreed_hold", "gemini-3.5-flash")
+    assert conn.execute("SELECT bucket FROM adjudications WHERE hotel_id='h-001'").fetchone()[0] == "review_open"
     assert conn.execute("SELECT status FROM checks WHERE hotel_id='h-000' AND field='lodging'").fetchone()[0] == "ok"
     assert conn.execute("SELECT status FROM checks WHERE hotel_id='h-000' AND field='identity'").fetchone()[0] == "ok"
     conn.close()

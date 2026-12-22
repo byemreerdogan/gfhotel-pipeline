@@ -1,10 +1,10 @@
 name: enrich
 # Unified Stage 5 enrichment workflow (C1-C8, D1-D8, E1-E8, F1-F2, B13).
-# Daily cron (08:45 UTC = 11:45 TR) runs deterministic checks + resumable Vision cover audit + changed-only translations.
+# Daily cron (20:45 UTC = 23:45 TR, after judge waves) runs deterministic checks + evidence-gated 3x3 Vision + changed-only translations.
 # Public repo hygiene: master.sqlite stays age-encrypted on Release `master-db`; origin/data gets numeric JSON only.
 on:
   schedule:
-    - cron: "45 8 * * *"
+    - cron: "45 20 * * *"
   workflow_dispatch:
     inputs:
       scope:
