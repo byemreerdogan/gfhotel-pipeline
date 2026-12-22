@@ -75,6 +75,8 @@ jobs:
             python3 -m gfcore.photos --master "$WORK/master.sqlite" --deterministic --run-id "$RUN_ID"
             echo "[enrich] translate hash check (F1)"
             python3 -m gfcore.translate --master "$WORK/master.sqlite" --hash-check --run-id "$RUN_ID"
+            echo "[enrich] sync derived checks (lodging/identity)"
+            python3 -m gfcore.master sync-checks --master "$WORK/master.sqlite"
           fi
 
           if [ "$SCOPE" = "photos_vision" ] || [ "$SCOPE" = "all" ]; then

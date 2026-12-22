@@ -1116,6 +1116,7 @@ def merge_judge_results(
                     )
             updated += 1
 
+        sync_derived_checks(conn, now=now)
         if run_id:
             conn.execute(
                 """INSERT OR REPLACE INTO runs(run_id, job, started_at, finished_at, expected, processed, status, summary_json)
@@ -1126,6 +1127,57 @@ def merge_judge_results(
         return {"updated": updated, "g3_locked": overridden, "f1_stale_tr": stale_tr}
     finally:
         conn.close()
+
+
+def sync_derived_checks(conn: sqlite3.Connection, *, now: str = "") -> dict[str, int]:
+    """Resolve lodging/identity checks left pending after non-LLM or g3_locked evidence decisions."""
+    ts = now or _now_iso()
+    rows = conn.execute(
+        """SELECT h.id, e.decision_by, e.reject_codes_json,
+                  cl.status AS lodging_st, ci.status AS identity_st
+           FROM hotels h
+           JOIN checks ce ON ce.hotel_id = h.id AND ce.field = 'evidence' AND ce.status != 'pending'
+           LEFT JOIN evidence e ON e.hotel_id = h.id AND e.is_current = 1
+           LEFT JOIN checks cl ON cl.hotel_id = h.id AND cl.field = 'lodging'
+           LEFT JOIN checks ci ON ci.hotel_id = h.id AND ci.field = 'identity'
+           WHERE COALESCE(cl.status, 'pending') = 'pending' OR COALESCE(ci.status, 'pending') = 'pending'"""
+    ).fetchall()
+    lodg_up = 0
+    ident_up = 0
+    for r in rows:
+        hid = str(r["id"])
+        by = str(r["decision_by"] or "")
+        codes = _safe_json_loads(r["reject_codes_json"], [])
+        if not isinstance(codes, list):
+            codes = []
+        code_set = {str(c) for c in codes}
+        if (r["lodging_st"] or "pending") == "pending":
+            if "non_lodging" in code_set:
+                lst = "hide"
+            elif by == "fetch_status":
+                lst = "blocked"
+            else:
+                lst = "ok"
+            conn.execute(
+                """INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at)
+                   VALUES(?, 'lodging', ?, 'sync_derived', ?, ?)""",
+                (hid, lst, by or "derived", ts),
+            )
+            lodg_up += 1
+        if (r["identity_st"] or "pending") == "pending":
+            if any(c.startswith("b25_") for c in code_set) or "assoc_mismatch" in code_set:
+                ist = "review"
+            elif by == "fetch_status":
+                ist = "blocked"
+            else:
+                ist = "ok"
+            conn.execute(
+                """INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at)
+                   VALUES(?, 'identity', ?, 'sync_derived', ?, ?)""",
+                (hid, ist, by or "derived", ts),
+            )
+            ident_up += 1
+    return {"lodging_updated": lodg_up, "identity_updated": ident_up}
 
 
 def _cli() -> None:
@@ -1166,6 +1218,9 @@ def _cli() -> None:
     p_mj.add_argument("--master", required=True)
     p_mj.add_argument("--in", dest="inp", required=True)
     p_mj.add_argument("--run-id", default="")
+
+    p_sc = sub.add_parser("sync-checks")
+    p_sc.add_argument("--master", required=True)
 
     args = ap.parse_args()
     if args.cmd == "import":
@@ -1294,6 +1349,14 @@ def _cli() -> None:
     elif args.cmd == "merge-judge":
         recs = [json.loads(l) for l in open(args.inp, encoding="utf-8") if l.strip()]
         res = merge_judge_results(args.master, recs, run_id=args.run_id)
+        print(json.dumps(res), flush=True)
+    elif args.cmd == "sync-checks":
+        conn = connect_master(args.master)
+        try:
+            res = sync_derived_checks(conn)
+            conn.commit()
+        finally:
+            conn.close()
         print(json.dumps(res), flush=True)
 
 

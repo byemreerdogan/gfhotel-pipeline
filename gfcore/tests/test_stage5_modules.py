@@ -146,3 +146,7 @@ def test_stage5_scan_compact_record_and_adjudicate_blind(tmp_path: Path, monkeyp
     assert len(seen_prompts) == 2
     assert len(agreed) == 1 and agreed[0]["id"] == "h-000" and agreed[0]["blind_model"] == "gemini-3.5-flash"
     assert len(queue) == 1 and queue[0]["id"] == "h-001" and queue[0]["adj_bucket"] == "review_open"
+    conn = sqlite3.connect(str(master_db))
+    assert conn.execute("SELECT status FROM checks WHERE hotel_id='h-000' AND field='lodging'").fetchone()[0] == "ok"
+    assert conn.execute("SELECT status FROM checks WHERE hotel_id='h-000' AND field='identity'").fetchone()[0] == "ok"
+    conn.close()
