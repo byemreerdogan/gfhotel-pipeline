@@ -1,11 +1,11 @@
 {
-  "generated_at": "2026-12-22T19:15:49Z",
+  "generated_at": "2026-12-22T19:41:52Z",
   "total_hotels": 14587,
   "by_state": {
-    "hold": 1451,
-    "published": 12809,
-    "rejected": 150,
-    "review": 177
+    "hold": 1571,
+    "published": 11520,
+    "rejected": 829,
+    "review": 667
   },
   "by_baseline_state": {
     "hold": 1348,
@@ -13,42 +13,44 @@
   },
   "transitions": {
     "hold": {
-      "hold": 1348
+      "hold": 1140,
+      "rejected": 144,
+      "review": 64
     },
     "published": {
-      "hold": 103,
-      "published": 12809,
-      "rejected": 150,
-      "review": 177
+      "hold": 431,
+      "published": 11520,
+      "rejected": 685,
+      "review": 603
     }
   },
   "checks": {
     "lodging": {
-      "blocked": 77,
-      "hide": 29,
-      "ok": 1890,
-      "pending": 12591
+      "blocked": 754,
+      "hide": 77,
+      "ok": 3960,
+      "pending": 9796
     },
     "identity": {
-      "blocked": 77,
-      "hide": 20,
-      "ok": 1853,
-      "pending": 12499,
-      "review": 138
+      "blocked": 754,
+      "hide": 56,
+      "ok": 3854,
+      "pending": 9774,
+      "review": 149
     },
     "evidence": {
-      "hide": 314,
-      "ok": 1483,
-      "pending": 12591,
-      "review": 199
+      "hide": 1887,
+      "ok": 2136,
+      "pending": 9796,
+      "review": 768
     },
     "location": {
       "ok": 14538,
       "review": 49
     },
     "website": {
-      "blocked": 1115,
-      "hide": 100,
+      "blocked": 1113,
+      "hide": 102,
       "ok": 13372
     },
     "links": {
@@ -63,15 +65,15 @@
       "pending": 9671
     },
     "translations": {
-      "hide": 171,
-      "ok": 13088,
-      "pending": 1328
+      "hide": 159,
+      "ok": 12701,
+      "pending": 1727
     }
   },
-  "pending_any_hotels": 14283,
-  "fully_checked_hotels": 304,
-  "stage5_core_pending_hotels": 13894,
-  "live_open_reviews": 681,
+  "pending_any_hotels": 13199,
+  "fully_checked_hotels": 1388,
+  "stage5_core_pending_hotels": 11507,
+  "live_open_reviews": 1139,
   "photos_pending_hotels": 9671,
   "adjudications": {},
   "sites_total": 13276,
@@ -89,6 +91,15 @@
   "photos_total": 49351,
   "links_total": 38355,
   "recent_runs": [
+    {
+      "run_id": "judge-51146661422",
+      "job": "judge_merge",
+      "started_at": "2026-12-22T19:41:51Z",
+      "finished_at": "2026-12-22T19:41:51Z",
+      "expected": 2795,
+      "processed": 2795,
+      "status": "done"
+    },
     {
       "run_id": "enrich-51137939277-hash",
       "job": "translate_hash_check",
@@ -166,15 +177,6 @@
       "job": "photos_deterministic",
       "started_at": "2026-12-22T15:18:48Z",
       "finished_at": "2026-12-22T15:18:49Z",
-      "expected": 14587,
-      "processed": 14587,
-      "status": "done"
-    },
-    {
-      "run_id": "enrich-51093672050-links",
-      "job": "enrich_links",
-      "started_at": "2026-12-22T15:18:47Z",
-      "finished_at": "2026-12-22T15:18:47Z",
       "expected": 14587,
       "processed": 14587,
       "status": "done"
