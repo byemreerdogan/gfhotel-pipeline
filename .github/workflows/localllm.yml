@@ -76,7 +76,9 @@ jobs:
           RUNNER_MODE: "${{ inputs.runner || 'legacy' }}"
         run: |
           P=${{ inputs.parallel }}
-          docker run -d --name ll -p 8080:8080 -v /tmp:/models ghcr.io/ggml-org/llama.cpp:server -m /models/model.gguf -t $(nproc) -c $((P*3072)) --parallel $P --jinja --host 0.0.0.0 --port 8080
+          CTX_SLOT=3072
+          if [ "$RUNNER_MODE" = "gfcore_local_judge" ]; then CTX_SLOT=5120; fi
+          docker run -d --name ll -p 8080:8080 -v /tmp:/models ghcr.io/ggml-org/llama.cpp:server -m /models/model.gguf -t $(nproc) -c $((P*CTX_SLOT)) --parallel $P --jinja --host 0.0.0.0 --port 8080
           for i in $(seq 1 150); do curl -s 127.0.0.1:8080/health | grep -q ok && break; sleep 2; done; docker logs ll 2>&1 | tail -8
           if [ "$RUNNER_MODE" = "gfcore_local_judge" ]; then
             python3 -m gfcore.local_judge --in out/input.jsonl --out out/labels.jsonl --model local-${{ matrix.name }} --parallel $P --budget-min ${{ inputs.budget_min }} --shard ${{ matrix.shard }} --shards ${{ inputs.shards }}
