@@ -44,7 +44,7 @@ jobs:
       - run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq age zstd
-          pip install -q requests
+          pip install -q requests aiohttp selectolax pypdf
       - name: Execute master release task
         env:
           INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}"
