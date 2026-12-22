@@ -8,17 +8,19 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "master (Stage 5 resumable) or packet (legacy trial)"
+        description: "master (Stage 5 resumable) | packet | g14_probe | g14_exam_a"
         type: choice
         options:
           - master
           - packet
+          - g14_probe
+          - g14_exam_a
         default: "master"
       input_path:
-        description: "For mode=packet: path on origin/data"
+        description: "For mode=packet/g14_*: path on origin/data"
         default: ""
       output_path:
-        description: "For mode=packet: path on origin/data"
+        description: "For mode=packet/g14_*: path on origin/data"
         default: ""
       extra_recipient:
         description: "Optional ephemeral age1... public key for decrypting adjudication queue or packet output"
@@ -26,6 +28,12 @@ on:
       max_minutes:
         description: "Wall-clock budget (minutes)"
         default: "90"
+      primary_model:
+        description: "Optional override primary model (for G14 Path A)"
+        default: ""
+      primary_batch_size:
+        description: "Optional override primary batch size (1-10; 5 for G14 Path A)"
+        default: "10"
 
 permissions:
   contents: write
@@ -61,6 +69,8 @@ jobs:
           OUT_PATH: "${{ inputs.output_path }}"
           EXTRA_REC: "${{ inputs.extra_recipient }}"
           MAX_MIN: "${{ inputs.max_minutes || '90' }}"
+          PRIM_MODEL: "${{ inputs.primary_model }}"
+          PRIM_BS: "${{ inputs.primary_batch_size || '10' }}"
         run: |
           set -euo pipefail
           umask 077
@@ -82,7 +92,27 @@ jobs:
             REC_ARGS+=(-r "$EXTRA_REC")
           fi
 
-          if [ "$MODE" = "packet" ]; then
+          if [ "$MODE" = "g14_probe" ]; then
+            git fetch -q origin data:refs/remotes/origin/data
+            git show "origin/data:${IN_PATH}" | age -d -i "$WORK/in.key" | gunzip > "$WORK/p_in.jsonl"
+            rm -f "$WORK/in.key"
+            python3 -m gfcore.g14_probe --in "$WORK/p_in.jsonl" --out "$WORK/probe.json" --n-requests 20 --batch-size 5 ${PRIM_MODEL:+--model "$PRIM_MODEL"}
+            git clone -q --depth 1 -b data "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" /tmp/dd
+            mkdir -p "/tmp/dd/$(dirname "$OUT_PATH")"
+            cp "$WORK/probe.json" "/tmp/dd/${OUT_PATH}"
+            (
+              cd /tmp/dd
+              git config user.name "gf-bot" && git config user.email "gf-bot@users.noreply.github.com"
+              git add "$OUT_PATH"
+              if ! git diff --cached --quiet; then
+                git commit -qm "g14 probe run ${{ github.run_id }}"
+                for i in 1 2 3; do git pull -q --rebase origin data && git push -q origin data && break; sleep 5; done
+              fi
+            )
+            exit 0
+          fi
+
+          if [ "$MODE" = "packet" ] || [ "$MODE" = "g14_exam_a" ]; then
             git fetch -q origin data:refs/remotes/origin/data
             git show "origin/data:${IN_PATH}" | age -d -i "$WORK/in.key" | gunzip > "$WORK/j_in.jsonl"
             : > "$WORK/j_out.jsonl"
@@ -90,8 +120,15 @@ jobs:
               git show "origin/data:${OUT_PATH}" | age -d -i "$WORK/in.key" | gunzip > "$WORK/j_out.jsonl" || : > "$WORK/j_out.jsonl"
             fi
             rm -f "$WORK/in.key"
+            EXTRA_ARGS=()
+            if [ -n "$PRIM_MODEL" ]; then
+              EXTRA_ARGS+=(--primary-model "$PRIM_MODEL")
+            fi
+            if [ -n "$PRIM_BS" ]; then
+              EXTRA_ARGS+=(--primary-batch-size "$PRIM_BS")
+            fi
             set +e
-            python3 -m gfcore.judge --in "$WORK/j_in.jsonl" --out "$WORK/j_out.jsonl" --status-out "$WORK/j_status.json" --max-minutes "$MAX_MIN"
+            python3 -m gfcore.judge --in "$WORK/j_in.jsonl" --out "$WORK/j_out.jsonl" --status-out "$WORK/j_status.json" --max-minutes "$MAX_MIN" "${EXTRA_ARGS[@]}"
             RC=$?
             set -e
             if [ -s "$WORK/j_out.jsonl" ]; then
@@ -105,7 +142,7 @@ jobs:
                 git config user.name "gf-bot" && git config user.email "gf-bot@users.noreply.github.com"
                 git add -A
                 if ! git diff --cached --quiet; then
-                  git commit -qm "judge packet run ${{ github.run_id }} (rc=$RC)"
+                  git commit -qm "judge $MODE run ${{ github.run_id }} (rc=$RC)"
                   for i in 1 2 3; do git pull -q --rebase origin data && git push -q origin data && break; sleep 5; done
                 fi
               )

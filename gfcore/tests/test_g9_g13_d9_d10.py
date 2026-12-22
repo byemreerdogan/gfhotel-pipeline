@@ -182,3 +182,85 @@ def test_g9_daily_quota_on_one_model_keeps_other_running_and_defers_flagged(monk
     emitted_ids = {r["id"] for r in recs}
     assert emitted_ids == {"clean1", "clean2"}
     assert "flag1" not in emitted_ids
+
+
+def test_g14_gemma4_discovery_plain_fallback_and_path_a_routing(monkeypatch: pytest.MonkeyPatch) -> None:
+    import gfcore.g14_probe as gp
+
+    class _Resp:
+        def __init__(self, status_code: int, text: str, data: dict[str, Any] | None = None) -> None:
+            self.status_code = status_code
+            self.text = text
+            self._data = data or {}
+
+        def json(self) -> dict[str, Any]:
+            return self._data
+
+    def _fake_get(url: str, timeout: int = 30) -> _Resp:
+        return _Resp(
+            200,
+            "",
+            {
+                "models": [
+                    {"name": "models/gemini-3.5-flash-lite", "supportedGenerationMethods": ["generateContent"]},
+                    {"name": "models/gemma-4-12b-it", "supportedGenerationMethods": ["generateContent"]},
+                    {"name": "models/gemma-4-31b-it", "supportedGenerationMethods": ["generateContent"]},
+                    {"name": "models/gemma-4-31b-pt", "supportedGenerationMethods": ["generateContent"]},
+                    {"name": "models/gemma-3-27b-it", "supportedGenerationMethods": ["generateContent"]},
+                ]
+            },
+        )
+
+    monkeypatch.setattr(gp.requests, "get", _fake_get)
+    found = gp.discover_gemma4_models("dummy")
+    assert found == ["gemma-4-31b-it", "gemma-4-31b-pt", "gemma-4-12b-it"]
+
+    # Gemma HTTP 400 rejecting systemInstruction -> caches plain-text mode, strips thought block, parses JSON array!
+    jmod._GEMMA_PLAIN_MODELS.clear()
+    seen_bodies: list[dict[str, Any]] = []
+
+    def _fake_post(url: str, params: Any = None, json: dict[str, Any] | None = None, timeout: int = 120) -> _Resp:
+        seen_bodies.append(json or {})
+        if len(seen_bodies) == 1:
+            return _Resp(400, "Developer instruction is not enabled for models/gemma-4-31b-it")
+        txt = '<|thought|>checking<|/thought|>[{"id":"h1","is_lodging":"yes"}]'
+        return _Resp(200, "", {"candidates": [{"content": {"parts": [{"text": txt}]}}]})
+
+    monkeypatch.setattr(jmod.requests, "post", _fake_post)
+    parsed, st = _call_model_json("gemma-4-31b-it", "dummy", "### id=h1", backoff_base=0.0)
+    assert st == "ok" and parsed == [{"id": "h1", "is_lodging": "yes"}]
+    assert "systemInstruction" in seen_bodies[0]
+    assert "systemInstruction" not in seen_bodies[1]
+    assert "gemma-4-31b-it" in jmod._GEMMA_PLAIN_MODELS
+
+    # Path A routing: primary=gemma-4-31b-it (batch <= 5), flagged second opinion=gemini-3.5-flash-lite
+    clk = _FakeClock()
+    seen_calls: list[tuple[str, int]] = []
+
+    def _fake_call(model: str, api_key: str, prompt: str, backoff_base: float = 2.0) -> tuple[Any, str]:
+        import re
+
+        ids = re.findall(r"### id=([^\n]+)", prompt)
+        seen_calls.append((model, len(ids)))
+        return [_ok_verdict(i) for i in ids], "ok"
+
+    monkeypatch.setattr(jmod, "_call_model_json", _fake_call)
+    pool = JudgePool(
+        "dummy",
+        ["gemma-4-31b-it", "gemini-3.5-flash-lite"],
+        call_gap=0.0,
+        preferred_primary="gemma-4-31b-it",
+        clock=clk.now,
+        sleep_fn=clk.sleep,
+    )
+    items = [_make_item(f"p{i}", flagged=(i == 0)) for i in range(7)]
+    recs, st2 = judge_items(items, pool, primary_batch_size=5, max_seconds=600.0)
+    assert st2 == "done" and len(recs) == 7
+    assert seen_calls[0] == ("gemma-4-31b-it", 5)
+    assert seen_calls[1] == ("gemma-4-31b-it", 2)
+    assert seen_calls[2] == ("gemini-3.5-flash-lite", 1)
+    r0 = next(r for r in recs if r["id"] == "p0")
+    assert r0["primary_model"] == "gemma-4-31b-it"
+    assert r0["second_model"] == "gemini-3.5-flash-lite"
+    jmod._GEMMA_PLAIN_MODELS.clear()
+
