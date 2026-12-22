@@ -1,0 +1,201 @@
+name: scan
+# Unified Stage 5 polite 20-shard scanner (A1-A11, §4.2).
+# Public repo hygiene: shards and outputs are age-encrypted on temporary Release `scan-run-<run_id>`.
+# Single `merge` writer updates `master-latest.sqlite.zst.age` + `stage5_packets.jsonl.zst.age` on Release `master-db`.
+on:
+  workflow_dispatch:
+    inputs:
+      max_pages:
+        description: "Max pages per site"
+        default: "12"
+      max_pdfs:
+        description: "Max PDFs per site"
+        default: "3"
+      concurrency:
+        description: "Concurrent sites per runner"
+        default: "12"
+
+permissions:
+  contents: write
+
+env:
+  AGE_RECIPIENT: age1g76m28pwsjp5xmsnnyj3hkvhxu3y2tr3v23ma3g82ztksx7try3sn273wp
+  INPUT_RECIPIENT: age1782zp6juna96rv3cluxt5m66mtmsgaghhstnf86786lecld7vqyq253m2a
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: master
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq age zstd
+          pip install -q aiohttp selectolax requests pypdf zstandard
+      - name: Export 20 encrypted scan shards
+        env:
+          INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}"
+        run: |
+          set -euo pipefail
+          umask 077
+          WORK=/tmp/gf_prep
+          mkdir -p "$WORK/shards" "$WORK/enc"
+          trap 'rm -rf "$WORK"' EXIT
+          printf '%s\n' "$INPUT_AGE_KEY" > "$WORK/in.key"
+
+          gh release download master-db -R "${{ github.repository }}" -D "$WORK" -p "master-latest.sqlite.zst.age"
+          age -d -i "$WORK/in.key" "$WORK/master-latest.sqlite.zst.age" | zstd -q -d -o "$WORK/master.sqlite"
+          python3 -m gfcore.master export-scan-shards --master "$WORK/master.sqlite" --out-dir "$WORK/shards" --shards 20
+
+          TAG="scan-run-${{ github.run_id }}"
+          gh release create "$TAG" -R "${{ github.repository }}" --title "Scan shards ($TAG)" --notes "Temporary encrypted scan shards (auto-deleted after merge)."
+          for f in "$WORK"/shards/shard_*.jsonl; do
+            bn=$(basename "$f")
+            gzip -c "$f" | age -r "$AGE_RECIPIENT" -r "$INPUT_RECIPIENT" -o "$WORK/enc/${bn}.gz.age"
+          done
+          gh release upload "$TAG" -R "${{ github.repository }}" "$WORK"/enc/shard_*.jsonl.gz.age --clobber
+
+  scan:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["00", "01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq age zstd
+          pip install -q aiohttp selectolax requests pypdf zstandard
+      - name: Scan shard ${{ matrix.shard }}
+        env:
+          INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}"
+          SHARD: "${{ matrix.shard }}"
+          MAX_PAGES: "${{ inputs.max_pages }}"
+          MAX_PDFS: "${{ inputs.max_pdfs }}"
+          CONC: "${{ inputs.concurrency }}"
+        run: |
+          set -euo pipefail
+          umask 077
+          WORK=/tmp/gf_sc
+          mkdir -p "$WORK"
+          trap 'rm -rf "$WORK"' EXIT
+          printf '%s\n' "$INPUT_AGE_KEY" > "$WORK/in.key"
+
+          TAG="scan-run-${{ github.run_id }}"
+          gh release download "$TAG" -R "${{ github.repository }}" -D "$WORK" -p "shard_${SHARD}.jsonl.gz.age"
+          age -d -i "$WORK/in.key" "$WORK/shard_${SHARD}.jsonl.gz.age" | gunzip > "$WORK/in.jsonl"
+          rm -f "$WORK/in.key"
+
+          python3 -m gfcore.scan_shard \
+            --in "$WORK/in.jsonl" \
+            --out "$WORK/out_${SHARD}.jsonl.zst" \
+            --summary "$WORK/sum_${SHARD}.json" \
+            --concurrency "$CONC" \
+            --max-pages "$MAX_PAGES" \
+            --max-pdfs "$MAX_PDFS"
+
+          age -r "$AGE_RECIPIENT" -r "$INPUT_RECIPIENT" "$WORK/out_${SHARD}.jsonl.zst" > "$WORK/out_${SHARD}.jsonl.zst.age"
+          for i in 1 2 3 4; do
+            gh release upload "$TAG" -R "${{ github.repository }}" "$WORK/out_${SHARD}.jsonl.zst.age" "$WORK/sum_${SHARD}.json" --clobber && break
+            sleep $((i * 5))
+          done
+
+  merge:
+    needs: scan
+    if: always() && needs.prepare.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    concurrency:
+      group: master
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq age zstd
+          pip install -q requests zstandard
+      - name: Merge scan shards into master.sqlite
+        env:
+          INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}"
+        run: |
+          set -euo pipefail
+          umask 077
+          WORK=/tmp/gf_mrg
+          mkdir -p "$WORK/out"
+          trap 'rm -rf "$WORK" /tmp/dd' EXIT
+          printf '%s\n' "$INPUT_AGE_KEY" > "$WORK/in.key"
+
+          TAG="scan-run-${{ github.run_id }}"
+          gh release download "$TAG" -R "${{ github.repository }}" -D "$WORK/out" -p "out_*.jsonl.zst.age" || true
+          COUNT=$(ls -1 "$WORK"/out/out_*.jsonl.zst.age 2>/dev/null | wc -l)
+          echo "[merge] downloaded_shards=$COUNT/20"
+          if [ "$COUNT" -lt 18 ]; then
+            echo "FATAL: too many missing shards ($COUNT/20)" >&2
+            exit 1
+          fi
+
+          for f in $(ls -1 "$WORK"/out/out_*.jsonl.zst.age | sort); do
+            age -d -i "$WORK/in.key" "$f" | zstd -q -d -c
+          done | zstd -q -T0 -6 -o "$WORK/stage5_packets.jsonl.zst"
+
+          gh release download master-db -R "${{ github.repository }}" -D "$WORK" -p "master-latest.sqlite.zst.age"
+          age -d -i "$WORK/in.key" "$WORK/master-latest.sqlite.zst.age" | zstd -q -d -o "$WORK/master.sqlite"
+
+          python3 -m gfcore.master merge-scan \
+            --master "$WORK/master.sqlite" \
+            --in-zst "$WORK/stage5_packets.jsonl.zst" \
+            --pack-file "stage5_packets.jsonl.zst.age" \
+            --run-id "scan-${{ github.run_id }}"
+
+          python3 -m gfcore.status --master "$WORK/master.sqlite" --out-json "$WORK/status.json" --out-md "$WORK/status.md"
+
+          zstd -q -T0 -6 "$WORK/master.sqlite" -o "$WORK/master.sqlite.zst"
+          age -r "$AGE_RECIPIENT" -r "$INPUT_RECIPIENT" "$WORK/master.sqlite.zst" > "$WORK/master-latest.sqlite.zst.age"
+          age -r "$AGE_RECIPIENT" -r "$INPUT_RECIPIENT" "$WORK/stage5_packets.jsonl.zst" > "$WORK/stage5_packets.jsonl.zst.age"
+          TS=$(date -u +%Y%m%dT%H%M%SZ)
+          cp "$WORK/master-latest.sqlite.zst.age" "$WORK/master-${TS}.sqlite.zst.age"
+
+          gh release upload master-db -R "${{ github.repository }}" \
+            "$WORK/master-latest.sqlite.zst.age" \
+            "$WORK/master-${TS}.sqlite.zst.age" \
+            "$WORK/stage5_packets.jsonl.zst.age" \
+            --clobber
+
+          OLD_ASSETS=$(gh release view master-db -R "${{ github.repository }}" --json assets -q '.assets[].name' | grep -E '^master-[0-9]{8}T[0-9]{6}Z\.sqlite\.zst\.age$' | sort | head -n -10 || true)
+          for a in $OLD_ASSETS; do
+            gh release delete-asset master-db "$a" -R "${{ github.repository }}" -y || true
+          done
+
+          # Clean up temporary shard release
+          gh release delete "$TAG" -R "${{ github.repository }}" --cleanup-tag -y || true
+
+          # Commit strictly numeric status to origin/data
+          git clone -q --depth 1 -b data "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" /tmp/dd
+          mkdir -p /tmp/dd/master
+          cp "$WORK/status.json" /tmp/dd/master/status.json
+          cp "$WORK/status.md" /tmp/dd/master/status.md
+          (
+            cd /tmp/dd
+            git config user.name "gf-bot" && git config user.email "gf-bot@users.noreply.github.com"
+            git add master/status.json master/status.md
+            if ! git diff --cached --quiet; then
+              git commit -qm "scan merge run ${{ github.run_id }} (shards=$COUNT)"
+              for i in 1 2 3; do git pull -q --rebase origin data && git push -q origin data && break; sleep 5; done
+            fi
+          )

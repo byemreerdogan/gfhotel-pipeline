@@ -1049,7 +1049,27 @@ def main() -> None:
             fo.flush()
 
         try:
-            new_recs, st = judge_items(items, pool, done_ids=done_ids, on_batch_done=_flush, max_seconds=args.max_minutes * 60.0)
+            WAVE_SIZE = 300
+            remaining = [it for it in items if str(it["id"]) not in done_ids]
+            deadline = time.monotonic() + args.max_minutes * 60.0
+            new_recs = []
+            st = "done"
+            if len(remaining) <= WAVE_SIZE:
+                new_recs, st = judge_items(remaining, pool, done_ids=done_ids, on_batch_done=_flush, max_seconds=max(1.0, deadline - time.monotonic()))
+            else:
+                for w_start in range(0, len(remaining), WAVE_SIZE):
+                    left_sec = deadline - time.monotonic()
+                    if left_sec <= 5.0:
+                        st = "time_budget"
+                        break
+                    wave = remaining[w_start : w_start + WAVE_SIZE]
+                    w_recs, w_st = judge_items(wave, pool, done_ids=done_ids, on_batch_done=_flush, max_seconds=left_sec)
+                    new_recs.extend(w_recs)
+                    for rr in w_recs:
+                        done_ids.add(str(rr["id"]))
+                    if w_st != "done":
+                        st = w_st
+                        break
         except ApiFatalError as ex:
             print(f"FATAL: {ex}", file=sys.stderr, flush=True)
             if args.status_out:

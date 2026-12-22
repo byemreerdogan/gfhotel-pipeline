@@ -1129,6 +1129,27 @@ def _cli() -> None:
     p_dec.add_argument("--in", dest="inp", required=True)
     p_dec.add_argument("--source", default="manual")
 
+    p_es = sub.add_parser("export-scan-shards")
+    p_es.add_argument("--master", required=True)
+    p_es.add_argument("--out-dir", required=True)
+    p_es.add_argument("--shards", type=int, default=20)
+
+    p_ms = sub.add_parser("merge-scan")
+    p_ms.add_argument("--master", required=True)
+    p_ms.add_argument("--in-zst", required=True)
+    p_ms.add_argument("--pack-file", default="stage5_packets.jsonl.zst.age")
+    p_ms.add_argument("--run-id", default="")
+
+    p_ej = sub.add_parser("export-judge-input")
+    p_ej.add_argument("--master", required=True)
+    p_ej.add_argument("--packets-zst", required=True)
+    p_ej.add_argument("--out", required=True)
+
+    p_mj = sub.add_parser("merge-judge")
+    p_mj.add_argument("--master", required=True)
+    p_mj.add_argument("--in", dest="inp", required=True)
+    p_mj.add_argument("--run-id", default="")
+
     args = ap.parse_args()
     if args.cmd == "import":
         res = import_live_d1(
@@ -1148,6 +1169,114 @@ def _cli() -> None:
         else:
             items = [json.loads(l) for l in raw.splitlines() if l.strip()]
         res = apply_human_decisions(args.master, items, source_file=args.source)
+        print(json.dumps(res), flush=True)
+    elif args.cmd == "export-scan-shards":
+        os.makedirs(args.out_dir, exist_ok=True)
+        conn = connect_master(args.master)
+        try:
+            rows = conn.execute(
+                """SELECT id, slug, name, city, country_code, website, badge, raw_assoc_json,
+                          evidence_url, quote, checked, baseline_state
+                   FROM hotels ORDER BY id"""
+            ).fetchall()
+        finally:
+            conn.close()
+        nshards = max(1, int(args.shards))
+        files = [open(os.path.join(args.out_dir, f"shard_{i:02d}.jsonl"), "w", encoding="utf-8") for i in range(nshards)]
+        try:
+            for idx, r in enumerate(rows):
+                assoc = _safe_json_loads(r["raw_assoc_json"], [])
+                obj = {
+                    "id": str(r["id"]),
+                    "slug": str(r["slug"] or ""),
+                    "name": str(r["name"] or ""),
+                    "city": str(r["city"] or ""),
+                    "country_code": str(r["country_code"] or ""),
+                    "website": str(r["website"] or ""),
+                    "badge": str(r["badge"] or ""),
+                    "assoc": assoc if isinstance(assoc, list) else [],
+                    "evidence_url": str(r["evidence_url"] or ""),
+                    "prior_quote": str(r["quote"] or ""),
+                    "prior_checked": str(r["checked"] or ""),
+                    "is_live_hotel": str(r["baseline_state"] or "") == "published",
+                }
+                files[idx % nshards].write(json.dumps(obj, ensure_ascii=False) + "\n")
+        finally:
+            for f in files:
+                f.close()
+        print(json.dumps({"total": len(rows), "shards": nshards}), flush=True)
+    elif args.cmd == "merge-scan":
+        import io
+        import zstandard
+
+        dctx = zstandard.ZstdDecompressor()
+        recs: list[dict[str, Any]] = []
+        with open(args.in_zst, "rb") as f, dctx.stream_reader(f, read_across_frames=True) as r:
+            for line in io.TextIOWrapper(r, encoding="utf-8"):
+                if line.strip():
+                    recs.append(json.loads(line))
+        res = merge_scan_results(args.master, recs, pack_file=args.pack_file, run_id=args.run_id)
+        print(json.dumps({"records": len(recs), **res}), flush=True)
+    elif args.cmd == "export-judge-input":
+        import io
+        import zstandard
+
+        conn = connect_master(args.master)
+        try:
+            pending_rows = conn.execute(
+                """SELECT h.id, h.slug, h.name, h.city, h.country_code, h.website, h.badge,
+                          h.raw_assoc_json, h.evidence_url, h.quote, h.checked, h.baseline_state, h.state
+                   FROM hotels h
+                   JOIN checks c ON c.hotel_id = h.id AND c.field = 'evidence'
+                   WHERE c.status = 'pending'
+                   ORDER BY CASE WHEN h.baseline_state='published' THEN 0 ELSE 1 END, h.id"""
+            ).fetchall()
+        finally:
+            conn.close()
+        pending_ids = {str(r["id"]) for r in pending_rows}
+        pkts_by_id: dict[str, dict[str, Any]] = {}
+        if os.path.exists(args.packets_zst):
+            dctx = zstandard.ZstdDecompressor()
+            with open(args.packets_zst, "rb") as f, dctx.stream_reader(f, read_across_frames=True) as r:
+                for line in io.TextIOWrapper(r, encoding="utf-8"):
+                    if not line.strip():
+                        continue
+                    obj = json.loads(line)
+                    oid = str(obj.get("id") or obj.get("site_key") or "")
+                    if oid in pending_ids:
+                        pkts_by_id[oid] = obj
+        os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+        with open(args.out, "w", encoding="utf-8") as fo:
+            for r in pending_rows:
+                hid = str(r["id"])
+                p = pkts_by_id.get(hid) or {}
+                assoc = _safe_json_loads(r["raw_assoc_json"], [])
+                item = {
+                    "id": hid,
+                    "slug": str(r["slug"] or ""),
+                    "cohort": "stage5_existing",
+                    "name": str(r["name"] or ""),
+                    "city": str(r["city"] or ""),
+                    "country_code": str(r["country_code"] or ""),
+                    "website": str(r["website"] or ""),
+                    "final_url": str(p.get("final_url") or ""),
+                    "badge": str(r["badge"] or ""),
+                    "assoc": assoc if isinstance(assoc, list) else [],
+                    "evidence_url": str(r["evidence_url"] or ""),
+                    "prior_quote": str(r["quote"] or ""),
+                    "prior_checked": str(r["checked"] or ""),
+                    "prior_decision": str(r["baseline_state"] or ""),
+                    "is_live_hotel": str(r["baseline_state"] or "") == "published",
+                    "fetch_status": str(p.get("fetch_status") or p.get("status") or ""),
+                    "packets": p.get("packets") or [],
+                    "site_addresses": p.get("site_addresses") or [],
+                    "site_identity": p.get("site_identity") or {},
+                }
+                fo.write(json.dumps(item, ensure_ascii=False) + "\n")
+        print(json.dumps({"pending_exported": len(pending_rows), "with_packets_record": len(pkts_by_id)}), flush=True)
+    elif args.cmd == "merge-judge":
+        recs = [json.loads(l) for l in open(args.inp, encoding="utf-8") if l.strip()]
+        res = merge_judge_results(args.master, recs, run_id=args.run_id)
         print(json.dumps(res), flush=True)
 
 

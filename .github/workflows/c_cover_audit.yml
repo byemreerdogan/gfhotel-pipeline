@@ -2,9 +2,8 @@ name: c-cover-audit
 # Reduced Section C (cover-only) + B-ek (items 1-4 & 6).
 # Daily cron resumes from encrypted progress on origin/data until c_covers/DONE exists.
 # Never modifies live site or D1. Fails loudly on non-quota API errors.
+# Daily cron disabled 2026-12-22: 3,274 completed cover audits imported into master.sqlite; Stage 5 enrich.yml takes over.
 on:
-  schedule:
-    - cron: "15 8 * * *"
   workflow_dispatch:
     inputs:
       mode:

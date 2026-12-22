@@ -1,58 +1,115 @@
-name: enrich-site
-# Site için: otelin kendi sitesinden fotoğraf (og:image + büyük görseller), şehir fotoğrafı (Wikipedia), alıntı çevirisi (Gemini).
-# Girdi şifreli (INPUT_AGE_KEY), çıktı şifreli (AGE_RECIPIENT) -> data dalı enrich/out/.
+name: enrich
+# Unified Stage 5 enrichment workflow (C1-C8, D1-D8, E1-E8, F1-F2, B13).
+# Daily cron (08:45 UTC = 11:45 TR) runs deterministic checks + resumable Vision cover audit + changed-only translations.
+# Public repo hygiene: master.sqlite stays age-encrypted on Release `master-db`; origin/data gets numeric JSON only.
 on:
-  push: { branches: [main], paths: ["enrich/trigger.txt", "enrich/translate.txt"] }
+  schedule:
+    - cron: "45 8 * * *"
   workflow_dispatch:
-permissions: { contents: write }
+    inputs:
+      scope:
+        description: "deterministic (zero Gemini quota) | all | photos_vision | translate"
+        type: choice
+        options:
+          - deterministic
+          - all
+          - photos_vision
+          - translate
+        default: "all"
+      max_minutes:
+        description: "Wall-clock budget per Gemini task (minutes)"
+        default: "35"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: master
+  cancel-in-progress: false
+
 env:
   AGE_RECIPIENT: age1g76m28pwsjp5xmsnnyj3hkvhxu3y2tr3v23ma3g82ztksx7try3sn273wp
   INPUT_RECIPIENT: age1782zp6juna96rv3cluxt5m66mtmsgaghhstnf86786lecld7vqyq253m2a
+  GH_TOKEN: ${{ github.token }}
+
 jobs:
-  images:
-    if: github.event_name != 'schedule' && !contains(github.event.head_commit.message, '[translate]')
+  enrich:
     runs-on: ubuntu-latest
     timeout-minutes: 120
-    strategy: { fail-fast: false, matrix: { shard: [0, 1, 2, 3, 4, 5] } }
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get install -y -qq age && pip install -q requests pillow
-      - env: { INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}" }
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq age zstd
+          pip install -q requests pillow numpy zstandard
+      - name: Run unified Stage 5 enrichment
+        env:
+          INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}"
+          GEMINI_API_KEY: "${{ secrets.GEMINI_API_KEY }}"
+          SCOPE: "${{ inputs.scope || 'all' }}"
+          MAX_MIN: "${{ inputs.max_minutes || '35' }}"
         run: |
-          echo "$INPUT_AGE_KEY" > /tmp/in.key
-          age -d -i /tmp/in.key enrich/hotels.jsonl.gz.age > /tmp/hotels.jsonl.gz
-          python3 pipeline/enrich.py images /tmp/hotels.jsonl.gz /tmp/img_${{ matrix.shard }}.jsonl ${{ matrix.shard }} 6
-      - uses: ./.github/actions/commit-data
-        with: { file: "/tmp/img_${{ matrix.shard }}.jsonl", dest: "enrich/out/img_${{ matrix.shard }}.jsonl.gz.age" }
-  cities:
-    if: github.event_name != 'schedule' && !contains(github.event.head_commit.message, '[translate]')
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: sudo apt-get install -y -qq age && pip install -q requests pillow
-      - env: { INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}" }
-        run: |
-          echo "$INPUT_AGE_KEY" > /tmp/in.key
-          age -d -i /tmp/in.key enrich/cities.jsonl.gz.age > /tmp/cities.jsonl.gz
-          python3 pipeline/enrich.py cities /tmp/cities.jsonl.gz /tmp/cities_out.jsonl
-      - uses: ./.github/actions/commit-data
-        with: { file: "/tmp/cities_out.jsonl", dest: "enrich/out/cities.jsonl.gz.age" }
-  translate:
-    runs-on: ubuntu-latest
-    timeout-minutes: 350
-    env: { TR_LANGS: "en,tr,de,fr,es,it,nl,pt,pl,ru,ar,sv,ja,zh", TR_BATCH: "20", TR_PREFIX: "tc" }
-    steps:
-      - uses: actions/checkout@v4
-      - run: sudo apt-get install -y -qq age && pip install -q requests pillow
-      - env: { INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}", GEMINI_API_KEY: "${{ secrets.GEMINI_API_KEY }}" }
-        run: |
-          echo "$INPUT_AGE_KEY" > /tmp/in.key
-          age -d -i /tmp/in.key enrich/ctx.jsonl.gz.age > /tmp/ctx.jsonl.gz
-          mkdir -p /tmp/done /tmp/tr
-          git fetch -q origin data --depth 1 && for f in $(git ls-tree --name-only origin/data enrich/out/ 2>/dev/null | grep '/tc_'); do
-            git show origin/data:$f > /tmp/x.age && age -d -i /tmp/in.key /tmp/x.age | gunzip > /tmp/done/$(basename $f .gz.age) || true; done
-          python3 pipeline/enrich.py translate /tmp/ctx.jsonl.gz /tmp/tr '/tmp/done/*.jsonl'
-          f=$(ls /tmp/tr/*.jsonl | head -1); cp "$f" /tmp/tr_out.jsonl
-          echo "dest=enrich/out/$(basename $f).gz.age" >> $GITHUB_ENV
-      - uses: ./.github/actions/commit-data
-        with: { file: "/tmp/tr_out.jsonl", dest: "${{ env.dest }}" }
+          set -euo pipefail
+          umask 077
+          WORK=/tmp/gf_enr
+          mkdir -p "$WORK"
+          trap 'rm -rf "$WORK" /tmp/dd' EXIT
+
+          printf '%s\n' "$INPUT_AGE_KEY" > "$WORK/in.key"
+          gh release download master-db -R "${{ github.repository }}" -D "$WORK" -p "master-latest.sqlite.zst.age"
+          age -d -i "$WORK/in.key" "$WORK/master-latest.sqlite.zst.age" | zstd -q -d -o "$WORK/master.sqlite"
+          rm -f "$WORK/in.key"
+
+          RUN_ID="enrich-${{ github.run_id }}"
+          if [ "$SCOPE" = "deterministic" ] || [ "$SCOPE" = "all" ]; then
+            echo "[enrich] places (C1-C8)"
+            python3 -m gfcore.places --master "$WORK/master.sqlite" --run-id "$RUN_ID-places"
+            echo "[enrich] links (D1-D8)"
+            python3 -m gfcore.links --master "$WORK/master.sqlite" --run-id "$RUN_ID-links"
+            echo "[enrich] assoc (B13)"
+            python3 -m gfcore.assoc --master "$WORK/master.sqlite" --run-id "$RUN_ID-assoc"
+            echo "[enrich] photos deterministic (E1-E8, keeps c_covers)"
+            python3 -m gfcore.photos --master "$WORK/master.sqlite" --deterministic --run-id "$RUN_ID"
+            echo "[enrich] translate hash check (F1)"
+            python3 -m gfcore.translate --master "$WORK/master.sqlite" --hash-check --run-id "$RUN_ID"
+          fi
+
+          if [ "$SCOPE" = "photos_vision" ] || [ "$SCOPE" = "all" ]; then
+            echo "[enrich] photos vision (resumable, quota_wait rc=0)"
+            python3 -m gfcore.photos --master "$WORK/master.sqlite" --vision --max-minutes "$MAX_MIN" --run-id "$RUN_ID"
+          fi
+
+          if [ "$SCOPE" = "translate" ] || [ "$SCOPE" = "all" ]; then
+            echo "[enrich] translate changed/missing quotes (F1-F2, quota_wait rc=0)"
+            python3 -m gfcore.translate --master "$WORK/master.sqlite" --translate --max-minutes "$MAX_MIN" --run-id "$RUN_ID"
+          fi
+
+          python3 -m gfcore.status --master "$WORK/master.sqlite" --out-json "$WORK/status.json" --out-md "$WORK/status.md"
+
+          zstd -q -T0 -6 "$WORK/master.sqlite" -o "$WORK/master.sqlite.zst"
+          age -r "$AGE_RECIPIENT" -r "$INPUT_RECIPIENT" "$WORK/master.sqlite.zst" > "$WORK/master-latest.sqlite.zst.age"
+          TS=$(date -u +%Y%m%dT%H%M%SZ)
+          cp "$WORK/master-latest.sqlite.zst.age" "$WORK/master-${TS}.sqlite.zst.age"
+          gh release upload master-db -R "${{ github.repository }}" "$WORK/master-latest.sqlite.zst.age" "$WORK/master-${TS}.sqlite.zst.age" --clobber
+
+          OLD_ASSETS=$(gh release view master-db -R "${{ github.repository }}" --json assets -q '.assets[].name' | grep -E '^master-[0-9]{8}T[0-9]{6}Z\.sqlite\.zst\.age$' | sort | head -n -10 || true)
+          for a in $OLD_ASSETS; do
+            gh release delete-asset master-db "$a" -R "${{ github.repository }}" -y || true
+          done
+
+          git clone -q --depth 1 -b data "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" /tmp/dd
+          mkdir -p /tmp/dd/master
+          cp "$WORK/status.json" /tmp/dd/master/status.json
+          cp "$WORK/status.md" /tmp/dd/master/status.md
+          (
+            cd /tmp/dd
+            git config user.name "gf-bot" && git config user.email "gf-bot@users.noreply.github.com"
+            git add master/status.json master/status.md
+            if ! git diff --cached --quiet; then
+              git commit -qm "enrich run ${{ github.run_id }} (scope=$SCOPE)"
+              for i in 1 2 3; do git pull -q --rebase origin data && git push -q origin data && break; sleep 5; done
+            fi
+          )

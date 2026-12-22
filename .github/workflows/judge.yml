@@ -1,17 +1,27 @@
 name: judge
-# Encrypted LLM decision runner for Stage 2 exam & Stage 3 trial (and future unified pipeline).
-# Public repo hygiene: inputs/outputs are age-encrypted on origin/data; logs print numeric counts ONLY.
+# Unified Stage 5 daily judge (mode=master) + §4.3 item 5 blind 1-by-1 adjudication + legacy packet mode.
+# Daily cron (08:05 UTC = 11:05 TR) resumes from master-latest.sqlite.zst.age until evidence.pending == 0.
+# Public repo hygiene: all inputs/outputs/queues are age-encrypted; logs & origin/data status are numeric ONLY.
 on:
+  schedule:
+    - cron: "5 8 * * *"
   workflow_dispatch:
     inputs:
+      mode:
+        description: "master (Stage 5 resumable) or packet (legacy trial)"
+        type: choice
+        options:
+          - master
+          - packet
+        default: "master"
       input_path:
-        description: "Path on origin/data (e.g. trial/stage2_exam_in.jsonl.gz.age)"
-        required: true
+        description: "For mode=packet: path on origin/data"
+        default: ""
       output_path:
-        description: "Path on origin/data (e.g. trial/stage2_exam_out.jsonl.gz.age)"
-        required: true
+        description: "For mode=packet: path on origin/data"
+        default: ""
       extra_recipient:
-        description: "Optional ephemeral age1... public key for decrypting trial output"
+        description: "Optional ephemeral age1... public key for decrypting adjudication queue or packet output"
         default: ""
       max_minutes:
         description: "Wall-clock budget (minutes)"
@@ -21,12 +31,13 @@ permissions:
   contents: write
 
 concurrency:
-  group: judge
+  group: master
   cancel-in-progress: false
 
 env:
   AGE_RECIPIENT: age1g76m28pwsjp5xmsnnyj3hkvhxu3y2tr3v23ma3g82ztksx7try3sn273wp
   INPUT_RECIPIENT: age1782zp6juna96rv3cluxt5m66mtmsgaghhstnf86786lecld7vqyq253m2a
+  GH_TOKEN: ${{ github.token }}
 
 jobs:
   judge:
@@ -39,19 +50,24 @@ jobs:
           python-version: "3.12"
       - run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq age
+          sudo apt-get install -y -qq age zstd
           pip install -q aiohttp selectolax requests pypdf zstandard
-      - name: Run gfcore.judge on encrypted packet
+      - name: Run gfcore.judge
         env:
           GEMINI_API_KEY: "${{ secrets.GEMINI_API_KEY }}"
           INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}"
+          MODE: "${{ inputs.mode || 'master' }}"
           IN_PATH: "${{ inputs.input_path }}"
           OUT_PATH: "${{ inputs.output_path }}"
           EXTRA_REC: "${{ inputs.extra_recipient }}"
-          MAX_MIN: "${{ inputs.max_minutes }}"
+          MAX_MIN: "${{ inputs.max_minutes || '90' }}"
         run: |
           set -euo pipefail
-          trap 'rm -f /tmp/in.key /tmp/j_in.jsonl /tmp/j_out.jsonl /tmp/j_status.json /tmp/j_out.age' EXIT
+          umask 077
+          WORK=/tmp/gf_jdg
+          mkdir -p "$WORK"
+          trap 'rm -rf "$WORK" /tmp/dd' EXIT
+
           if [ -z "$INPUT_AGE_KEY" ]; then
             echo "FATAL: INPUT_AGE_KEY missing" >&2
             exit 1
@@ -60,48 +76,142 @@ jobs:
             echo "FATAL: GEMINI_API_KEY missing" >&2
             exit 1
           fi
-
-          umask 077
-          printf '%s\n' "$INPUT_AGE_KEY" > /tmp/in.key
-          git fetch -q origin data:refs/remotes/origin/data
-          git show "origin/data:${IN_PATH}" | age -d -i /tmp/in.key | gunzip > /tmp/j_in.jsonl
-
-          : > /tmp/j_out.jsonl
-          if git cat-file -e "origin/data:${OUT_PATH}" 2>/dev/null; then
-            git show "origin/data:${OUT_PATH}" | age -d -i /tmp/in.key | gunzip > /tmp/j_out.jsonl || : > /tmp/j_out.jsonl
-          fi
-          rm -f /tmp/in.key
-
-          set +e
-          python3 -m gfcore.judge \
-            --in /tmp/j_in.jsonl \
-            --out /tmp/j_out.jsonl \
-            --status-out /tmp/j_status.json \
-            --max-minutes "$MAX_MIN"
-          RC=$?
-          set -e
-
+          printf '%s\n' "$INPUT_AGE_KEY" > "$WORK/in.key"
           REC_ARGS=(-r "$AGE_RECIPIENT" -r "$INPUT_RECIPIENT")
           if [ -n "$EXTRA_REC" ]; then
             REC_ARGS+=(-r "$EXTRA_REC")
           fi
-          if [ -s /tmp/j_out.jsonl ]; then
-            gzip -c /tmp/j_out.jsonl | age "${REC_ARGS[@]}" -o /tmp/j_out.age
-            rm -rf /tmp/dd
-            git clone -q --depth 1 -b data "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" /tmp/dd
-            mkdir -p "/tmp/dd/$(dirname "$OUT_PATH")"
-            cp /tmp/j_out.age "/tmp/dd/${OUT_PATH}"
-            if [ -f /tmp/j_status.json ]; then
-              cp /tmp/j_status.json "/tmp/dd/$(dirname "$OUT_PATH")/status_$(basename "$OUT_PATH" .jsonl.gz.age).json"
+
+          if [ "$MODE" = "packet" ]; then
+            git fetch -q origin data:refs/remotes/origin/data
+            git show "origin/data:${IN_PATH}" | age -d -i "$WORK/in.key" | gunzip > "$WORK/j_in.jsonl"
+            : > "$WORK/j_out.jsonl"
+            if git cat-file -e "origin/data:${OUT_PATH}" 2>/dev/null; then
+              git show "origin/data:${OUT_PATH}" | age -d -i "$WORK/in.key" | gunzip > "$WORK/j_out.jsonl" || : > "$WORK/j_out.jsonl"
             fi
-            cd /tmp/dd
-            git config user.name "gf-bot" && git config user.email "gf-bot@users.noreply.github.com"
-            git add -A
-            if ! git diff --cached --quiet; then
-              git commit -qm "judge run ${{ github.run_id }} (rc=$RC)"
-              for i in 1 2 3; do git pull -q --rebase origin data && git push -q origin data && break; sleep 5; done
+            rm -f "$WORK/in.key"
+            set +e
+            python3 -m gfcore.judge --in "$WORK/j_in.jsonl" --out "$WORK/j_out.jsonl" --status-out "$WORK/j_status.json" --max-minutes "$MAX_MIN"
+            RC=$?
+            set -e
+            if [ -s "$WORK/j_out.jsonl" ]; then
+              gzip -c "$WORK/j_out.jsonl" | age "${REC_ARGS[@]}" -o "$WORK/j_out.age"
+              git clone -q --depth 1 -b data "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" /tmp/dd
+              mkdir -p "/tmp/dd/$(dirname "$OUT_PATH")"
+              cp "$WORK/j_out.age" "/tmp/dd/${OUT_PATH}"
+              [ -f "$WORK/j_status.json" ] && cp "$WORK/j_status.json" "/tmp/dd/$(dirname "$OUT_PATH")/status_$(basename "$OUT_PATH" .jsonl.gz.age).json"
+              (
+                cd /tmp/dd
+                git config user.name "gf-bot" && git config user.email "gf-bot@users.noreply.github.com"
+                git add -A
+                if ! git diff --cached --quiet; then
+                  git commit -qm "judge packet run ${{ github.run_id }} (rc=$RC)"
+                  for i in 1 2 3; do git pull -q --rebase origin data && git push -q origin data && break; sleep 5; done
+                fi
+              )
+            fi
+            exit "$RC"
+          fi
+
+          # ---- mode=master (Stage 5 self-resuming free quota) ----
+          if ! gh release view master-db -R "${{ github.repository }}" --json assets -q '.assets[].name' | grep -qx 'stage5_packets.jsonl.zst.age'; then
+            echo "[judge] stage5_packets.jsonl.zst.age not ready yet; exiting cleanly."
+            exit 0
+          fi
+
+          gh release download master-db -R "${{ github.repository }}" -D "$WORK" \
+            -p "master-latest.sqlite.zst.age" \
+            -p "stage5_packets.jsonl.zst.age"
+          age -d -i "$WORK/in.key" "$WORK/master-latest.sqlite.zst.age" | zstd -q -d -o "$WORK/master.sqlite"
+          age -d -i "$WORK/in.key" "$WORK/stage5_packets.jsonl.zst.age" > "$WORK/stage5_packets.jsonl.zst"
+          rm -f "$WORK/in.key"
+
+          python3 -m gfcore.master export-judge-input \
+            --master "$WORK/master.sqlite" \
+            --packets-zst "$WORK/stage5_packets.jsonl.zst" \
+            --out "$WORK/j_in.jsonl"
+
+          PENDING=$(wc -l < "$WORK/j_in.jsonl")
+          echo "[judge] pending_evidence_hotels=$PENDING"
+
+          RC=0
+          if [ "$PENDING" -gt 0 ]; then
+            : > "$WORK/j_out.jsonl"
+            set +e
+            python3 -m gfcore.judge \
+              --in "$WORK/j_in.jsonl" \
+              --out "$WORK/j_out.jsonl" \
+              --status-out "$WORK/j_status.json" \
+              --max-minutes "$MAX_MIN"
+            RC=$?
+            set -e
+
+            if [ -s "$WORK/j_out.jsonl" ]; then
+              python3 -m gfcore.master merge-judge \
+                --master "$WORK/master.sqlite" \
+                --in "$WORK/j_out.jsonl" \
+                --run-id "judge-${{ github.run_id }}"
             fi
           fi
+
+          # Check remaining pending; once evidence judging completes (or if quota remains), run §4.3 item 5 blind 1-by-1 adjudication
+          python3 -m gfcore.status --master "$WORK/master.sqlite" --out-json "$WORK/status.json" --out-md "$WORK/status.md"
+          EV_REM=$(python3 -c "import json; d=json.load(open('$WORK/status.json')); print(d['checks']['evidence'].get('pending',0))")
+          echo "[judge] evidence_remaining=$EV_REM rc=$RC"
+
+          ADJ_READY=0
+          if [ "$RC" -eq 0 ] && [ "$EV_REM" -eq 0 ]; then
+            echo "[judge] Running §4.3 item 5 blind 1-by-1 distinct-model pass"
+            set +e
+            python3 -m gfcore.adjudicate \
+              --master "$WORK/master.sqlite" \
+              --packets "$WORK/stage5_packets.jsonl.zst" \
+              --out-queue "$WORK/adjudication_queue.jsonl" \
+              --out-agreed "$WORK/adjudication_agreed.jsonl" \
+              --max-minutes 25
+            ADJ_RC=$?
+            set -e
+            if [ -s "$WORK/adjudication_queue.jsonl" ]; then
+              gzip -c "$WORK/adjudication_queue.jsonl" | age "${REC_ARGS[@]}" -o "$WORK/adjudication_queue.jsonl.gz.age"
+              ADJ_READY=1
+            fi
+            if [ -s "$WORK/adjudication_agreed.jsonl" ]; then
+              gzip -c "$WORK/adjudication_agreed.jsonl" | age "${REC_ARGS[@]}" -o "$WORK/adjudication_agreed.jsonl.gz.age"
+              gh release upload master-db -R "${{ github.repository }}" "$WORK/adjudication_agreed.jsonl.gz.age" --clobber || true
+            fi
+            echo "[judge] adjudication_rc=$ADJ_RC queue_ready=$ADJ_READY"
+          fi
+
+          # Save updated master.sqlite back to Release master-db
+          zstd -q -T0 -6 "$WORK/master.sqlite" -o "$WORK/master.sqlite.zst"
+          age -r "$AGE_RECIPIENT" -r "$INPUT_RECIPIENT" "$WORK/master.sqlite.zst" > "$WORK/master-latest.sqlite.zst.age"
+          TS=$(date -u +%Y%m%dT%H%M%SZ)
+          cp "$WORK/master-latest.sqlite.zst.age" "$WORK/master-${TS}.sqlite.zst.age"
+          gh release upload master-db -R "${{ github.repository }}" "$WORK/master-latest.sqlite.zst.age" "$WORK/master-${TS}.sqlite.zst.age" --clobber
+
+          OLD_ASSETS=$(gh release view master-db -R "${{ github.repository }}" --json assets -q '.assets[].name' | grep -E '^master-[0-9]{8}T[0-9]{6}Z\.sqlite\.zst\.age$' | sort | head -n -10 || true)
+          for a in $OLD_ASSETS; do
+            gh release delete-asset master-db "$a" -R "${{ github.repository }}" -y || true
+          done
+
+          # Commit strictly numeric status (+ encrypted adjudication queue if ready) to origin/data
+          git clone -q --depth 1 -b data "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" /tmp/dd
+          mkdir -p /tmp/dd/master
+          cp "$WORK/status.json" /tmp/dd/master/status.json
+          cp "$WORK/status.md" /tmp/dd/master/status.md
+          [ -f "$WORK/j_status.json" ] && cp "$WORK/j_status.json" /tmp/dd/master/last_judge_status.json
+          if [ "$ADJ_READY" -eq 1 ]; then
+            cp "$WORK/adjudication_queue.jsonl.gz.age" /tmp/dd/master/adjudication_queue.jsonl.gz.age
+          fi
+          (
+            cd /tmp/dd
+            git config user.name "gf-bot" && git config user.email "gf-bot@users.noreply.github.com"
+            git add master/status.json master/status.md master/last_judge_status.json master/adjudication_queue.jsonl.gz.age 2>/dev/null || git add master/
+            if ! git diff --cached --quiet; then
+              git commit -qm "judge master run ${{ github.run_id }} (rem=$EV_REM rc=$RC)"
+              for i in 1 2 3; do git pull -q --rebase origin data && git push -q origin data && break; sleep 5; done
+            fi
+          )
 
           if [ "$RC" -ne 0 ]; then
             exit "$RC"
