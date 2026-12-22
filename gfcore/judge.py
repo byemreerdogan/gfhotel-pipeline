@@ -59,6 +59,11 @@ DAILY_QUOTA_RE = re.compile(
     r"(PerDay|GenerateRequestsPerDay|requests\s+per\s+day|daily\s+quota|quota\s+exceeded.*day)",
     re.I,
 )
+MINUTE_QUOTA_RE = re.compile(
+    r"(?:PerMinute|per_minute|RequestsPerMinute|TokensPerMinute|\bRPM\b|\bTPM\b)",
+    re.I,
+)
+_GEMMA_PLAIN_MODELS: set[str] = set()
 MAX_BATCH_SIZE = 10
 SECOND_BATCH_SIZE = 5
 OK_EVIDENCE_TYPES = frozenset({"official_statement", "menu_items", "certification"})
@@ -166,7 +171,15 @@ class ApiFatalError(RuntimeError):
 
 
 class DailyQuotaError(RuntimeError):
-    """All models exhausted daily quota or suffered transient outages (exits rc=0 quota_wait)."""
+    """All eligible models exhausted daily quota (exits rc=0 quota_wait)."""
+
+
+class ModelCooldownWait(RuntimeError):
+    """All eligible non-dead models are currently cooling down after transient errors."""
+
+    def __init__(self, wait_seconds: float, message: str = "") -> None:
+        self.wait_seconds = float(wait_seconds)
+        super().__init__(message or f"Eligible models cooling down ({wait_seconds:.1f}s)")
 
 
 def _is_daily_quota_text(txt: str) -> bool:
@@ -176,7 +189,35 @@ def _is_daily_quota_text(txt: str) -> bool:
     return ("per_day" in low) or ("perday" in low) or ("requestsperday" in low)
 
 
-def _probe_models(api_key: str) -> tuple[list[str], str]:
+def _is_minute_quota_text(txt: str) -> bool:
+    return bool(MINUTE_QUOTA_RE.search(txt or ""))
+
+
+def _is_gemma_unsupported_param_text(txt: str) -> bool:
+    low = (txt or "").lower()
+    return any(
+        tok in low
+        for tok in (
+            "developer instruction",
+            "systeminstruction",
+            "system instruction",
+            "json mode",
+            "responsemimetype",
+            "responseschema",
+            "response_schema",
+            "response_mime_type",
+        )
+    )
+
+
+def _strip_thought_blocks(txt: str) -> str:
+    cleaned = re.sub(r"<\|thought\|>.*?<\|/thought\|>", "", txt, flags=re.S | re.I)
+    cleaned = re.sub(r"<thought>.*?</thought>", "", cleaned, flags=re.S | re.I)
+    return cleaned.strip()
+
+
+def _probe_models_ex(api_key: str) -> tuple[list[str], list[str], str]:
+    """Return (alive_models, transient_models, status). Transient models join on initial cooldown (G9)."""
     if not api_key:
         raise ApiFatalError("GEMINI_API_KEY is missing")
     names: list[str] = []
@@ -215,34 +256,46 @@ def _probe_models(api_key: str) -> tuple[list[str], str]:
 
     alive: list[str] = []
     quota: list[str] = []
-    transient: list[str] = []
+    transient_names: list[str] = []
+    transient_tags: list[str] = []
     fatal: list[str] = []
     for nm in candidates:
         body = {"contents": [{"parts": [{"text": "ok"}]}], "generationConfig": {"maxOutputTokens": 4}}
         try:
             rr = requests.post(GEMINI_API.format(m=nm), params={"key": api_key}, json=body, timeout=25)
         except Exception as ex:
-            transient.append(f"{nm}:EXC:{str(ex)[:60]}")
+            transient_names.append(nm)
+            transient_tags.append(f"{nm}:EXC:{str(ex)[:60]}")
             continue
         if rr.status_code == 200:
             alive.append(nm)
         elif rr.status_code == 429:
-            if _is_daily_quota_text(rr.text) or "RESOURCE_EXHAUSTED" in rr.text:
+            if _is_daily_quota_text(rr.text):
+                quota.append(nm)
+            elif _is_minute_quota_text(rr.text):
+                alive.append(nm)
+            elif "RESOURCE_EXHAUSTED" in rr.text:
                 quota.append(nm)
             else:
                 alive.append(nm)
         elif rr.status_code == 404:
             continue
         elif rr.status_code in (500, 502, 503, 504):
-            transient.append(f"{nm}:HTTP_{rr.status_code}")
+            transient_names.append(nm)
+            transient_tags.append(f"{nm}:HTTP_{rr.status_code}")
         else:
             fatal.append(f"{nm}:HTTP_{rr.status_code}:{rr.text[:100]}")
 
     if alive:
-        return alive, "ok"
-    if (quota or transient) and not fatal:
-        return [], "daily_quota"
-    raise ApiFatalError(f"No usable Gemini models. quota={quota} transient={transient} fatal={fatal}")
+        return alive, transient_names, "ok"
+    if (quota or transient_tags) and not fatal:
+        return [], [], "daily_quota"
+    raise ApiFatalError(f"No usable Gemini models. quota={quota} transient={transient_tags} fatal={fatal}")
+
+
+def _probe_models(api_key: str) -> tuple[list[str], str]:
+    alive, _transient, st = _probe_models_ex(api_key)
+    return alive, st
 
 
 def _call_model_json(
@@ -252,16 +305,33 @@ def _call_model_json(
     *,
     backoff_base: float = 2.0,
 ) -> tuple[Any, str]:
-    body = {
-        "systemInstruction": {"parts": [{"text": JUDGE_SYS_PROMPT}]},
-        "contents": [{"role": "user", "parts": [{"text": user_text}]}],
-        "generationConfig": {
-            "temperature": 0,
-            "responseMimeType": "application/json",
-            "responseSchema": JUDGE_SCHEMA,
-        },
-    }
+    use_plain = model in _GEMMA_PLAIN_MODELS
+
+    def _build_body(plain: bool) -> dict[str, Any]:
+        if plain:
+            combined = (
+                f"{JUDGE_SYS_PROMPT}\n\n"
+                "IMPORTANT: Return ONLY a valid JSON array matching the required fields "
+                "(no markdown commentary, no extra keys).\n\n"
+                f"{user_text}"
+            )
+            return {
+                "contents": [{"role": "user", "parts": [{"text": combined}]}],
+                "generationConfig": {"temperature": 0},
+            }
+        return {
+            "systemInstruction": {"parts": [{"text": JUDGE_SYS_PROMPT}]},
+            "contents": [{"role": "user", "parts": [{"text": user_text}]}],
+            "generationConfig": {
+                "temperature": 0,
+                "responseMimeType": "application/json",
+                "responseSchema": JUDGE_SCHEMA,
+            },
+        }
+
+    body = _build_body(use_plain)
     last_status = ""
+    plain_retried = False
     for attempt in range(5):
         try:
             r = requests.post(GEMINI_API.format(m=model), params={"key": api_key}, json=body, timeout=120)
@@ -276,6 +346,7 @@ def _call_model_json(
             try:
                 parts = r.json()["candidates"][0]["content"]["parts"]
                 txt = "".join(p.get("text", "") for p in parts if not p.get("thought")).strip()
+                txt = _strip_thought_blocks(txt)
                 m = re.search(r"(\[.*\])", txt, re.S)
                 parsed = json.loads(m.group(1) if m else txt)
                 return parsed, "ok"
@@ -285,13 +356,22 @@ def _call_model_json(
         if r.status_code == 429:
             if _is_daily_quota_text(r.text):
                 return None, "DAILY_QUOTA"
+            if _is_minute_quota_text(r.text):
+                last_status = "HTTP_429_RPM"
+                if attempt < 4:
+                    md = re.search(r'"retryDelay":\s*"(\d+)', r.text)
+                    wait = min(60.0, (float(md.group(1)) + 2.0) if md else backoff_base * (2 ** attempt))
+                    time.sleep(wait)
+                    continue
+                return None, "TRANSIENT:HTTP_429_RPM"
+            md = re.search(r'"retryDelay":\s*"(\d+)', r.text)
+            has_short_delay = bool(md and float(md.group(1)) <= 120.0)
             last_status = f"HTTP_429:{r.text[:100]}"
             if attempt < 4:
-                md = re.search(r'"retryDelay":\s*"(\d+)', r.text)
                 wait = min(60.0, (float(md.group(1)) + 2.0) if md else backoff_base * (2 ** attempt))
                 time.sleep(wait)
                 continue
-            if "RESOURCE_EXHAUSTED" in r.text or "quota" in r.text.lower():
+            if "RESOURCE_EXHAUSTED" in r.text and not has_short_delay:
                 return None, "DAILY_QUOTA"
             return None, f"TRANSIENT:{last_status}"
 
@@ -301,6 +381,14 @@ def _call_model_json(
                 time.sleep(min(60.0, backoff_base * (2 ** attempt)))
                 continue
             return None, f"TRANSIENT:{last_status}"
+
+        if r.status_code == 400 and model.lower().startswith("gemma") and not use_plain and not plain_retried:
+            if _is_gemma_unsupported_param_text(r.text):
+                _GEMMA_PLAIN_MODELS.add(model)
+                use_plain = True
+                plain_retried = True
+                body = _build_body(True)
+                continue
 
         if r.status_code in (400, 401, 403):
             return None, f"FATAL_HTTP_{r.status_code}:{r.text[:120]}"
@@ -312,30 +400,101 @@ def _call_model_json(
 
 
 class JudgePool:
-    """Manages primary and distinct second-opinion free-tier Gemini models."""
+    """Manages primary and distinct second-opinion free-tier models with G9 transient cooldown."""
 
-    def __init__(self, api_key: str, models: list[str], call_gap: float = 2.0) -> None:
+    def __init__(
+        self,
+        api_key: str,
+        models: list[str],
+        call_gap: float = 2.0,
+        *,
+        cooldown_schedule: tuple[float, ...] = (120.0, 300.0, 600.0),
+        initial_cooldown: list[str] | None = None,
+        clock: Any = time.monotonic,
+        sleep_fn: Any = time.sleep,
+        preferred_primary: str = "",
+    ) -> None:
         self.api_key = api_key
         self.models = list(models)
         self.dead: set[str] = set()
         self.drop_reasons: list[str] = []
+        self.transient_events: list[str] = []
+        self.transient_strikes: dict[str, int] = {}
+        self.cooldown_until: dict[str, float] = {}
+        self.cooldown_schedule = tuple(cooldown_schedule) if cooldown_schedule else (120.0, 300.0, 600.0)
+        self.clock = clock
+        self.sleep_fn = sleep_fn
         self.call_gap = call_gap
+        self.preferred_primary = preferred_primary.strip()
         self._last = 0.0
 
+        now = self.clock()
+        for nm in initial_cooldown or []:
+            if nm and nm not in self.models:
+                self.models.append(nm)
+            if nm:
+                self.transient_strikes[nm] = 1
+                self.cooldown_until[nm] = now + self.cooldown_schedule[0]
+                self.transient_events.append(f"{nm}:PROBE_TRANSIENT")
+
+    def record_success(self, model: str) -> None:
+        self.transient_strikes[model] = 0
+        self.cooldown_until.pop(model, None)
+
+    def record_transient(self, model: str, reason: str) -> float:
+        strikes = self.transient_strikes.get(model, 0) + 1
+        self.transient_strikes[model] = strikes
+        idx = min(strikes - 1, len(self.cooldown_schedule) - 1)
+        delay = float(self.cooldown_schedule[idx])
+        self.cooldown_until[model] = self.clock() + delay
+        self.transient_events.append(f"{model}:{reason}")
+        return delay
+
+    def record_daily_dead(self, model: str, reason: str) -> None:
+        self.dead.add(model)
+        self.cooldown_until.pop(model, None)
+        self.drop_reasons.append(f"{model}:{reason}")
+
+    def next_ready_wait(self, exclude: str = "") -> float | None:
+        """Return 0.0 if an eligible model is ready now, seconds until earliest recovery, or None if all dead."""
+        eligible = [m for m in self.models if m not in self.dead and m != exclude]
+        if not eligible:
+            return None
+        now = self.clock()
+        waits = [max(0.0, self.cooldown_until.get(m, 0.0) - now) for m in eligible]
+        return min(waits)
+
     def _pick_model(self, exclude: str = "") -> str | None:
-        # Prefer lite first for primary, distinct model (preferring non-lite or another lite) for second opinion.
-        cands = [m for m in self.models if m not in self.dead and m != exclude]
+        now = self.clock()
+        cands = [
+            m for m in self.models
+            if m not in self.dead and m != exclude and self.cooldown_until.get(m, 0.0) <= now
+        ]
         if not cands:
             return None
         if exclude:
-            # Prefer a different tier (e.g. flash over flash-lite) for genuine model diversity.
-            diff_tier = [m for m in cands if ("lite" in m) != ("lite" in exclude)]
+            # Prefer a different model family/tier for genuine second-opinion diversity.
+            diff_tier = [
+                m for m in cands
+                if (("gemma" in m.lower()) != ("gemma" in exclude.lower()))
+                or (("lite" in m.lower()) != ("lite" in exclude.lower()))
+            ]
             return diff_tier[0] if diff_tier else cands[0]
-        lites = [m for m in cands if "lite" in m]
+        if self.preferred_primary and self.preferred_primary in cands:
+            return self.preferred_primary
+        lites = [m for m in cands if "lite" in m.lower()]
         return lites[0] if lites else cands[0]
 
-    def call_batch(self, items: list[dict[str, Any]], *, max_size: int = MAX_BATCH_SIZE, exclude_model: str = "") -> tuple[dict[str, dict[str, Any]], str]:
-        """Validate batch size <= max_size and strict 1-to-1 ID integrity (B9)."""
+    def call_batch(
+        self,
+        items: list[dict[str, Any]],
+        *,
+        max_size: int = MAX_BATCH_SIZE,
+        exclude_model: str = "",
+        deadline: float | None = None,
+        allow_wait: bool = True,
+    ) -> tuple[dict[str, dict[str, Any]], str]:
+        """Validate batch size <= max_size and strict 1-to-1 ID integrity (B9) with G9 transient cooldown."""
         if len(items) > max_size:
             raise ValueError(f"Batch size {len(items)} exceeds limit {max_size}")
         expected_ids = [str(it["id"]) for it in items]
@@ -344,28 +503,38 @@ class JudgePool:
         while True:
             model = self._pick_model(exclude=exclude_model)
             if not model:
-                if exclude_model and len([m for m in self.models if m not in self.dead]) == 1:
-                    # Only one model left alive: second-opinion cannot run right now -> pause cleanly or mark review.
-                    raise DailyQuotaError(f"No distinct second model available ({self.drop_reasons})")
-                raise DailyQuotaError(f"All Gemini models unavailable ({self.drop_reasons})")
+                wait_sec = self.next_ready_wait(exclude=exclude_model)
+                if wait_sec is None:
+                    if exclude_model and len([m for m in self.models if m not in self.dead]) >= 1:
+                        raise DailyQuotaError(f"No distinct second model available ({self.drop_reasons})")
+                    raise DailyQuotaError(f"All Gemini models unavailable ({self.drop_reasons})")
+                if not allow_wait:
+                    raise ModelCooldownWait(wait_sec)
+                if deadline is not None and (self.clock() + wait_sec) >= deadline:
+                    raise ModelCooldownWait(wait_sec, f"Cooldown {wait_sec:.1f}s exceeds deadline")
+                if wait_sec > 0:
+                    self.sleep_fn(wait_sec)
+                continue
 
-            wait = self.call_gap - (time.monotonic() - self._last)
+            wait = self.call_gap - (self.clock() - self._last)
             if wait > 0:
-                time.sleep(wait)
+                self.sleep_fn(wait)
 
             parsed, st = _call_model_json(model, self.api_key, prompt)
-            self._last = time.monotonic()
+            self._last = self.clock()
 
             if st.startswith("FATAL_HTTP_"):
                 raise ApiFatalError(f"Fatal Gemini API error: {model}:{st}")
-            if st == "DAILY_QUOTA" or st.startswith("TRANSIENT:") or st.startswith("HTTP_404"):
-                self.dead.add(model)
-                self.drop_reasons.append(f"{model}:{st}")
+            if st == "DAILY_QUOTA" or st.startswith("HTTP_404"):
+                self.record_daily_dead(model, st)
+                continue
+            if st.startswith("TRANSIENT:"):
+                self.record_transient(model, st)
                 continue
             if st != "ok" or not isinstance(parsed, list):
-                # Retry once on malformed JSON; if still bad, mark batch invalid.
                 raise RuntimeError(f"Invalid batch response from {model}: {st}")
 
+            self.record_success(model)
             by_id: dict[str, dict[str, Any]] = {}
             valid_integrity = True
             for obj in parsed:
@@ -548,16 +717,38 @@ def _call_batch_with_split(
     *,
     max_size: int,
     exclude_model: str = "",
+    deadline: float | None = None,
+    allow_wait: bool = True,
 ) -> tuple[dict[str, dict[str, Any]], str]:
     """Try batch; on ID-mismatch/invalid-JSON split once down to single items (B9)."""
     try:
-        return pool.call_batch(batch, max_size=max_size, exclude_model=exclude_model)
+        return pool.call_batch(
+            batch,
+            max_size=max_size,
+            exclude_model=exclude_model,
+            deadline=deadline,
+            allow_wait=allow_wait,
+        )
+    except (DailyQuotaError, ModelCooldownWait, ApiFatalError):
+        raise
     except (ValueError, RuntimeError):
         if len(batch) <= 1:
             raise
         mid = len(batch) // 2
-        left, m1 = pool.call_batch(batch[:mid], max_size=max_size, exclude_model=exclude_model)
-        right, m2 = pool.call_batch(batch[mid:], max_size=max_size, exclude_model=exclude_model)
+        left, m1 = pool.call_batch(
+            batch[:mid],
+            max_size=max_size,
+            exclude_model=exclude_model,
+            deadline=deadline,
+            allow_wait=allow_wait,
+        )
+        right, m2 = pool.call_batch(
+            batch[mid:],
+            max_size=max_size,
+            exclude_model=exclude_model,
+            deadline=deadline,
+            allow_wait=allow_wait,
+        )
         left.update(right)
         return left, m1 if m1 == m2 else f"{m1}+{m2}"
 
@@ -611,9 +802,12 @@ def judge_items(
     done_ids: set[str] | None = None,
     on_batch_done: Any = None,
     max_seconds: float = 7200.0,
+    primary_batch_size: int = MAX_BATCH_SIZE,
 ) -> tuple[list[dict[str, Any]], str]:
     """Run full Stage-2 decision pipeline: rules -> B13 assoc bypass -> primary(<=10) -> flagged second(<=5) -> ground."""
-    t0 = time.monotonic()
+    t0 = pool.clock()
+    deadline = t0 + max_seconds
+    primary_bs = max(1, min(MAX_BATCH_SIZE, int(primary_batch_size)))
     done = set(done_ids or set())
     results: list[dict[str, Any]] = []
     llm_queue: list[tuple[dict[str, Any], list[EvidencePacket], list[str], dict[str, Any]]] = []
@@ -793,18 +987,122 @@ def judge_items(
     if not llm_queue:
         return results, "done"
 
-    # Primary pass (batch <= 10, B9)
-    flagged_for_second: list[tuple[dict[str, Any], list[EvidencePacket], list[str], dict[str, Any], str]] = []
+    # Primary pass (batch <= primary_bs, B9) with opportunistic distinct second-opinion flushes (G9)
+    flagged_by_pm: dict[str, list[tuple[dict[str, Any], list[EvidencePacket], list[str], dict[str, Any], str]]] = {}
+    second_opinion_deferred = False
     status = "done"
 
+    def _run_second_batch(
+        chunk: list[tuple[dict[str, Any], list[EvidencePacket], list[str], dict[str, Any], str]],
+        pm: str,
+        *,
+        allow_wait: bool,
+    ) -> None:
+        payload = [_payload_row(it, pkts) for it, pkts, _, _, _ in chunk]
+        s_by_id, sec_model = _call_batch_with_split(
+            pool,
+            payload,
+            max_size=SECOND_BATCH_SIZE,
+            exclude_model=pm,
+            deadline=deadline,
+            allow_wait=allow_wait,
+        )
+        for it, pkts, all_flags, p_res, prim_model in chunk:
+            iid = str(it["id"])
+            s_res = s_by_id[iid]
+            p_cls, p_reasons = _classify_llm_verdict(p_res)
+            s_cls, s_reasons = _classify_llm_verdict(s_res)
+            ground = _apply_grounding(p_res if p_cls == "publish_candidate" else s_res, pkts)
+            meta = _structured_meta(p_res)
+            cap_codes: list[str] = []
+
+            if ground["not_suitable_celiac"]:
+                final_dec = "rejected"
+                cap_codes = ["not_suitable_celiac"]
+            elif p_cls == "publish_candidate" and s_cls == "publish_candidate":
+                locked_flags = sorted(NON_OVERRIDABLE_REVIEW_FLAGS & set(all_flags))
+                if not ground["quote_verbatim"]:
+                    final_dec = "review"
+                    cap_codes = ["quote_not_verbatim"]
+                elif not ground["quote_has_kw"]:
+                    final_dec = "review"
+                    cap_codes = ["quote_missing_kw"]
+                elif not ground["quote_complete"]:
+                    final_dec = "review"
+                    cap_codes = ["incomplete_quote"]
+                elif locked_flags:
+                    # B17 & B20: nearby_or_local_heading and country_mismatch CANNOT be overridden.
+                    final_dec = "review"
+                    cap_codes = locked_flags
+                else:
+                    gate_codes = _apply_b24_b25_gate(it, pkts, ground["quote"], "primary+second")
+                    if gate_codes:
+                        # B24 & B25: non-overridable code gate after both models agree
+                        final_dec = "review"
+                        cap_codes = gate_codes
+                    elif "external_domain" in all_flags:
+                        hname_low = str(it.get("name") or "").strip().lower()
+                        hay_parts: list[str] = []
+                        for p in pkts:
+                            hay_parts.append(p.paragraph)
+                            hay_parts.append(p.heading_path)
+                            hay_parts.append(p.page_url)
+                            if p.page_title.strip().lower() != hname_low:
+                                hay_parts.append(p.page_title)
+                        hay = " ".join(hay_parts).lower()
+                        _ext_generic = {
+                            "strandhotel", "meer", "grand", "park", "city", "beach", "royal",
+                            "palace", "central", "plaza", "hotel", "inn", "resort", "spa",
+                            "the", "and", "am", "von", "der", "des",
+                        }
+                        c_toks = [t for t in re.findall(r"[a-z0-9\u00c0-\u024f]{3,}", str(it.get("city") or "").lower())]
+                        c_set = set(c_toks)
+                        h_toks = [
+                            t for t in re.findall(r"[a-z0-9\u00c0-\u024f]{3,}", hname_low)
+                            if t not in _ext_generic and t not in c_set
+                        ]
+                        name_ok = bool(h_toks) and any(t in hay for t in h_toks)
+                        city_ok = (not c_toks) or any(t in hay for t in c_toks)
+                        final_dec = "published" if (name_ok and city_ok) else "review"
+                        if final_dec == "review":
+                            cap_codes = ["external_domain"]
+                    else:
+                        final_dec = "published"
+            elif p_cls == "rejected" and s_cls == "rejected":
+                final_dec = "rejected"
+                cap_codes = sorted(set(p_reasons) | set(s_reasons))
+            else:
+                final_dec = "review"
+                cap_codes = sorted(set(p_reasons) | set(s_reasons)) or ["model_disagreement"]
+
+            ev_pkt = _pick_evidence_packet(pkts, ground["quote"])
+            _emit({
+                "id": iid, "slug": it.get("slug", ""), "cohort": it.get("cohort", ""),
+                "decision": final_dec, "by": "primary+second", "primary_model": prim_model,
+                "second_model": sec_model, "flags": all_flags,
+                "reject_codes": cap_codes if final_dec != "published" else [],
+                "primary": p_res, "second": s_res, **meta,
+                "quote": ground["quote"], "quote_verbatim": ground["quote_verbatim"],
+                "quote_has_kw": ground["quote_has_kw"],
+                "cc": ground["cc"], "warning_quote": ground["warning_quote"],
+                "scope": ground["scope"], "scope_proof": ground["scope_proof"],
+                "evidence_url": ev_pkt.page_url if ev_pkt else "",
+                "checked": str(it.get("prior_checked") or "") if it.get("used_prior_blocked") else datetime.date.today().isoformat(),
+                "used_prior_blocked": bool(it.get("used_prior_blocked")),
+                "drop_website": (p_res.get("evidence_type") == "hacked_spam") or (s_res.get("evidence_type") == "hacked_spam"),
+                "reason": f"p={p_res.get('reason','')[:120]} | s={s_res.get('reason','')[:120]}",
+            })
+
     try:
-        for i in range(0, len(llm_queue), MAX_BATCH_SIZE):
-            if (time.monotonic() - t0) >= max_seconds:
+        for i in range(0, len(llm_queue), primary_bs):
+            if pool.clock() >= deadline:
                 status = "time_budget"
                 break
-            chunk = llm_queue[i : i + MAX_BATCH_SIZE]
+            chunk = llm_queue[i : i + primary_bs]
             payload = [_payload_row(it, pkts) for it, pkts, _, _ in chunk]
-            by_id, prim_model = _call_batch_with_split(pool, payload, max_size=MAX_BATCH_SIZE)
+            by_id, prim_model = _call_batch_with_split(
+                pool, payload, max_size=primary_bs, deadline=deadline, allow_wait=True
+            )
 
             for it, pkts, pre_flags, extras in chunk:
                 iid = str(it["id"])
@@ -861,9 +1159,9 @@ def judge_items(
                     })
                     continue
 
-                # If flagged and primary did not give a clean rejection, queue for distinct second model (§4.3)
+                # If flagged and primary did not give a clean rejection, buffer for distinct second model (§4.3)
                 if all_flags and p_cls != "rejected":
-                    flagged_for_second.append((it, pkts, all_flags, p_res, prim_model))
+                    flagged_by_pm.setdefault(prim_model, []).append((it, pkts, all_flags, p_res, prim_model))
                     continue
 
                 out_by = "primary"
@@ -897,108 +1195,47 @@ def judge_items(
                     "reason": str(p_res.get("reason") or (",".join(out_codes))),
                 })
 
-        # Second opinion pass for flagged items (batch <= 5, distinct model!)
-        if status == "done" and flagged_for_second:
-            by_pm: dict[str, list[tuple[dict[str, Any], list[EvidencePacket], list[str], dict[str, Any], str]]] = {}
-            for row in flagged_for_second:
-                by_pm.setdefault(row[4], []).append(row)
+            # Opportunistically flush ready full second-opinion batches while both models are healthy
+            for pm, bucket in list(flagged_by_pm.items()):
+                while len(bucket) >= SECOND_BATCH_SIZE and pool.clock() < deadline:
+                    if pool.next_ready_wait(exclude=pm) != 0.0:
+                        break
+                    sec_chunk = bucket[:SECOND_BATCH_SIZE]
+                    try:
+                        _run_second_batch(sec_chunk, pm, allow_wait=False)
+                    except ModelCooldownWait:
+                        break
+                    except DailyQuotaError:
+                        second_opinion_deferred = True
+                        break
+                    del bucket[:SECOND_BATCH_SIZE]
 
-            for pm, group in by_pm.items():
-                for i in range(0, len(group), SECOND_BATCH_SIZE):
-                    if (time.monotonic() - t0) >= max_seconds:
+        # Drain remaining flagged items (waiting for transient cooldown recovery within deadline)
+        if status == "done":
+            for pm, bucket in list(flagged_by_pm.items()):
+                while bucket:
+                    if pool.clock() >= deadline:
                         status = "time_budget"
                         break
-                    chunk = group[i : i + SECOND_BATCH_SIZE]
-                    payload = [_payload_row(it, pkts) for it, pkts, _, _, _ in chunk]
-                    s_by_id, sec_model = _call_batch_with_split(
-                        pool, payload, max_size=SECOND_BATCH_SIZE, exclude_model=pm
-                    )
-                    for it, pkts, all_flags, p_res, prim_model in chunk:
-                        iid = str(it["id"])
-                        s_res = s_by_id[iid]
-                        p_cls, p_reasons = _classify_llm_verdict(p_res)
-                        s_cls, s_reasons = _classify_llm_verdict(s_res)
-                        ground = _apply_grounding(p_res if p_cls == "publish_candidate" else s_res, pkts)
-                        meta = _structured_meta(p_res)
-                        cap_codes: list[str] = []
-
-                        if ground["not_suitable_celiac"]:
-                            final_dec = "rejected"
-                            cap_codes = ["not_suitable_celiac"]
-                        elif p_cls == "publish_candidate" and s_cls == "publish_candidate":
-                            locked_flags = sorted(NON_OVERRIDABLE_REVIEW_FLAGS & set(all_flags))
-                            if not ground["quote_verbatim"]:
-                                final_dec = "review"
-                                cap_codes = ["quote_not_verbatim"]
-                            elif not ground["quote_has_kw"]:
-                                final_dec = "review"
-                                cap_codes = ["quote_missing_kw"]
-                            elif not ground["quote_complete"]:
-                                final_dec = "review"
-                                cap_codes = ["incomplete_quote"]
-                            elif locked_flags:
-                                # B17 & B20: nearby_or_local_heading and country_mismatch CANNOT be overridden.
-                                final_dec = "review"
-                                cap_codes = locked_flags
-                            else:
-                                gate_codes = _apply_b24_b25_gate(it, pkts, ground["quote"], "primary+second")
-                                if gate_codes:
-                                    # B24 & B25: non-overridable code gate after both models agree
-                                    final_dec = "review"
-                                    cap_codes = gate_codes
-                                elif "external_domain" in all_flags:
-                                    hname_low = str(it.get("name") or "").strip().lower()
-                                    hay_parts: list[str] = []
-                                    for p in pkts:
-                                        hay_parts.append(p.paragraph)
-                                        hay_parts.append(p.heading_path)
-                                        hay_parts.append(p.page_url)
-                                        if p.page_title.strip().lower() != hname_low:
-                                            hay_parts.append(p.page_title)
-                                    hay = " ".join(hay_parts).lower()
-                                    _ext_generic = {
-                                        "strandhotel", "meer", "grand", "park", "city", "beach", "royal",
-                                        "palace", "central", "plaza", "hotel", "inn", "resort", "spa",
-                                        "the", "and", "am", "von", "der", "des",
-                                    }
-                                    c_toks = [t for t in re.findall(r"[a-z0-9\u00c0-\u024f]{3,}", str(it.get("city") or "").lower())]
-                                    c_set = set(c_toks)
-                                    h_toks = [
-                                        t for t in re.findall(r"[a-z0-9\u00c0-\u024f]{3,}", hname_low)
-                                        if t not in _ext_generic and t not in c_set
-                                    ]
-                                    name_ok = bool(h_toks) and any(t in hay for t in h_toks)
-                                    city_ok = (not c_toks) or any(t in hay for t in c_toks)
-                                    final_dec = "published" if (name_ok and city_ok) else "review"
-                                    if final_dec == "review":
-                                        cap_codes = ["external_domain"]
-                                else:
-                                    final_dec = "published"
-                        elif p_cls == "rejected" and s_cls == "rejected":
-                            final_dec = "rejected"
-                            cap_codes = sorted(set(p_reasons) | set(s_reasons))
-                        else:
-                            final_dec = "review"
-                            cap_codes = sorted(set(p_reasons) | set(s_reasons)) or ["model_disagreement"]
-
-                        ev_pkt = _pick_evidence_packet(pkts, ground["quote"])
-                        _emit({
-                            "id": iid, "slug": it.get("slug", ""), "cohort": it.get("cohort", ""),
-                            "decision": final_dec, "by": "primary+second", "primary_model": prim_model,
-                            "second_model": sec_model, "flags": all_flags,
-                            "reject_codes": cap_codes if final_dec != "published" else [],
-                            "primary": p_res, "second": s_res, **meta,
-                            "quote": ground["quote"], "quote_verbatim": ground["quote_verbatim"],
-                            "quote_has_kw": ground["quote_has_kw"],
-                            "cc": ground["cc"], "warning_quote": ground["warning_quote"],
-                            "scope": ground["scope"], "scope_proof": ground["scope_proof"],
-                            "evidence_url": ev_pkt.page_url if ev_pkt else "",
-                            "checked": str(it.get("prior_checked") or "") if it.get("used_prior_blocked") else datetime.date.today().isoformat(),
-                            "used_prior_blocked": bool(it.get("used_prior_blocked")),
-                            "drop_website": (p_res.get("evidence_type") == "hacked_spam") or (s_res.get("evidence_type") == "hacked_spam"),
-                            "reason": f"p={p_res.get('reason','')[:120]} | s={s_res.get('reason','')[:120]}",
-                        })
+                    if pool.next_ready_wait(exclude=pm) is None:
+                        second_opinion_deferred = True
+                        break
+                    sec_chunk = bucket[:SECOND_BATCH_SIZE]
+                    try:
+                        _run_second_batch(sec_chunk, pm, allow_wait=True)
+                    except DailyQuotaError:
+                        second_opinion_deferred = True
+                        break
+                    del bucket[:len(sec_chunk)]
+                if status != "done":
+                    break
+    except ModelCooldownWait:
+        status = "time_budget"
     except DailyQuotaError:
+        status = "quota_wait"
+
+    if status == "done" and second_opinion_deferred and (len(pool.models) - len(pool.dead) < 2):
+        # Leave deferred flagged items un-emitted (pending in master.sqlite) and report quota_wait cleanly.
         status = "quota_wait"
 
     return results, status
@@ -1011,11 +1248,14 @@ def _read_jsonl(path: str) -> list[dict[str, Any]]:
 
 
 def main() -> None:
+    t_start = time.monotonic()
     ap = argparse.ArgumentParser()
     ap.add_argument("--in", dest="inp", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--status-out", default="")
     ap.add_argument("--max-minutes", type=float, default=120.0)
+    ap.add_argument("--primary-model", default="")
+    ap.add_argument("--primary-batch-size", type=int, default=MAX_BATCH_SIZE)
     args = ap.parse_args()
 
     items = _read_jsonl(args.inp)
@@ -1024,23 +1264,44 @@ def main() -> None:
         for r in _read_jsonl(args.out):
             done_ids.add(str(r["id"]))
 
-    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
-    try:
-        models, pst = _probe_models(api_key)
-    except ApiFatalError as ex:
-        print(f"FATAL: {ex}", file=sys.stderr, flush=True)
+    remaining = [it for it in items if str(it["id"]) not in done_ids]
+    if not remaining:
+        summary = {"status": "done", "total": len(items), "done": len(done_ids), "processed_now": 0}
         if args.status_out:
-            open(args.status_out, "w", encoding="utf-8").write(json.dumps({"status": "api_error", "error": str(ex)[:200]}) + "\n")
-        sys.exit(1)
-
-    if pst == "daily_quota":
-        summary = {"status": "quota_wait", "total": len(items), "done": len(done_ids)}
-        if args.status_out:
+            os.makedirs(os.path.dirname(os.path.abspath(args.status_out)), exist_ok=True)
             open(args.status_out, "w", encoding="utf-8").write(json.dumps(summary) + "\n")
         print(json.dumps(summary), flush=True)
         return
 
-    pool = JudgePool(api_key, models)
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    try:
+        models, transient_models, pst = _probe_models_ex(api_key)
+    except ApiFatalError as ex:
+        print(f"FATAL: {ex}", file=sys.stderr, flush=True)
+        if args.status_out:
+            os.makedirs(os.path.dirname(os.path.abspath(args.status_out)), exist_ok=True)
+            open(args.status_out, "w", encoding="utf-8").write(json.dumps({"status": "api_error", "error": str(ex)[:200]}) + "\n")
+        sys.exit(1)
+
+    pref_primary = args.primary_model.strip()
+    if pref_primary and pref_primary not in models and pref_primary not in transient_models:
+        models = [pref_primary] + models
+        pst = "ok"
+
+    if pst == "daily_quota":
+        summary = {"status": "quota_wait", "total": len(items), "done": len(done_ids), "processed_now": 0}
+        if args.status_out:
+            os.makedirs(os.path.dirname(os.path.abspath(args.status_out)), exist_ok=True)
+            open(args.status_out, "w", encoding="utf-8").write(json.dumps(summary) + "\n")
+        print(json.dumps(summary), flush=True)
+        return
+
+    pool = JudgePool(
+        api_key,
+        models,
+        initial_cooldown=transient_models,
+        preferred_primary=pref_primary,
+    )
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, "a", encoding="utf-8") as fo:
         def _flush(recs: list[dict[str, Any]]) -> None:
@@ -1050,12 +1311,16 @@ def main() -> None:
 
         try:
             WAVE_SIZE = 300
-            remaining = [it for it in items if str(it["id"]) not in done_ids]
             deadline = time.monotonic() + args.max_minutes * 60.0
             new_recs = []
             st = "done"
+            p_bs = max(1, min(MAX_BATCH_SIZE, int(args.primary_batch_size)))
             if len(remaining) <= WAVE_SIZE:
-                new_recs, st = judge_items(remaining, pool, done_ids=done_ids, on_batch_done=_flush, max_seconds=max(1.0, deadline - time.monotonic()))
+                new_recs, st = judge_items(
+                    remaining, pool, done_ids=done_ids, on_batch_done=_flush,
+                    max_seconds=max(1.0, deadline - time.monotonic()),
+                    primary_batch_size=p_bs,
+                )
             else:
                 for w_start in range(0, len(remaining), WAVE_SIZE):
                     left_sec = deadline - time.monotonic()
@@ -1063,7 +1328,10 @@ def main() -> None:
                         st = "time_budget"
                         break
                     wave = remaining[w_start : w_start + WAVE_SIZE]
-                    w_recs, w_st = judge_items(wave, pool, done_ids=done_ids, on_batch_done=_flush, max_seconds=left_sec)
+                    w_recs, w_st = judge_items(
+                        wave, pool, done_ids=done_ids, on_batch_done=_flush,
+                        max_seconds=left_sec, primary_batch_size=p_bs,
+                    )
                     new_recs.extend(w_recs)
                     for rr in w_recs:
                         done_ids.add(str(rr["id"]))
@@ -1073,6 +1341,7 @@ def main() -> None:
         except ApiFatalError as ex:
             print(f"FATAL: {ex}", file=sys.stderr, flush=True)
             if args.status_out:
+                os.makedirs(os.path.dirname(os.path.abspath(args.status_out)), exist_ok=True)
                 open(args.status_out, "w", encoding="utf-8").write(json.dumps({"status": "api_error", "error": str(ex)[:200]}) + "\n")
             sys.exit(1)
 
@@ -1091,26 +1360,32 @@ def main() -> None:
         tag = re.sub(r"[^A-Za-z0-9_]", "", parts[1])[:24]
         if len(parts) >= 3:
             sub = re.sub(r"[^A-Za-z0-9_]", "", parts[2])[:24]
-            if re.match(r"^(?:HTTP_\d{3}|EXC)$", sub):
+            if re.match(r"^(?:HTTP_\d{3}(?:_RPM)?|EXC)$", sub):
                 if sub == "EXC" and len(parts) >= 4:
                     exc = re.sub(r"[^A-Za-z0-9_]", "", parts[3])[:24]
                     return f"{model}:{tag}:{sub}:{exc}"
                 return f"{model}:{tag}:{sub}"
         return f"{model}:{tag}"
 
+    elapsed_sec = max(1.0, time.monotonic() - t_start)
     # Rule 0.7: numeric summary + model names/sanitized drop tags ONLY (never print hotel names/quotes/URLs in public logs!)
     summary = {
         "status": st,
         "total": len(items),
         "done": len(all_done),
         "processed_now": len(new_recs),
+        "elapsed_sec": round(elapsed_sec, 1),
+        "hotels_per_hour": round(len(new_recs) * 3600.0 / elapsed_sec, 1),
         "decisions": counts,
         "model_pool": pool.models,
         "models_alive": len(pool.models) - len(pool.dead),
         "models_dropped": len(pool.dead),
         "drop_codes": [_sanitize_drop_reason(r) for r in pool.drop_reasons],
+        "transient_cooldowns": len(pool.transient_events),
+        "transient_codes": [_sanitize_drop_reason(r) for r in pool.transient_events[-20:]],
     }
     if args.status_out:
+        os.makedirs(os.path.dirname(os.path.abspath(args.status_out)), exist_ok=True)
         open(args.status_out, "w", encoding="utf-8").write(json.dumps(summary) + "\n")
     print(json.dumps(summary), flush=True)
 

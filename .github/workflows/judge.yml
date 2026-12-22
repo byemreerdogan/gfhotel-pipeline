@@ -1,10 +1,10 @@
 name: judge
 # Unified Stage 5 daily judge (mode=master) + §4.3 item 5 blind 1-by-1 adjudication + legacy packet mode.
-# Daily cron (08:05 UTC = 11:05 TR) resumes from master-latest.sqlite.zst.age until evidence.pending == 0.
+# Every 2 hours 08:05-20:05 UTC (11:05-23:05 TR) resumes from master-latest.sqlite.zst.age until evidence.pending == 0.
 # Public repo hygiene: all inputs/outputs/queues are age-encrypted; logs & origin/data status are numeric ONLY.
 on:
   schedule:
-    - cron: "5 8 * * *"
+    - cron: "5 8,10,12,14,16,18,20 * * *"
   workflow_dispatch:
     inputs:
       mode:
@@ -31,7 +31,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: master
+  group: ${{ (inputs.mode || 'master') == 'master' && 'master' || format('judge-{0}', inputs.mode) }}
   cancel-in-progress: false
 
 env:
@@ -180,6 +180,26 @@ jobs:
               gh release upload master-db -R "${{ github.repository }}" "$WORK/adjudication_agreed.jsonl.gz.age" --clobber || true
             fi
             echo "[judge] adjudication_rc=$ADJ_RC queue_ready=$ADJ_READY"
+          fi
+
+          # Fast exit when nothing changed (no-quota or no-work run) — avoids re-uploading identical master DB (G9)
+          if [ ! -s "$WORK/j_out.jsonl" ] && [ "$ADJ_READY" -eq 0 ] && [ ! -s "$WORK/adjudication_agreed.jsonl" ]; then
+            echo "[judge] No master mutations; skipping snapshot upload (ev_rem=$EV_REM rc=$RC)"
+            if [ -f "$WORK/j_status.json" ]; then
+              git clone -q --depth 1 -b data "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" /tmp/dd
+              mkdir -p /tmp/dd/master
+              cp "$WORK/j_status.json" /tmp/dd/master/last_judge_status.json
+              (
+                cd /tmp/dd
+                git config user.name "gf-bot" && git config user.email "gf-bot@users.noreply.github.com"
+                git add master/last_judge_status.json
+                if ! git diff --cached --quiet; then
+                  git commit -qm "judge noop run ${{ github.run_id }} (rem=$EV_REM rc=$RC)"
+                  for i in 1 2 3; do git pull -q --rebase origin data && git push -q origin data && break; sleep 5; done
+                fi
+              )
+            fi
+            exit "$RC"
           fi
 
           # Save updated master.sqlite back to Release master-db
