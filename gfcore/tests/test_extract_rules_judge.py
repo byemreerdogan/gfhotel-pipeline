@@ -567,4 +567,93 @@ def test_stage2_v3_regressions_and_windowing(monkeypatch: pytest.MonkeyPatch) ->
     assert recs[0]["decision"] == "review" and "external_domain" in recs[0]["flags"]
 
 
+def test_stage2_v4_surviving_packets_and_remaining_traps(monkeypatch: pytest.MonkeyPatch) -> None:
+    import gfcore.judge as jmod
+
+    # 1. evaluate_pre_llm populates surviving_packets and judge_items sends ONLY surviving packets
+    tpl_pkt = _pkt(
+        "The hotel features a family-friendly restaurant serving international cuisine with gluten-free options.",
+        url="https://hotel-mix.example/",
+    )
+    ok_pkt = _pkt(
+        "We offer dedicated gluten-free breakfast rolls and bread on request.",
+        url="https://hotel-mix.example/breakfast",
+    )
+    dec, codes, _, extras = evaluate_pre_llm(
+        {"name": "Hotel Mix", "website": "https://hotel-mix.example/"},
+        [tpl_pkt, ok_pkt],
+    )
+    assert dec == "pass_to_llm" and not codes
+    assert len(extras["surviving_packets"]) == 1
+    assert extras["surviving_packets"][0].page_url == "https://hotel-mix.example/breakfast"
+
+    seen_prompts: list[str] = []
+
+    def fake_check(model: str, api_key: str, text: str, backoff_base: float = 2.0) -> tuple[Any, str]:
+        seen_prompts.append(text)
+        return [{
+            "id": "mix1", "is_lodging": "yes", "is_this_hotel": "yes", "offers_gf": "yes",
+            "evidence_type": "official_statement",
+            "quote": "We offer dedicated gluten-free breakfast rolls and bread on request.",
+            "warning_quote": "", "cross_contamination": "not_mentioned",
+            "scope": ["breakfast", "on_request"], "reason": "ok",
+        }], "ok"
+
+    monkeypatch.setattr(jmod, "_call_model_json", fake_check)
+    pool = JudgePool("dummy", ["gemini-3.5-flash-lite", "gemini-3.5-flash"], call_gap=0.0)
+    recs, st = judge_items(
+        [{
+            "id": "mix1", "slug": "hotel-mix", "name": "Hotel Mix", "city": "Rome",
+            "country_code": "IT", "website": "https://hotel-mix.example/",
+            "packets": [tpl_pkt.to_dict(), ok_pkt.to_dict()],
+        }],
+        pool,
+    )
+    assert st == "done" and recs[0]["decision"] == "published"
+    assert seen_prompts and "family-friendly restaurant serving international" not in seen_prompts[0]
+
+    # 2. Repurposed multi-hotel scraper directory path
+    dec, codes, _, _ = evaluate_pre_llm(
+        {"name": "Hotel Legenda", "website": "http://hotellegenda.pl/"},
+        [_pkt("Restaurant offers gluten-free dishes.", url="https://hotellegenda.pl/noclegi/gdansk/hotel-arkon-park-gdansk-destigo-hotels/1158")],
+    )
+    assert dec == "reject" and "blog_or_event_url" in codes
+
+    # 3. External partner pastry bar
+    dec, codes, _, _ = evaluate_pre_llm(
+        {"name": "Casa Rowe", "website": "http://www.casarowe.it/"},
+        [_pkt("We also have an agreement with a pastry bar that offers gluten-free, vegetarian, and lactose-free products.", url="https://www.casarowe.it/en/home")],
+    )
+    assert dec == "reject" and "external_partner_or_delivery" in codes
+
+    # 4. Local delivery chain + sibling locale copy dropped together
+    p_it = _pkt(
+        "Ottima catena locale con piatti italiani, tutti disponibili per la consegna in hotel. Opzioni senza glutine e lattosio.",
+        url="https://www.bestwestern.com/it_IT/book/hotels-in-seattle/hotel-nexus-bw-signature-collection/propertyCode.48191.html",
+    )
+    p_es = _pkt(
+        "Cadena local con amplia selección de platos italianos, todos ellos con servicio de habitaciones. Opciones de sin gluten.",
+        url="https://www.bestwestern.com/es_ES/book/hotels-in-seattle/hotel-nexus-bw-signature-collection/propertyCode.48191.html",
+    )
+    dec, codes, _, _ = evaluate_pre_llm(
+        {"name": "Hotel Nexus", "website": "https://www.bestwestern.com/en_US/book/hotels-in-seattle/hotel-nexus-bw-signature-collection/propertyCode.48191.html"},
+        [p_it, p_es],
+    )
+    assert dec == "reject" and "external_partner_or_delivery" in codes
+
+    # 5. Generic British breakfast culture & Polish etiquette articles
+    for txt, u in [
+        ("Vegetarian, vegan, gluten-free, and other dietary options can typically be provided if you mention them when booking.",
+         "https://woodbineguesthouse.co.uk/understanding-british-breakfast-culture-at-guest-houses/"),
+        ("Room service – niektóre hotele oferują możliwość zamówienia śniadania bezglutenowego.",
+         "https://zamekleba.pl/sniadanie-w-hotelu-jak-sie-ubrac-i-jakich-zasad-przestrzegac"),
+    ]:
+        dec, codes, _, _ = evaluate_pre_llm(
+            {"name": "Sample Hotel", "website": "https://sample.example/"},
+            [_pkt(txt, url=u)],
+        )
+        assert dec == "reject" and ({"blog_or_event_url", "generic_article"} & set(codes)), f"Missed {u}: {codes}"
+
+
+
 

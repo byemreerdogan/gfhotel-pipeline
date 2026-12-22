@@ -58,11 +58,11 @@ Answer THREE separate questions for each item:
      * pure negation ("Diet: No Gluten-free", "we do not offer gluten-free", "we do not have any gluten-free baked goods"),
      * beer/drinks/soft-drink UI filter labels only (e.g. "Fanta, Sprite, Coca-Cola", "mineral water", "Vegan Sugar free Lactose free Gluten free" applied to beverages -> offers_gf="no", evidence_type="beer_only"),
      * shampoo/cosmetics/pet food, unanswered FAQ questions, template/placeholder text, hacked/spam/parked pages,
-     * generic food-culture, wedding/banquet-planning blog articles, or past-tense one-off community event recaps (e.g. "was enjoyed by all") -> offers_gf="no", evidence_type="other_place".
+     * generic food-culture, wedding/banquet-planning blog articles, third-person generic hotel/etiquette articles (e.g. "some hotels offer", "can typically be provided"), or past-tense one-off community event recaps (e.g. "was enjoyed by all") -> offers_gf="no", evidence_type="other_place".
    - "no" for is_lodging when:
      * farm-park cafes, wildlife attractions, pub chains without confirmed hotel rooms, or care communities without confirmed traveller accommodation.
    - "no" for is_this_hotel when:
-     * supermarkets/mini-markets (e.g. "SUPER MARKET SPIROS ... Gluten Free products"), local delivery chains ("consegna in hotel", "delivery to the hotel"), external partner bars, or named local eateries (e.g. "Hugo's", "The Copper Pot", "Mott 32", third-person "They have..."),
+     * supermarkets/mini-markets (e.g. "SUPER MARKET SPIROS ... Gluten Free products"), external partner pastry bars ("agreement with a pastry bar"), local delivery chains ("consegna in hotel", "delivery to the hotel"), external partner bars, or named local eateries (e.g. "Hugo's", "The Copper Pot", "Mott 32", third-person "They have..."),
      * a different branch/city of a hotel group, or an unrelated agency/retreat/guide domain.
    - "unclear" if ambiguous or insufficient context.
    - IMPORTANT: If a hotel says "we are not a gluten-free kitchen / cannot guarantee zero cross-contamination / do not have a separate kitchen, HOWEVER we offer gluten-free bread/options or can adapt our dishes" (e.g. "non abbiamo una cucina separata, ma possiamo adattare i nostri piatti"), then offers_gf="yes" AND cross_contamination="warning_stated" AND warning_quote=<exact warning sentence>. (This is distinct from "we do not have a gluten-free menu, we can evaluate requests", which is offers_gf="no".)
@@ -519,7 +519,8 @@ def judge_items(
                 })
             continue
 
-        llm_queue.append((it, pkts, rule_flags, extras))
+        surviving_pkts = extras.get("surviving_packets") or pkts
+        llm_queue.append((it, surviving_pkts, rule_flags, extras))
 
     if not llm_queue:
         return results, "done"

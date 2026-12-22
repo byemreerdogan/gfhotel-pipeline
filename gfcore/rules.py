@@ -143,6 +143,25 @@ DISTANCE_EATERY_RE = re.compile(
 
 BLOG_DATE_URL_RE = re.compile(r"/\d{4}/\d{2}/", re.I)
 
+EXTERNAL_PARTNER_VENUE_RE = re.compile(
+    r"(?:agreement\s+with\s+a\s+(?:local\s+)?(?:pastry\s+)?(?:bar|caf[eé]|bakery|restaurant|pasticceria)|"
+    r"vereinbarung\s+mit\s+einer\s+(?:patisserie[\-\s]?)?(?:bar|b[äa]ckerei|caf[eé])|"
+    r"accordo\s+con\s+(?:un\s+bar|una\s+pasticceria|un\s+ristorante)|"
+    r"\bconsegna\s+in\s+hotel\b|\bdelivery\s+to\s+the\s+hotel\b|\bcatena\s+locale\b|\bcadena\s+local\b|\blocal\s+chain\b)",
+    re.I,
+)
+
+GENERIC_HOTEL_ARTICLE_RE = re.compile(
+    r"(?:\bcan\s+typically\s+be\s+provided\b|"
+    r"\bguest\s+houses?\s+(?:pride|usually|typically|often)\b|"
+    r"\bmost\s+hotels\s+(?:offer|provide|can)\b|"
+    r"\bsome\s+hotels\s+(?:offer|provide)\b|"
+    r"\bniekt[óo]re\s+hotele\s+oferuj|"
+    r"\bjak\s+si[ęe]\s+ubra[ćc]\b|"
+    r"\bzasad\s+przestrzega[ćc]\b)",
+    re.I,
+)
+
 HARD_NON_DINING_URL_RE = re.compile(
     r"(?:/(?:blog|blogs|post|posts|news|article|articles|recipes?|wedding\w*|matrimon\w*|hochzeit\w*|boda\w*|"
     r"catering|banquet|boardroom|conference|meeting|tagung|events?|upcoming-events?\w*|past-events?\w*|event-menus?|"
@@ -150,7 +169,9 @@ HARD_NON_DINING_URL_RE = re.compile(
     r"local-area|nearby|places-to-eat|compendium|insider-tips?|cuisine-guide|eat-and-drink-nearby|"
     r"health-retreat\w*)\b|"
     r"(?:^|[/\-_])(?:wesele|wesel\w*|bankiet\w*|mariage|bruiloft|upcoming-events?\w*|past-events?\w*|"
-    r"valentines?-day|community-meal|easter-monday|charity-dinner|fundraiser)\b|"
+    r"valentines?-day|community-meal|easter-monday|charity-dinner|fundraiser|"
+    r"understanding-[a-z0-9\-]+-culture|jak-sie-ubrac|zasad-przestrzegac|blog-menu|etiquette|what-to-wear)\b|"
+    r"/(?:noclegi|unterkunft|alojamiento|hebergement|alloggi)/[a-z0-9\-]+/[a-z0-9\-]+/\d+|"
     r"/post-|/events?-|/recommended-|/store/p\d+|/shop/product|"
     r"-guide(?:\.html|/|$)|/\d{3,}/[a-z0-9\-]{20,})",
     re.I,
@@ -649,12 +670,19 @@ def evaluate_pre_llm(
         return "no_evidence", [], [], extras
 
     # Evaluate each packet for deterministic traps; keep surviving packets.
+    def _norm_locale_path(url: str) -> str:
+        try:
+            pth = urllib.parse.urlparse(url).path.lower()
+        except Exception:
+            pth = (url or "").lower()
+        return re.sub(r"^/(?:[a-z]{2}(?:_[a-z]{2})?)/", "/", pth)
+
     surviving: list[EvidencePacket] = []
     saw_reasons: set[str] = set()
+    dropped_partner_paths: set[str] = set()
     for p in packets:
         txt = p.full_context_text()
         q = p.quote
-        url_path = ""
         try:
             url_path = urllib.parse.urlparse(p.page_url).path.lower()
         except Exception:
@@ -673,6 +701,17 @@ def evaluate_pre_llm(
         # E1: distance to external restaurant/eatery (incl. Arabic كم)
         if DISTANCE_EATERY_RE.search(txt):
             saw_reasons.add("nearby_distance")
+            continue
+
+        # E4: external partner pastry bar / local delivery chain (also drops sibling locale copies)
+        if EXTERNAL_PARTNER_VENUE_RE.search(txt):
+            saw_reasons.add("external_partner_or_delivery")
+            dropped_partner_paths.add(_norm_locale_path(p.page_url))
+            continue
+
+        # E5: generic third-person hotel/etiquette article
+        if GENERIC_HOTEL_ARTICLE_RE.search(txt):
+            saw_reasons.add("generic_article")
             continue
 
         # E2: blog / event / catering / guide / store URLs (never standalone proof!)
@@ -721,9 +760,13 @@ def evaluate_pre_llm(
 
         surviving.append(p)
 
+    if dropped_partner_paths:
+        surviving = [p for p in surviving if _norm_locale_path(p.page_url) not in dropped_partner_paths]
+
     if not surviving:
         return "reject", sorted(saw_reasons or {"no_valid_evidence"}), [], extras
 
     flags = collect_second_opinion_flags(hotel, surviving, site_record)
     extras["surviving_count"] = len(surviving)
+    extras["surviving_packets"] = surviving
     return "pass_to_llm", [], flags, extras
