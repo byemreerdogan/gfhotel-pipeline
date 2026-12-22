@@ -1,11 +1,11 @@
 {
-  "generated_at": "2026-12-22T15:18:50Z",
+  "generated_at": "2026-12-22T17:25:05Z",
   "total_hotels": 14587,
   "by_state": {
-    "hold": 1358,
-    "published": 13196,
-    "rejected": 15,
-    "review": 18
+    "hold": 1424,
+    "published": 12833,
+    "rejected": 152,
+    "review": 178
   },
   "by_baseline_state": {
     "hold": 1348,
@@ -16,31 +16,31 @@
       "hold": 1348
     },
     "published": {
-      "hold": 10,
-      "published": 13196,
-      "rejected": 15,
-      "review": 18
+      "hold": 76,
+      "published": 12833,
+      "rejected": 152,
+      "review": 178
     }
   },
   "checks": {
     "lodging": {
-      "blocked": 10,
-      "hide": 1,
-      "ok": 238,
-      "pending": 14338
+      "blocked": 77,
+      "hide": 29,
+      "ok": 1867,
+      "pending": 12614
     },
     "identity": {
-      "blocked": 10,
-      "hide": 1,
-      "ok": 232,
-      "pending": 14246,
-      "review": 98
+      "blocked": 77,
+      "hide": 20,
+      "ok": 1830,
+      "pending": 12522,
+      "review": 138
     },
     "evidence": {
-      "hide": 38,
-      "ok": 189,
-      "pending": 14338,
-      "review": 22
+      "hide": 290,
+      "ok": 1483,
+      "pending": 12614,
+      "review": 200
     },
     "location": {
       "ok": 14538,
@@ -62,13 +62,13 @@
       "pending": 9538
     },
     "translations": {
-      "hide": 175,
-      "ok": 14226,
-      "pending": 186
+      "hide": 171,
+      "ok": 13081,
+      "pending": 1335
     }
   },
-  "pending_any_hotels": 14544,
-  "fully_checked_hotels": 43,
+  "pending_any_hotels": 14290,
+  "fully_checked_hotels": 297,
   "sites_total": 13276,
   "site_statuses": {
     "blocked": 502,
@@ -84,6 +84,15 @@
   "photos_total": 49546,
   "links_total": 38355,
   "recent_runs": [
+    {
+      "run_id": "judge-51101663637",
+      "job": "judge_merge",
+      "started_at": "2026-12-22T17:25:04Z",
+      "finished_at": "2026-12-22T17:25:05Z",
+      "expected": 1724,
+      "processed": 1724,
+      "status": "done"
+    },
     {
       "run_id": "enrich-51093672050-hash",
       "job": "translate_hash_check",
@@ -163,15 +172,6 @@
       "finished_at": "2026-12-22T14:10:04Z",
       "expected": 758,
       "processed": 758,
-      "status": "done"
-    },
-    {
-      "run_id": "enrich-51078183481-links",
-      "job": "enrich_links",
-      "started_at": "2026-12-22T14:10:03Z",
-      "finished_at": "2026-12-22T14:10:04Z",
-      "expected": 14587,
-      "processed": 14587,
       "status": "done"
     }
   ]
