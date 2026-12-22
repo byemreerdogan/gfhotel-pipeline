@@ -44,7 +44,7 @@ jobs:
       - run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq age zstd
-          pip install -q requests pillow numpy zstandard
+          pip install -q aiohttp selectolax pypdf requests pillow numpy zstandard
       - name: Run unified Stage 5 enrichment
         env:
           INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}"
