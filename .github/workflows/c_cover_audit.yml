@@ -3,8 +3,9 @@ name: c-cover-audit
 # Daily cron resumes from encrypted progress on origin/data until c_covers/DONE exists.
 # Never modifies live site or D1. Fails loudly on non-quota API errors.
 on:
-  schedule:
-    - cron: "15 8 * * *"
+  # Temporarily paused during Stage 3 trial judge; restore immediately after Stage 3 report.
+  # schedule:
+  #   - cron: "15 8 * * *"
   workflow_dispatch:
     inputs:
       mode:

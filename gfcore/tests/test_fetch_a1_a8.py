@@ -418,3 +418,120 @@ def test_zone_of_ancestors_avoids_preview_and_body_false_reviews() -> None:
     assert by_snip["Our breakfast includes fresh gluten-free bread daily."] == "main"
     assert by_snip["We stayed here and loved the gluten-free toast."] == "review"
 
+
+def test_a9_div_span_br_accordion_and_full_text_invariant() -> None:
+    from gfcore.fetch import PageRecord, extract_hits_from_pages, parse_html_page
+    from gfcore.keywords import KW
+
+    # 1. Plain <div>, 2. <span>, 3. <div>...<br>...</div>, 4. <button>+<div hidden>, header-wrapped accordion, <details>
+    cases = {
+        "div": "<html><body><div class='outer'><div class='inner'>Dedicated gluten-free breakfast buffet daily.</div></div></body></html>",
+        "span": "<html><body><div>Notice: <span>we offer celiac-safe gluten-free bread</span> upon request.</div></body></html>",
+        "br": "<html><body><div class='info'>Welcome to our hotel.<br>Kitchen serves gluten-free pasta every evening.<br>Book early.</div></body></html>",
+        "btn_hidden": "<html><body><button aria-controls='gf-ans'>Do you serve gluten-free food?</button><div id='gf-ans' hidden>Yes, gluten-free rolls and cakes are available every morning.</div></body></html>",
+        "hdr_acc": "<html><body><h2><button aria-expanded='false'>Dietary needs?</button></h2><div class='panel'>Gluten-free meals are prepared on request.</div></body></html>",
+        "details": "<html><body><details><summary>Allergies?</summary>We prepare gluten-free dishes for celiac guests.</details></body></html>",
+    }
+    for name, html in cases.items():
+        _, _, _, _, blocks, clean_text, _ = parse_html_page(html, "https://hotel-example.com/")
+        assert KW.search(clean_text), f"{name}: KW missing from clean_text"
+        pg = PageRecord(url="https://hotel-example.com/", final_url="https://hotel-example.com/", http_status=200, outcome="ok", blocks=blocks, clean_text=clean_text)
+        hits = extract_hits_from_pages([pg], country_code="US")
+        assert hits, f"{name}: invariant broken (KW in clean_text but hits empty!)"
+
+    # Verify zero nested duplication & accordion question+answer kept together in faq zone.
+    _, _, _, _, acc_blocks, _, _ = parse_html_page(cases["btn_hidden"], "https://hotel-example.com/")
+    assert len(acc_blocks) == 1
+    assert acc_blocks[0]["tag"] == "accordion"
+    assert acc_blocks[0]["zone"] == "faq"
+    assert "Do you serve gluten-free food?" in acc_blocks[0]["text"]
+    assert "gluten-free rolls and cakes" in acc_blocks[0]["text"]
+
+    _, _, _, _, div_blocks, _, _ = parse_html_page(cases["div"], "https://hotel-example.com/")
+    assert len(div_blocks) == 1
+
+    # Verify long text (>2000 chars) is chunked rather than silently truncated.
+    long_txt = ("Welcome to our alpine resort with comfortable rooms and scenic mountain views. " * 32) + "We serve certified gluten-free breakfast daily."
+    _, _, _, _, long_blocks, long_clean, _ = parse_html_page(f"<html><body><div>{long_txt}</div></body></html>", "https://hotel-example.com/")
+    assert len(long_blocks) >= 2
+    assert "certified gluten-free breakfast" in long_clean
+    assert any("certified gluten-free breakfast" in b["text"] for b in long_blocks)
+
+
+def test_a10_cookie_wrapper_threshold_30_pct() -> None:
+    from gfcore.fetch import PageRecord, extract_hits_from_pages, parse_html_page
+
+    html = """
+    <html><body>
+      <div class="cookie-consent-loaded">
+        <div class="cookie-banner">We use cookies and gluten-free cookies? No, just tracking preferences here.</div>
+        <main>
+          <h1>Alpine Hotel</h1>
+          <div>Welcome to our historic mountain hotel with spa, pool, comfortable rooms, and panoramic dining room overlooking the valley every season.</div>
+          <div>Our restaurant kitchen prepares fresh gluten-free bread, pasta, and desserts every morning for celiac guests.</div>
+        </main>
+      </div>
+    </body></html>
+    """
+    _, _, _, _, blocks, clean_text, _ = parse_html_page(html, "https://hotel-example.com/")
+    assert blocks, "Large cookie-consent-loaded wrapper must NOT drop the page"
+    assert not any("tracking preferences" in b["text"] for b in blocks), "Small cookie-banner (<30%) must still be skipped"
+    assert any("fresh gluten-free bread" in b["text"] for b in blocks)
+    pg = PageRecord(url="https://hotel-example.com/", final_url="https://hotel-example.com/", http_status=200, outcome="ok", blocks=blocks, clean_text=clean_text)
+    hits = extract_hits_from_pages([pg], country_code="AT")
+    assert hits and "fresh gluten-free bread" in hits[0].text
+
+
+def test_a11_unreadable_evidence_never_no_gf_and_prior_quote_selfcheck() -> None:
+    from gfcore.fetch import PageRecord, SiteRecord, check_prior_quote_in_full_text
+
+    # Unit state machine checks
+    assert classify_site_status(
+        robots_status="allow", pages_ok=11, pages_failed_temp=0, pages_truncated=0,
+        pages_blocked=1, pages_dead=0, has_non_review_gf_hit=False, has_any_gf_hit=False,
+        evidence_outcome="blocked",
+    ) == "blocked"
+    assert classify_site_status(
+        robots_status="allow", pages_ok=11, pages_failed_temp=0, pages_truncated=0,
+        pages_blocked=0, pages_dead=1, has_non_review_gf_hit=False, has_any_gf_hit=False,
+        evidence_outcome="dead",
+    ) == "partial"
+    assert classify_site_status(
+        robots_status="allow", pages_ok=11, pages_failed_temp=0, pages_truncated=0,
+        pages_blocked=0, pages_dead=0, has_non_review_gf_hit=False, has_any_gf_hit=False,
+        evidence_outcome="temporary",
+    ) == "partial"
+
+    # End-to-end fetch_site: blocked evidence_url + readable subpage with no GF -> blocked (never no_gf)
+    async def _run() -> None:
+        app = web.Application()
+        app.router.add_get("/robots.txt", lambda req: web.Response(text="User-agent: *\nAllow: /\n"))
+        app.router.add_get("/", lambda req: web.Response(text="<html><body><p>Welcome to our lovely hotel rooms.</p><a href='/spa'>Spa</a></body></html>", content_type="text/html"))
+        app.router.add_get("/spa", lambda req: web.Response(text="<html><body><p>Relax in our sauna and pool.</p></body></html>", content_type="text/html"))
+        app.router.add_get("/gf-info", lambda req: web.Response(status=403, text="Forbidden"))
+
+        runner, base = await _start_server(app)
+        try:
+            async with aiohttp.ClientSession() as sess:
+                sr = await fetch_site(sess, "ev-blocked", base + "/", evidence_url=base + "/gf-info", use_sitemap=False)
+                assert sr.evidence_outcome == "blocked"
+                assert sr.status == "blocked"
+                reeval = reevaluate_site_record(SiteRecord.from_dict(sr.to_dict()))
+                assert reeval.status == "blocked"
+        finally:
+            await runner.cleanup()
+
+    asyncio.run(_run())
+
+    # Prior quote self-check catches reader bug when status is no_gf
+    no_gf_rec = SiteRecord(
+        site_key="bug-check",
+        website="https://example.com",
+        status="no_gf",
+        pages=[PageRecord(
+            url="https://example.com/", final_url="https://example.com/", http_status=200, outcome="ok",
+            clean_text="Welcome to our hotel. Our kitchen proudly offers fresh gluten-free breakfast options every day.",
+        )],
+    )
+    assert check_prior_quote_in_full_text(no_gf_rec, "Our kitchen proudly offers fresh gluten-free breakfast options every day.") is True
+    assert check_prior_quote_in_full_text(no_gf_rec, "Completely unrelated sentence removed from site.") is False
