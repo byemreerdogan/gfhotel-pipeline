@@ -1,0 +1,24 @@
+{
+  "found": true,
+  "passed": false,
+  "models": [
+    "gemma-4-31b-it",
+    "gemma-4-26b-a4b-it"
+  ],
+  "model": "gemma-4-31b-it",
+  "n_requested": 20,
+  "attempted": 20,
+  "ok": 14,
+  "failed": 6,
+  "batch_size": 5,
+  "success_rate_pct": 70.0,
+  "avg_req_sec": 93.95,
+  "wall_sec": 1920.7,
+  "est_hotels_per_hour": 131.2,
+  "error_codes": {
+    "TRANSIENT:HTTP_503": 4,
+    "TRANSIENT:HTTP_429_RPM": 1,
+    "ID_MISMATCH": 1
+  },
+  "checked_at": "2026-12-22T16:26:07Z"
+}
