@@ -1,0 +1,1 @@
+{"status": "quota_wait", "total": 14587, "done": 249, "processed_now": 249, "decisions": {"rejected": 19, "hold": 10, "review": 22, "published": 198}, "model_pool": ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"], "models_alive": 1, "models_dropped": 1, "drop_codes": ["gemini-3.5-flash-lite:TRANSIENT:HTTP_503"]}
