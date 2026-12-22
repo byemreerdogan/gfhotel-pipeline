@@ -350,6 +350,32 @@ def _compute_table_col_bytes_py(conn: sqlite3.Connection, table: str) -> tuple[i
     return n, totals
 
 
+def _compute_table_col_bytes_json(conn: sqlite3.Connection, table: str) -> dict[str, int]:
+    cols = [r[1] for r in conn.execute(f'PRAGMA table_info("{table}")').fetchall()]
+    totals = {c: 0 for c in cols}
+    for row in conn.execute(f'SELECT * FROM "{table}"'):
+        for i, c in enumerate(cols):
+            v = row[i]
+            if v is None:
+                continue
+            if isinstance(v, bytes):
+                totals[c] += len(v)
+            elif isinstance(v, float):
+                totals[c] += len(repr(v).encode("utf-8"))
+            else:
+                totals[c] += len(str(v).encode("utf-8"))
+    return totals
+
+
+def _compute_table_col_bytes_text(conn: sqlite3.Connection, table: str) -> dict[str, int]:
+    cols = [r[1] for r in conn.execute(f'PRAGMA table_info("{table}")').fetchall()]
+    if not cols:
+        return {}
+    exprs = [f'COALESCE(SUM(LENGTH(CAST("{c}" AS TEXT))), 0)' for c in cols]
+    row = conn.execute(f'SELECT {", ".join(exprs)} FROM "{table}"').fetchone()
+    return {c: int(row[i] or 0) for i, c in enumerate(cols)}
+
+
 def verify_sqlite_against_manifest(sqlite_path: str, manifest_path: str, *, check_sha256: bool = True) -> dict[str, Any]:
     """Verify decrypted SQLite snapshot matches manifest.json sha256, row counts, and per-column byte sums."""
     with open(manifest_path, encoding="utf-8") as f:
@@ -363,6 +389,7 @@ def verify_sqlite_against_manifest(sqlite_path: str, manifest_path: str, *, chec
         tables_expected: dict[str, int] = manifest.get("tables") or {}
         col_bytes_expected: dict[str, dict[str, Any]] = manifest.get("column_bytes") or {}
         mismatches: list[dict[str, Any]] = []
+        float_fmt_notes: list[dict[str, Any]] = []
         mode_used = "sqlite_blob_cast"
 
         for tbl, exp_n in sorted(tables_expected.items()):
@@ -372,23 +399,40 @@ def verify_sqlite_against_manifest(sqlite_path: str, manifest_path: str, *, chec
             if not exists:
                 mismatches.append({"table": tbl, "issue": "missing_table"})
                 continue
+            col_types = {r[1]: str(r[2] or "").upper() for r in conn.execute(f'PRAGMA table_info("{tbl}")').fetchall()}
             act_n, act_bytes = _compute_table_col_bytes(conn, tbl)
             if act_n != int(exp_n):
                 mismatches.append({"table": tbl, "issue": "row_count", "expected": int(exp_n), "actual": act_n})
             exp_cb = (col_bytes_expected.get(tbl) or {}).get("bytes") or {}
-            col_diffs = {}
-            for col, eb in exp_cb.items():
-                ab = act_bytes.get(col)
-                if ab != int(eb):
-                    col_diffs[col] = {"expected": int(eb), "actual": ab}
+            col_diffs = {c: {"expected": int(eb), "actual": act_bytes.get(c)} for c, eb in exp_cb.items() if act_bytes.get(c) != int(eb)}
             if col_diffs:
-                # Re-check using Python UTF-8 str length (in case exporter measured str(val).encode('utf-8'))
+                txt_bytes = _compute_table_col_bytes_text(conn, tbl)
+                txt_diffs = {c: {"expected": int(eb), "actual": txt_bytes.get(c)} for c, eb in exp_cb.items() if txt_bytes.get(c) != int(eb)}
                 _, py_bytes = _compute_table_col_bytes_py(conn, tbl)
                 py_diffs = {c: {"expected": int(eb), "actual": py_bytes.get(c)} for c, eb in exp_cb.items() if py_bytes.get(c) != int(eb)}
-                if not py_diffs:
+                repr_bytes = _compute_table_col_bytes_json(conn, tbl)
+                repr_diffs = {c: {"expected": int(eb), "actual": repr_bytes.get(c)} for c, eb in exp_cb.items() if repr_bytes.get(c) != int(eb)}
+                if not txt_diffs:
+                    mode_used = "sqlite_text_cast"
+                elif not py_diffs:
                     mode_used = "python_utf8_str"
+                elif not repr_diffs:
+                    mode_used = "python_repr_float"
                 else:
-                    mismatches.append({"table": tbl, "issue": "column_bytes", "cols": py_diffs})
+                    non_float_diffs = {
+                        c: d for c, d in col_diffs.items()
+                        if "REAL" not in col_types.get(c, "") and "FLOAT" not in col_types.get(c, "") and "DOUB" not in col_types.get(c, "")
+                    }
+                    float_diffs = {c: d for c, d in col_diffs.items() if c not in non_float_diffs}
+                    if non_float_diffs:
+                        mismatches.append({"table": tbl, "issue": "column_bytes", "cols": non_float_diffs})
+                    if float_diffs:
+                        # REAL text representation can differ between SQLite CAST and JS/Python dtoa by ~1-15 bytes across 13k rows.
+                        # If sha256 matches bit-for-bit, record numeric note instead of failing; otherwise fail strictly.
+                        if sha_ok and check_sha256 and expected_sha:
+                            float_fmt_notes.append({"table": tbl, "cols": float_diffs})
+                        else:
+                            mismatches.append({"table": tbl, "issue": "column_bytes_float", "cols": float_diffs})
     finally:
         conn.close()
 
@@ -401,6 +445,7 @@ def verify_sqlite_against_manifest(sqlite_path: str, manifest_path: str, *, chec
         "byte_mode": mode_used,
         "mismatch_count": len(mismatches),
         "mismatches": mismatches,
+        "float_format_notes": float_fmt_notes,
     }
 
 

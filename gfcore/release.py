@@ -387,14 +387,26 @@ def diff_site_dbs(expected_sqlite: str, actual_sqlite: str, manifest_path: str =
                             break
 
             cb_ok = True
+            float_fmt_note: dict[str, list[int]] = {}
             if manifest:
+                col_types = {r[1]: str(r[2] or "").upper() for r in aconn.execute(f'PRAGMA table_info("{tbl}")').fetchall()}
                 exp_n = (manifest.get("tables") or {}).get(tbl)
                 exp_cb = ((manifest.get("column_bytes") or {}).get(tbl) or {}).get("bytes") or {}
                 _, act_cb = _compute_table_col_bytes(aconn, tbl)
                 cb_diffs = {c: [int(eb), act_cb.get(c)] for c, eb in exp_cb.items() if act_cb.get(c) != int(eb)}
                 if cb_diffs:
                     _, act_py = _compute_table_col_bytes_py(aconn, tbl)
-                    cb_diffs = {c: [int(eb), act_py.get(c)] for c, eb in exp_cb.items() if act_py.get(c) != int(eb)}
+                    py_diffs = {c: [int(eb), act_py.get(c)] for c, eb in exp_cb.items() if act_py.get(c) != int(eb)}
+                    if not py_diffs:
+                        cb_diffs = {}
+                    else:
+                        non_float = {
+                            c: d for c, d in cb_diffs.items()
+                            if "REAL" not in col_types.get(c, "") and "FLOAT" not in col_types.get(c, "") and "DOUB" not in col_types.get(c, "")
+                        }
+                        float_fmt_note = {c: d for c, d in cb_diffs.items() if c not in non_float}
+                        # Allow REAL dtoa formatting note ONLY when exact row-by-row DB comparison has 0 diffs
+                        cb_diffs = non_float if row_diffs == 0 else cb_diffs
                 if (exp_n is not None and an != int(exp_n)) or cb_diffs:
                     cb_ok = False
                     manifest_ok = False
@@ -407,6 +419,7 @@ def diff_site_dbs(expected_sqlite: str, actual_sqlite: str, manifest_path: str =
                 "row_diffs": row_diffs,
                 "col_diff_counts": dict(col_diff_counts),
                 "manifest_ok": cb_ok,
+                "float_fmt_note": float_fmt_note,
             }
     finally:
         econn.close()
