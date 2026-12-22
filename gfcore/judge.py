@@ -745,7 +745,23 @@ def main() -> None:
         d = r.get("decision", "unknown")
         counts[d] = counts.get(d, 0) + 1
 
-    # Rule 0.7: numeric summary + model names ONLY (never print hotel names/quotes/URLs in public logs!)
+    def _sanitize_drop_reason(raw: str) -> str:
+        s = re.sub(r"\s+", " ", raw or "").strip()
+        parts = s.split(":")
+        model = re.sub(r"[^A-Za-z0-9._\-]", "", parts[0])[:40]
+        if len(parts) == 1:
+            return model
+        tag = re.sub(r"[^A-Za-z0-9_]", "", parts[1])[:24]
+        if len(parts) >= 3:
+            sub = re.sub(r"[^A-Za-z0-9_]", "", parts[2])[:24]
+            if re.match(r"^(?:HTTP_\d{3}|EXC)$", sub):
+                if sub == "EXC" and len(parts) >= 4:
+                    exc = re.sub(r"[^A-Za-z0-9_]", "", parts[3])[:24]
+                    return f"{model}:{tag}:{sub}:{exc}"
+                return f"{model}:{tag}:{sub}"
+        return f"{model}:{tag}"
+
+    # Rule 0.7: numeric summary + model names/sanitized drop tags ONLY (never print hotel names/quotes/URLs in public logs!)
     summary = {
         "status": st,
         "total": len(items),
@@ -755,6 +771,7 @@ def main() -> None:
         "model_pool": pool.models,
         "models_alive": len(pool.models) - len(pool.dead),
         "models_dropped": len(pool.dead),
+        "drop_codes": [_sanitize_drop_reason(r) for r in pool.drop_reasons],
     }
     if args.status_out:
         open(args.status_out, "w", encoding="utf-8").write(json.dumps(summary) + "\n")
