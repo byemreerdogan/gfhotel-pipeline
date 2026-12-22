@@ -712,16 +712,33 @@ def import_live_d1(
                                VALUES(?,?,?,?,?)""",
                             (hid, prov, str(item["url"]).strip(), "pending", None),
                         )
-            # Normalized photos
+            # Normalized photos (live D1 stores [[url, w, h, rank?], ...]; also accept str/dict)
             imgs = _safe_json_loads(d.get("img"), [])
             if isinstance(imgs, list):
                 for idx, entry in enumerate(imgs):
-                    u = entry if isinstance(entry, str) else (entry.get("url") or entry.get("u") if isinstance(entry, dict) else "")
-                    if u and isinstance(u, str):
+                    u = ""
+                    w_val = None
+                    h_val = None
+                    rank_val = idx
+                    if isinstance(entry, str):
+                        u = entry
+                    elif isinstance(entry, dict):
+                        u = str(entry.get("url") or entry.get("u") or "")
+                        w_val = entry.get("w") or entry.get("width")
+                        h_val = entry.get("h") or entry.get("height")
+                    elif isinstance(entry, list) and entry and isinstance(entry[0], str):
+                        u = entry[0]
+                        if len(entry) >= 2 and isinstance(entry[1], (int, float)) and not isinstance(entry[1], bool):
+                            w_val = int(entry[1])
+                        if len(entry) >= 3 and isinstance(entry[2], (int, float)) and not isinstance(entry[2], bool):
+                            h_val = int(entry[2])
+                        if len(entry) >= 4 and isinstance(entry[3], (int, float)) and not isinstance(entry[3], bool):
+                            rank_val = int(entry[3])
+                    if u and isinstance(u, str) and u.strip():
                         dst.execute(
-                            """INSERT OR IGNORE INTO photos(hotel_id, url, status, cover_rank, checked_at)
-                               VALUES(?,?,?,?,?)""",
-                            (hid, u.strip(), "pending", idx, None),
+                            """INSERT OR IGNORE INTO photos(hotel_id, url, width, height, status, cover_rank, checked_at)
+                               VALUES(?,?,?,?, 'pending', ?, NULL)""",
+                            (hid, u.strip(), w_val, h_val, rank_val),
                         )
             # Normalized translations keyed by quote_sha256 (F1)
             if qsha:

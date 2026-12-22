@@ -54,10 +54,18 @@ def test_stage5_places_links_assoc_photos_translate(tmp_path: Path) -> None:
     a_res = run_assoc_checks(str(master_db), run_id="t-assoc")
     assert a_res["total_badged"] == 0
 
-    # Deterministic photo check MUST preserve c_cover_audit verdict on h-000!
+    # Deterministic photo check MUST preserve c_cover_audit verdict on h-000 AND backfill [[url,w,h,rank]] lists!
+    conn = sqlite3.connect(str(master_db))
+    conn.execute("UPDATE hotels SET raw_img_json=? WHERE id='h-001'", (json.dumps([["https://hotel1.it/real-photo.jpg", 1200, 800, 0]]),))
+    conn.commit()
+    conn.close()
     ph_res = run_deterministic_photo_checks(str(master_db), run_id="t-photos")
     assert ph_res["kept_ok"] == 1
     assert ph_res["hide_no_photo"] >= 1  # hh-001 has empty gallery
+    assert ph_res.get("backfilled_from_raw", 0) >= 1
+    conn = sqlite3.connect(str(master_db))
+    assert conn.execute("SELECT url, width, height FROM photos WHERE hotel_id='h-001' AND url='https://hotel1.it/real-photo.jpg'").fetchone() == ("https://hotel1.it/real-photo.jpg", 1200, 800)
+    conn.close()
 
     tr_res = run_translation_hash_check(str(master_db), run_id="t-tr")
     assert tr_res["ok"] == 4 and tr_res["pending"] == 1  # 4 live hotels match quote_sha256; hh-001 lacks qt

@@ -35,6 +35,49 @@ BAD_PHOTO_URL_RE = re.compile(
 UA = "GFHotelIndexBot/1.0 (https://glutenfreehotelindex.com)"
 
 
+def backfill_photos_from_raw(conn: Any) -> int:
+    """Populate `photos` from `hotels.raw_img_json` (live D1 [[url, w, h, rank?], ...] format)."""
+    inserted = 0
+    rows = conn.execute(
+        "SELECT id, raw_img_json FROM hotels WHERE raw_img_json IS NOT NULL AND raw_img_json NOT IN ('', '[]', 'null')"
+    ).fetchall()
+    for r in rows:
+        hid = str(r["id"])
+        try:
+            imgs = json.loads(r["raw_img_json"])
+        except Exception:
+            continue
+        if not isinstance(imgs, list):
+            continue
+        for idx, entry in enumerate(imgs):
+            u = ""
+            w_val = None
+            h_val = None
+            rank_val = idx
+            if isinstance(entry, str):
+                u = entry
+            elif isinstance(entry, dict):
+                u = str(entry.get("url") or entry.get("u") or "")
+                w_val = entry.get("w") or entry.get("width")
+                h_val = entry.get("h") or entry.get("height")
+            elif isinstance(entry, list) and entry and isinstance(entry[0], str):
+                u = entry[0]
+                if len(entry) >= 2 and isinstance(entry[1], (int, float)) and not isinstance(entry[1], bool):
+                    w_val = int(entry[1])
+                if len(entry) >= 3 and isinstance(entry[2], (int, float)) and not isinstance(entry[2], bool):
+                    h_val = int(entry[2])
+                if len(entry) >= 4 and isinstance(entry[3], (int, float)) and not isinstance(entry[3], bool):
+                    rank_val = int(entry[3])
+            if u and u.strip():
+                cur = conn.execute(
+                    """INSERT OR IGNORE INTO photos(hotel_id, url, width, height, status, cover_rank, checked_at)
+                       VALUES(?,?,?,?, 'pending', ?, NULL)""",
+                    (hid, u.strip(), w_val, h_val, rank_val),
+                )
+                inserted += cur.rowcount
+    return inserted
+
+
 def run_deterministic_photo_checks(master_path: str, *, run_id: str = "") -> dict[str, Any]:
     """Run deterministic URL/OTA/duplicate checks WITHOUT touching already-audited c_covers rows."""
     conn = connect_master(master_path)
@@ -43,6 +86,9 @@ def run_deterministic_photo_checks(master_path: str, *, run_id: str = "") -> dic
     counts: collections.Counter[str] = collections.Counter()
     url_hotels: dict[str, set[str]] = collections.defaultdict(set)
     try:
+        backfilled = backfill_photos_from_raw(conn)
+        if backfilled:
+            counts["backfilled_from_raw"] = backfilled
         for r in conn.execute("SELECT hotel_id, url FROM photos WHERE status != 'hide'"):
             u = str(r["url"] or "").strip()
             if u:
