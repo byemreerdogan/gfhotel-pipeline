@@ -1,1 +1,1110 @@
-"""gfcore stub module (planned for later stages in docs/VERI-SISTEMI-PLANI.md)."""
+"""Master SQLite database schema, lossless live D1 importer, and single-writer merge helpers (§3, G3, F1).
+
+Hard invariants:
+- `decisions` rows are NEVER overwritten by automated code (G3).
+- When a hotel's `quote_sha256` changes, stale translations are invalidated and `translations` check becomes `pending` (F1).
+- Untouched rows (`dirty_mask = 0`) preserve exact imported raw columns & NULL/empty distinctions so `release.py` achieves 0-diff round-trip.
+- Zero hotel names/quotes/URLs printed in logs (public repo hygiene).
+"""
+from __future__ import annotations
+
+import argparse
+import datetime
+import hashlib
+import json
+import os
+import sqlite3
+import sys
+from typing import Any
+
+SITE_TABLES = (
+    "hotels",
+    "hotels_hold",
+    "cities",
+    "cities_hold",
+    "countries",
+    "countries_hold",
+    "hotel_alias",
+    "city_alias",
+    "i18n",
+    "i18n_src",
+)
+
+CHECK_FIELDS = (
+    "lodging",
+    "identity",
+    "evidence",
+    "location",
+    "website",
+    "links",
+    "photos",
+    "translations",
+)
+
+VALID_STATES = frozenset({"candidate", "published", "review", "hold", "rejected"})
+VALID_CHECK_STATUSES = frozenset({"ok", "hide", "review", "pending", "blocked"})
+TARGET_LANGS = ("de", "es", "fr", "it", "nl", "pt", "tr")
+
+MASTER_SCHEMA_SQL = """
+PRAGMA journal_mode = WAL;
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS hotels (
+    id TEXT PRIMARY KEY,
+    slug TEXT NOT NULL,
+    name TEXT,
+    hotel_type TEXT DEFAULT 'hotel',
+    lat REAL,
+    lon REAL,
+    address TEXT,
+    city TEXT,
+    city_slug TEXT,
+    admin1 TEXT,
+    country_code TEXT,
+    website TEXT,
+    state TEXT NOT NULL CHECK (state IN ('candidate','published','review','hold','rejected')),
+    baseline_state TEXT NOT NULL CHECK (baseline_state IN ('candidate','published','hold','new')),
+    badge TEXT,
+    scope TEXT,
+    cc TEXT,
+    certification TEXT,
+    quote TEXT,
+    quote_sha256 TEXT,
+    evidence_url TEXT,
+    checked TEXT,
+    has_img INTEGER,
+    score INTEGER,
+    rnd REAL,
+    kapak INTEGER,
+    ctx TEXT,
+    src_url TEXT,
+    etype TEXT,
+    hold_reason TEXT,
+    held_at TEXT,
+    raw_img_json TEXT,
+    raw_qt_json TEXT,
+    raw_tc_json TEXT,
+    raw_links_json TEXT,
+    raw_assoc_json TEXT,
+    raw_quote_sha256 TEXT,
+    dirty_mask INTEGER NOT NULL DEFAULT 0,
+    imported_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_hotels_state ON hotels(state);
+CREATE INDEX IF NOT EXISTS idx_hotels_slug ON hotels(slug);
+CREATE INDEX IF NOT EXISTS idx_hotels_country ON hotels(country_code);
+CREATE INDEX IF NOT EXISTS idx_hotels_city_slug ON hotels(city_slug);
+
+CREATE TABLE IF NOT EXISTS sites (
+    domain TEXT PRIMARY KEY,
+    last_read TEXT,
+    status TEXT,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    next_try_at TEXT,
+    final_url TEXT,
+    pages_read INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS pages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    site_domain TEXT NOT NULL,
+    url TEXT NOT NULL UNIQUE,
+    final_url TEXT,
+    lang TEXT,
+    heading_chain TEXT,
+    text_sha256 TEXT,
+    pack_file TEXT,
+    pack_line INTEGER,
+    read_at TEXT,
+    truncated INTEGER NOT NULL DEFAULT 0,
+    http_status INTEGER,
+    outcome TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_pages_domain ON pages(site_domain);
+
+CREATE TABLE IF NOT EXISTS evidence (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    hotel_id TEXT NOT NULL,
+    page_url TEXT,
+    paragraph TEXT,
+    quote TEXT,
+    quote_sha256 TEXT,
+    ev_type TEXT,
+    page_kind TEXT,
+    provider TEXT,
+    commitment TEXT,
+    location_match TEXT,
+    scope_json TEXT,
+    cc TEXT,
+    warning_quote TEXT,
+    decision TEXT,
+    rule_flags_json TEXT,
+    reject_codes_json TEXT,
+    decision_by TEXT,
+    primary_model TEXT,
+    second_model TEXT,
+    checked_at TEXT,
+    is_current INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY(hotel_id) REFERENCES hotels(id)
+);
+CREATE INDEX IF NOT EXISTS idx_evidence_hotel ON evidence(hotel_id, is_current);
+
+CREATE TABLE IF NOT EXISTS links (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    hotel_id TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    url TEXT,
+    country_ok INTEGER,
+    name_ok INTEGER,
+    city_ok INTEGER,
+    final_url TEXT,
+    status TEXT,
+    checked_at TEXT,
+    UNIQUE(hotel_id, provider),
+    FOREIGN KEY(hotel_id) REFERENCES hotels(id)
+);
+
+CREATE TABLE IF NOT EXISTS photos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    hotel_id TEXT NOT NULL,
+    url TEXT NOT NULL,
+    source_page TEXT,
+    width INTEGER,
+    height INTEGER,
+    sha256 TEXT,
+    dhash TEXT,
+    photo_class TEXT,
+    status TEXT,
+    cover_rank INTEGER,
+    license TEXT,
+    checked_at TEXT,
+    UNIQUE(hotel_id, url),
+    FOREIGN KEY(hotel_id) REFERENCES hotels(id)
+);
+CREATE INDEX IF NOT EXISTS idx_photos_hotel ON photos(hotel_id);
+CREATE INDEX IF NOT EXISTS idx_photos_sha ON photos(sha256);
+CREATE INDEX IF NOT EXISTS idx_photos_dhash ON photos(dhash);
+
+CREATE TABLE IF NOT EXISTS translations (
+    quote_sha256 TEXT NOT NULL,
+    lang TEXT NOT NULL,
+    text TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'qt',
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY(quote_sha256, lang, kind)
+);
+
+CREATE TABLE IF NOT EXISTS decisions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    hotel_id TEXT NOT NULL,
+    field TEXT NOT NULL,
+    decision TEXT NOT NULL,
+    reason TEXT,
+    actor TEXT NOT NULL,
+    decided_at TEXT NOT NULL,
+    source_file TEXT,
+    UNIQUE(hotel_id, field)
+);
+
+CREATE TABLE IF NOT EXISTS checks (
+    hotel_id TEXT NOT NULL,
+    field TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('ok','hide','review','pending','blocked')),
+    rule_no TEXT,
+    detail TEXT,
+    checked_at TEXT,
+    PRIMARY KEY(hotel_id, field),
+    FOREIGN KEY(hotel_id) REFERENCES hotels(id)
+);
+CREATE INDEX IF NOT EXISTS idx_checks_field_status ON checks(field, status);
+
+CREATE TABLE IF NOT EXISTS places (
+    place_type TEXT NOT NULL CHECK (place_type IN ('city','city_hold','country','country_hold')),
+    key_id TEXT NOT NULL,
+    code TEXT,
+    slug TEXT,
+    name TEXT,
+    admin1 TEXT,
+    country_code TEXT,
+    hotel_count INTEGER,
+    city_count INTEGER,
+    lat REAL,
+    lon REAL,
+    img TEXT,
+    page TEXT,
+    held_at TEXT,
+    is_dirty INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(place_type, key_id)
+);
+
+CREATE TABLE IF NOT EXISTS aliases (
+    kind TEXT NOT NULL CHECK (kind IN ('hotel','city')),
+    old TEXT NOT NULL,
+    new TEXT NOT NULL,
+    PRIMARY KEY(kind, old)
+);
+
+CREATE TABLE IF NOT EXISTS i18n_store (
+    tbl TEXT NOT NULL,
+    k TEXT NOT NULL,
+    json TEXT,
+    PRIMARY KEY(tbl, k)
+);
+
+CREATE TABLE IF NOT EXISTS schema_meta (
+    tbl TEXT PRIMARY KEY,
+    ddl TEXT NOT NULL,
+    col_order_json TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS runs (
+    run_id TEXT PRIMARY KEY,
+    job TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    finished_at TEXT,
+    expected INTEGER NOT NULL DEFAULT 0,
+    processed INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL,
+    summary_json TEXT
+);
+"""
+
+
+def _now_iso() -> str:
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def quote_sha256(text: str | None) -> str:
+    s = " ".join(str(text or "").split())
+    if not s:
+        return ""
+    return hashlib.sha256(s.encode("utf-8", "ignore")).hexdigest()
+
+
+def file_sha256(path: str) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def connect_master(path: str) -> sqlite3.Connection:
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    conn = sqlite3.connect(path)
+    conn.row_factory = sqlite3.Row
+    conn.executescript(MASTER_SCHEMA_SQL)
+    return conn
+
+
+def _norm_domain(url: str | None) -> str:
+    import urllib.parse
+
+    s = str(url or "").strip()
+    if not s:
+        return ""
+    if "://" not in s:
+        s = "http://" + s
+    try:
+        return (urllib.parse.urlparse(s).hostname or "").lower().removeprefix("www.")
+    except Exception:
+        return ""
+
+
+def _safe_json_loads(raw: Any, default: Any) -> Any:
+    if raw is None or raw == "":
+        return default
+    if not isinstance(raw, str):
+        return raw
+    try:
+        return json.loads(raw)
+    except Exception:
+        return default
+
+
+def _compute_table_col_bytes(conn: sqlite3.Connection, table: str) -> tuple[int, dict[str, int]]:
+    cols = [r[1] for r in conn.execute(f'PRAGMA table_info("{table}")').fetchall()]
+    n = int(conn.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0])
+    if n == 0 or not cols:
+        return n, {c: 0 for c in cols}
+    exprs = [f'COALESCE(SUM(LENGTH(CAST("{c}" AS BLOB))), 0)' for c in cols]
+    row = conn.execute(f'SELECT {", ".join(exprs)} FROM "{table}"').fetchone()
+    return n, {c: int(row[i] or 0) for i, c in enumerate(cols)}
+
+
+def _compute_table_col_bytes_py(conn: sqlite3.Connection, table: str) -> tuple[int, dict[str, int]]:
+    cols = [r[1] for r in conn.execute(f'PRAGMA table_info("{table}")').fetchall()]
+    totals = {c: 0 for c in cols}
+    n = 0
+    for row in conn.execute(f'SELECT * FROM "{table}"'):
+        n += 1
+        for i, c in enumerate(cols):
+            v = row[i]
+            if v is None:
+                continue
+            if isinstance(v, bytes):
+                totals[c] += len(v)
+            else:
+                totals[c] += len(str(v).encode("utf-8"))
+    return n, totals
+
+
+def verify_sqlite_against_manifest(sqlite_path: str, manifest_path: str, *, check_sha256: bool = True) -> dict[str, Any]:
+    """Verify decrypted SQLite snapshot matches manifest.json sha256, row counts, and per-column byte sums."""
+    with open(manifest_path, encoding="utf-8") as f:
+        manifest = json.load(f)
+    expected_sha = str(manifest.get("sha256_sqlite") or "")
+    actual_sha = file_sha256(sqlite_path)
+    sha_ok = (not check_sha256) or (not expected_sha) or (actual_sha == expected_sha)
+
+    conn = sqlite3.connect(sqlite_path)
+    try:
+        tables_expected: dict[str, int] = manifest.get("tables") or {}
+        col_bytes_expected: dict[str, dict[str, Any]] = manifest.get("column_bytes") or {}
+        mismatches: list[dict[str, Any]] = []
+        mode_used = "sqlite_blob_cast"
+
+        for tbl, exp_n in sorted(tables_expected.items()):
+            exists = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (tbl,)
+            ).fetchone()
+            if not exists:
+                mismatches.append({"table": tbl, "issue": "missing_table"})
+                continue
+            act_n, act_bytes = _compute_table_col_bytes(conn, tbl)
+            if act_n != int(exp_n):
+                mismatches.append({"table": tbl, "issue": "row_count", "expected": int(exp_n), "actual": act_n})
+            exp_cb = (col_bytes_expected.get(tbl) or {}).get("bytes") or {}
+            col_diffs = {}
+            for col, eb in exp_cb.items():
+                ab = act_bytes.get(col)
+                if ab != int(eb):
+                    col_diffs[col] = {"expected": int(eb), "actual": ab}
+            if col_diffs:
+                # Re-check using Python UTF-8 str length (in case exporter measured str(val).encode('utf-8'))
+                _, py_bytes = _compute_table_col_bytes_py(conn, tbl)
+                py_diffs = {c: {"expected": int(eb), "actual": py_bytes.get(c)} for c, eb in exp_cb.items() if py_bytes.get(c) != int(eb)}
+                if not py_diffs:
+                    mode_used = "python_utf8_str"
+                else:
+                    mismatches.append({"table": tbl, "issue": "column_bytes", "cols": py_diffs})
+    finally:
+        conn.close()
+
+    ok = sha_ok and not mismatches
+    return {
+        "ok": ok,
+        "sha_ok": sha_ok,
+        "expected_sha256": expected_sha,
+        "actual_sha256": actual_sha,
+        "byte_mode": mode_used,
+        "mismatch_count": len(mismatches),
+        "mismatches": mismatches,
+    }
+
+
+def _import_decisions_from_files(
+    conn: sqlite3.Connection,
+    slug_to_id: dict[str, str],
+    id_set: set[str],
+    now: str,
+    *,
+    decisions_seed_path: str = "",
+    claude_keep_path: str = "",
+) -> int:
+    inserted = 0
+
+    def _put(hotel_id: str, field: str, decision: str, reason: str, actor: str, decided_at: str, src: str) -> None:
+        nonlocal inserted
+        if not hotel_id:
+            return
+        cur = conn.execute(
+            """INSERT OR IGNORE INTO decisions(hotel_id, field, decision, reason, actor, decided_at, source_file)
+               VALUES(?,?,?,?,?,?,?)""",
+            (hotel_id, field, decision, reason[:500], actor, decided_at or now, src),
+        )
+        inserted += cur.rowcount
+
+    if claude_keep_path and os.path.exists(claude_keep_path):
+        ck = _safe_json_loads(open(claude_keep_path, encoding="utf-8").read(), {})
+        if isinstance(ck, dict):
+            for k, v in ck.items():
+                hid = k if k in id_set else slug_to_id.get(k, k)
+                by = v.get("by", "claude_keep") if isinstance(v, dict) else "claude_keep"
+                rsn = str(v.get("reason") or f"claude_keep:{by}") if isinstance(v, dict) else "claude_keep"
+                _put(hid, "evidence", "published", rsn, "claude", now, "verify/claude_keep.json")
+        elif isinstance(ck, list):
+            for item in ck:
+                if isinstance(item, str):
+                    hid = item if item in id_set else slug_to_id.get(item, item)
+                    _put(hid, "evidence", "published", "claude_keep", "claude", now, "verify/claude_keep.json")
+                elif isinstance(item, dict):
+                    k = str(item.get("id") or item.get("slug") or "")
+                    hid = k if k in id_set else slug_to_id.get(k, k)
+                    _put(hid, "evidence", "published", str(item.get("reason") or "claude_keep"), "claude", now, "verify/claude_keep.json")
+
+    if decisions_seed_path and os.path.exists(decisions_seed_path):
+        seed = _safe_json_loads(open(decisions_seed_path, encoding="utf-8").read(), {})
+        if isinstance(seed, dict):
+            # hold_2026-12-12.jsonl records
+            for rec in seed.get("hold_2026_12_12") or []:
+                hid = str(rec.get("id") or slug_to_id.get(str(rec.get("slug") or ""), ""))
+                _put(hid, "state", "hold", str(rec.get("hold_reason") or "hold_2026-12-12"), "claude", str(rec.get("held_at") or "2026-12-12"), "docs/hold/hold_2026-12-12.jsonl")
+            # claude_2026-12-11.jsonl
+            for rec in seed.get("claude_2026_12_11") or []:
+                sl = str(rec.get("slug") or "")
+                hid = slug_to_id.get(sl, str(rec.get("id") or sl))
+                act = str(rec.get("action") or "hold")
+                dec = "rejected" if act == "delete" else ("hold" if act == "hold" else act)
+                _put(hid, "state", dec, str(rec.get("reason") or act), "claude", "2026-12-11", "docs/data-fixes/claude_2026-12-11.jsonl")
+            # gemini_audit_2026-12-12_safe.jsonl
+            for rec in seed.get("gemini_audit_2026_12_12_safe") or []:
+                sl = str(rec.get("slug") or "")
+                hid = slug_to_id.get(sl, str(rec.get("id") or sl))
+                act = str(rec.get("action") or "hold")
+                dec = "hold" if act == "hold" else act
+                _put(hid, "state", dec, str(rec.get("reason") or act), "gemini_audit", "2026-12-12", "docs/data-fixes/gemini_audit_2026-12-12_safe.jsonl")
+            # claude_2026-12-12_audit_followup.log.json (list of [tag, slug])
+            for row in seed.get("claude_2026_12_12_audit_followup") or []:
+                if isinstance(row, list) and len(row) >= 2:
+                    tag, sl = str(row[0]), str(row[1])
+                    hid = slug_to_id.get(sl, sl)
+                    if tag in ("assoc_keep_dead_site", "keep", "reconfirm"):
+                        _put(hid, "evidence", "published", tag, "claude", "2026-12-12", "docs/data-fixes/claude_2026-12-12_audit_followup.log.json")
+            # claude_2026-12-12_selfcheck_assoc.log.json
+            for row in seed.get("claude_2026_12_12_selfcheck_assoc") or []:
+                if isinstance(row, list) and len(row) >= 2:
+                    tag, sl = str(row[0]), str(row[1])
+                    hid = slug_to_id.get(sl, sl)
+                    if tag in ("reconfirm", "dual", "keep"):
+                        _put(hid, "evidence", "published", f"selfcheck_assoc:{tag}", "claude", "2026-12-12", "docs/data-fixes/claude_2026-12-12_selfcheck_assoc.log.json")
+    return inserted
+
+
+def _import_cover_progress(
+    conn: sqlite3.Connection,
+    slug_to_id: dict[str, str],
+    now: str,
+    cover_progress_path: str,
+) -> int:
+    if not cover_progress_path or not os.path.exists(cover_progress_path):
+        return 0
+    count = 0
+    with open(cover_progress_path, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                rec = json.loads(line)
+            except Exception:
+                continue
+            sl = str(rec.get("slug") or "")
+            st = str(rec.get("status") or "")
+            hid = slug_to_id.get(sl)
+            if not hid or not st:
+                continue
+            if st in ("ok", "kept_on_second_check"):
+                u = str(rec.get("old_url") or "")
+                if u:
+                    conn.execute(
+                        """INSERT OR REPLACE INTO photos(hotel_id, url, photo_class, status, cover_rank, checked_at)
+                           VALUES(?,?,?,?,?,?)""",
+                        (hid, u, str(rec.get("cat") or rec.get("p2_cat") or "hotel"), "ok", 0, now),
+                    )
+                conn.execute(
+                    """INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at)
+                       VALUES(?,?,?,?,?,?)""",
+                    (hid, "photos", "ok", "c_cover_audit", st, now),
+                )
+            elif st == "reordered":
+                old_u = str(rec.get("old_url") or "")
+                new_u = str(rec.get("new_url") or "")
+                if old_u:
+                    conn.execute(
+                        """INSERT OR REPLACE INTO photos(hotel_id, url, photo_class, status, cover_rank, checked_at)
+                           VALUES(?,?,?,?,?,?)""",
+                        (hid, old_u, str(rec.get("old_cat") or "bad"), "hide", 99, now),
+                    )
+                if new_u:
+                    conn.execute(
+                        """INSERT OR REPLACE INTO photos(hotel_id, url, width, height, photo_class, status, cover_rank, checked_at)
+                           VALUES(?,?,?,?,?,?,?,?)""",
+                        (hid, new_u, rec.get("new_w"), rec.get("new_h"), str(rec.get("new_cat") or "hotel"), "ok", 0, now),
+                    )
+                conn.execute(
+                    """INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at)
+                       VALUES(?,?,?,?,?,?)""",
+                    (hid, "photos", "ok", "c_cover_audit", "reordered", now),
+                )
+            elif st == "no_good":
+                old_u = str(rec.get("old_url") or "")
+                if old_u:
+                    conn.execute(
+                        """INSERT OR REPLACE INTO photos(hotel_id, url, photo_class, status, cover_rank, checked_at)
+                           VALUES(?,?,?,?,?,?)""",
+                        (hid, old_u, str(rec.get("old_cat") or "bad"), "hide", 99, now),
+                    )
+                conn.execute(
+                    """INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at)
+                       VALUES(?,?,?,?,?,?)""",
+                    (hid, "photos", "hide", "c_cover_audit", "no_good", now),
+                )
+            elif st == "cover_unreachable":
+                conn.execute(
+                    """INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at)
+                       VALUES(?,?,?,?,?,?)""",
+                    (hid, "photos", "blocked", "c_cover_audit", "cover_unreachable", now),
+                )
+            else:
+                continue
+            count += 1
+    return count
+
+
+def import_live_d1(
+    master_path: str,
+    live_sqlite_path: str,
+    manifest_path: str,
+    *,
+    decisions_seed_path: str = "",
+    claude_keep_path: str = "",
+    cover_progress_path: str = "",
+    check_sha256: bool = True,
+) -> dict[str, Any]:
+    """Verify manifest, then losslessly import all 10 live D1 tables + decisions + c_covers into master.sqlite."""
+    started = _now_iso()
+    ver = verify_sqlite_against_manifest(live_sqlite_path, manifest_path, check_sha256=check_sha256)
+    if not ver["ok"]:
+        raise RuntimeError(f"Live SQLite manifest verification failed: {json.dumps(ver)}")
+
+    if os.path.exists(master_path):
+        os.remove(master_path)
+    src = sqlite3.connect(live_sqlite_path)
+    src.row_factory = sqlite3.Row
+    dst = connect_master(master_path)
+    now = _now_iso()
+    try:
+        # 1. Capture exact CREATE TABLE DDL + column order for all 10 tables
+        for tbl in SITE_TABLES:
+            ddl_row = src.execute(
+                "SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (tbl,)
+            ).fetchone()
+            cols = [r[1] for r in src.execute(f'PRAGMA table_info("{tbl}")').fetchall()]
+            if not ddl_row or not ddl_row[0]:
+                raise RuntimeError(f"Missing DDL for table {tbl}")
+            dst.execute(
+                "INSERT INTO schema_meta(tbl, ddl, col_order_json) VALUES(?,?,?)",
+                (tbl, str(ddl_row[0]), json.dumps(cols)),
+            )
+
+        # 2. Import hotels (13,239 live) and hotels_hold (1,348 hold); assert ZERO id overlap
+        live_rows = src.execute("SELECT * FROM hotels").fetchall()
+        hold_rows = src.execute("SELECT * FROM hotels_hold").fetchall()
+        live_ids = {str(r["id"]) for r in live_rows}
+        hold_ids = {str(r["id"]) for r in hold_rows}
+        overlap = live_ids & hold_ids
+        if overlap:
+            raise RuntimeError(f"ID overlap between hotels and hotels_hold: {len(overlap)}")
+
+        slug_to_id: dict[str, str] = {}
+        id_set: set[str] = live_ids | hold_ids
+
+        def _insert_hotel_row(r: sqlite3.Row, state: str) -> None:
+            d = dict(r)
+            hid = str(d["id"])
+            sl = str(d["slug"])
+            slug_to_id[sl] = hid
+            qsha = quote_sha256(d.get("quote"))
+            dst.execute(
+                """INSERT INTO hotels(
+                    id, slug, name, hotel_type, lat, lon, address, city, city_slug, admin1, country_code,
+                    website, state, baseline_state, badge, scope, cc, certification, quote, quote_sha256,
+                    evidence_url, checked, has_img, score, rnd, kapak, ctx, src_url, etype,
+                    hold_reason, held_at,
+                    raw_img_json, raw_qt_json, raw_tc_json, raw_links_json, raw_assoc_json,
+                    raw_quote_sha256, dirty_mask, imported_at, updated_at
+                ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (
+                    hid, sl, d.get("name"), "hotel", d.get("lat"), d.get("lon"), d.get("address"),
+                    d.get("city"), d.get("city_slug"), d.get("admin1"), d.get("country_code"),
+                    d.get("website"), state, state, d.get("badge"), d.get("scope"), d.get("cc"),
+                    d.get("certification"), d.get("quote"), qsha, d.get("evidence_url"), d.get("checked"),
+                    d.get("has_img"), d.get("score"), d.get("rnd"), d.get("kapak"), d.get("ctx"),
+                    d.get("src_url"), d.get("etype"), d.get("hold_reason"), d.get("held_at"),
+                    d.get("img"), d.get("qt"), d.get("tc"), d.get("links"), d.get("assoc"),
+                    qsha, 0, now, now,
+                ),
+            )
+            # Normalized evidence snapshot
+            dst.execute(
+                """INSERT INTO evidence(
+                    hotel_id, page_url, paragraph, quote, quote_sha256, ev_type,
+                    scope_json, cc, decision, decision_by, checked_at, is_current
+                ) VALUES(?,?,?,?,?,?,?,?,?,?,?,1)""",
+                (
+                    hid, d.get("evidence_url"), d.get("ctx"), d.get("quote"), qsha,
+                    d.get("etype"), d.get("scope"), d.get("cc"), state, "baseline_import", d.get("checked"),
+                ),
+            )
+            # Normalized links
+            links_obj = _safe_json_loads(d.get("links"), {})
+            if isinstance(links_obj, dict):
+                for prov, u in links_obj.items():
+                    if isinstance(u, str) and u.strip():
+                        dst.execute(
+                            """INSERT OR IGNORE INTO links(hotel_id, provider, url, status, checked_at)
+                               VALUES(?,?,?,?,?)""",
+                            (hid, str(prov), u.strip(), "pending", None),
+                        )
+            elif isinstance(links_obj, list):
+                for item in links_obj:
+                    if isinstance(item, dict) and item.get("url"):
+                        prov = str(item.get("provider") or item.get("p") or "link")
+                        dst.execute(
+                            """INSERT OR IGNORE INTO links(hotel_id, provider, url, status, checked_at)
+                               VALUES(?,?,?,?,?)""",
+                            (hid, prov, str(item["url"]).strip(), "pending", None),
+                        )
+            # Normalized photos
+            imgs = _safe_json_loads(d.get("img"), [])
+            if isinstance(imgs, list):
+                for idx, entry in enumerate(imgs):
+                    u = entry if isinstance(entry, str) else (entry.get("url") or entry.get("u") if isinstance(entry, dict) else "")
+                    if u and isinstance(u, str):
+                        dst.execute(
+                            """INSERT OR IGNORE INTO photos(hotel_id, url, status, cover_rank, checked_at)
+                               VALUES(?,?,?,?,?)""",
+                            (hid, u.strip(), "pending", idx, None),
+                        )
+            # Normalized translations keyed by quote_sha256 (F1)
+            if qsha:
+                qt_obj = _safe_json_loads(d.get("qt"), {})
+                if isinstance(qt_obj, dict):
+                    for lang, txt in qt_obj.items():
+                        if isinstance(txt, str) and txt:
+                            dst.execute(
+                                """INSERT OR IGNORE INTO translations(quote_sha256, lang, text, kind, updated_at)
+                                   VALUES(?,?,?, 'qt', ?)""",
+                                (qsha, str(lang), txt, now),
+                            )
+                tc_obj = _safe_json_loads(d.get("tc"), {})
+                if isinstance(tc_obj, dict):
+                    for lang, txt in tc_obj.items():
+                        if isinstance(txt, str) and txt:
+                            dst.execute(
+                                """INSERT OR IGNORE INTO translations(quote_sha256, lang, text, kind, updated_at)
+                                   VALUES(?,?,?, 'tc', ?)""",
+                                (qsha, str(lang), txt, now),
+                            )
+            # Initialize all 8 checks as pending
+            for fld in CHECK_FIELDS:
+                dst.execute(
+                    "INSERT INTO checks(hotel_id, field, status, checked_at) VALUES(?,?, 'pending', NULL)",
+                    (hid, fld),
+                )
+
+        for r in live_rows:
+            _insert_hotel_row(r, "published")
+        for r in hold_rows:
+            _insert_hotel_row(r, "hold")
+
+        # 3. Import places
+        for r in src.execute("SELECT * FROM cities"):
+            d = dict(r)
+            dst.execute(
+                """INSERT INTO places(place_type, key_id, slug, name, admin1, country_code, hotel_count, lat, lon, img, page, is_dirty)
+                   VALUES('city',?,?,?,?,?,?,?,?,?,?,0)""",
+                (d["slug"], d["slug"], d.get("name"), d.get("admin1"), d.get("country_code"), d.get("hotel_count"), d.get("lat"), d.get("lon"), d.get("img"), d.get("page")),
+            )
+        for r in src.execute("SELECT * FROM cities_hold"):
+            d = dict(r)
+            dst.execute(
+                """INSERT INTO places(place_type, key_id, slug, name, admin1, country_code, hotel_count, lat, lon, img, page, held_at, is_dirty)
+                   VALUES('city_hold',?,?,?,?,?,?,?,?,?,?,?,0)""",
+                (d["slug"], d["slug"], d.get("name"), d.get("admin1"), d.get("country_code"), d.get("hotel_count"), d.get("lat"), d.get("lon"), d.get("img"), d.get("page"), d.get("held_at")),
+            )
+        for r in src.execute("SELECT * FROM countries"):
+            d = dict(r)
+            dst.execute(
+                """INSERT INTO places(place_type, key_id, code, slug, name, hotel_count, city_count, img, is_dirty)
+                   VALUES('country',?,?,?,?,?,?,?,0)""",
+                (d["code"], d["code"], d.get("slug"), d.get("name"), d.get("hotel_count"), d.get("city_count"), d.get("img")),
+            )
+        for r in src.execute("SELECT * FROM countries_hold"):
+            d = dict(r)
+            dst.execute(
+                """INSERT INTO places(place_type, key_id, code, slug, name, hotel_count, city_count, img, held_at, is_dirty)
+                   VALUES('country_hold',?,?,?,?,?,?,?,?,0)""",
+                (d["code"], d["code"], d.get("slug"), d.get("name"), d.get("hotel_count"), d.get("city_count"), d.get("img"), d.get("held_at")),
+            )
+
+        # 4. Import aliases
+        for r in src.execute("SELECT old, new FROM hotel_alias"):
+            dst.execute("INSERT INTO aliases(kind, old, new) VALUES('hotel',?,?)", (r[0], r[1]))
+        for r in src.execute("SELECT old, new FROM city_alias"):
+            dst.execute("INSERT INTO aliases(kind, old, new) VALUES('city',?,?)", (r[0], r[1]))
+
+        # 5. Import i18n & i18n_src
+        for r in src.execute("SELECT lang, json FROM i18n"):
+            dst.execute("INSERT INTO i18n_store(tbl, k, json) VALUES('i18n',?,?)", (r[0], r[1]))
+        for r in src.execute("SELECT k, json FROM i18n_src"):
+            dst.execute("INSERT INTO i18n_store(tbl, k, json) VALUES('i18n_src',?,?)", (r[0], r[1]))
+
+        # 6. Import decisions overrides (G3) & c_covers audited photos (3,274)
+        dec_count = _import_decisions_from_files(
+            dst, slug_to_id, id_set, now,
+            decisions_seed_path=decisions_seed_path,
+            claude_keep_path=claude_keep_path,
+        )
+        cov_count = _import_cover_progress(dst, slug_to_id, now, cover_progress_path)
+
+        total_hotels = len(live_rows) + len(hold_rows)
+        summary = {
+            "manifest_ok": True,
+            "byte_mode": ver["byte_mode"],
+            "live_hotels": len(live_rows),
+            "hold_hotels": len(hold_rows),
+            "total_hotels": total_hotels,
+            "decisions_imported": dec_count,
+            "covers_imported": cov_count,
+        }
+        dst.execute(
+            """INSERT INTO runs(run_id, job, started_at, finished_at, expected, processed, status, summary_json)
+               VALUES(?,?,?,?,?,?,?,?)""",
+            (f"import-{started}", "stage4_import", started, _now_iso(), total_hotels, total_hotels, "done", json.dumps(summary)),
+        )
+        dst.commit()
+        return summary
+    finally:
+        src.close()
+        dst.close()
+
+
+def _has_human_decision(conn: sqlite3.Connection, hotel_id: str, field: str) -> sqlite3.Row | None:
+    return conn.execute(
+        "SELECT decision, reason, actor, decided_at FROM decisions WHERE hotel_id=? AND field=?",
+        (hotel_id, field),
+    ).fetchone()
+
+
+def apply_human_decisions(
+    master_path: str,
+    decisions_list: list[dict[str, Any]],
+    *,
+    source_file: str = "manual",
+) -> dict[str, int]:
+    """Write human/strong-model final overrides into `decisions` and update hotel state/checks (G3)."""
+    conn = connect_master(master_path)
+    now = _now_iso()
+    applied = 0
+    skipped = 0
+    try:
+        for d in decisions_list:
+            hid = str(d.get("hotel_id") or d.get("id") or "")
+            if not hid and d.get("slug"):
+                row = conn.execute("SELECT id FROM hotels WHERE slug=?", (str(d["slug"]),)).fetchone()
+                hid = str(row["id"]) if row else ""
+            if not hid:
+                skipped += 1
+                continue
+            field = str(d.get("field") or "state")
+            dec = str(d.get("decision") or "").strip().lower()
+            reason = str(d.get("reason") or "")[:500]
+            actor = str(d.get("actor") or "emre")
+            dec_at = str(d.get("decided_at") or now)
+            conn.execute(
+                """INSERT INTO decisions(hotel_id, field, decision, reason, actor, decided_at, source_file)
+                   VALUES(?,?,?,?,?,?,?)
+                   ON CONFLICT(hotel_id, field) DO UPDATE SET
+                     decision=excluded.decision, reason=excluded.reason,
+                     actor=excluded.actor, decided_at=excluded.decided_at, source_file=excluded.source_file""",
+                (hid, field, dec, reason, actor, dec_at, source_file),
+            )
+            exists = conn.execute("SELECT state FROM hotels WHERE id=?", (hid,)).fetchone()
+            if exists and field in ("state", "evidence") and dec in VALID_STATES:
+                if dec == "hold":
+                    conn.execute(
+                        "UPDATE hotels SET state='hold', hold_reason=?, held_at=?, dirty_mask=dirty_mask|1, updated_at=? WHERE id=?",
+                        (reason or "human_decision", dec_at[:10], now, hid),
+                    )
+                elif dec == "published":
+                    conn.execute(
+                        "UPDATE hotels SET state='published', hold_reason=NULL, held_at=NULL, dirty_mask=dirty_mask|1, updated_at=? WHERE id=?",
+                        (now, hid),
+                    )
+                else:
+                    conn.execute(
+                        "UPDATE hotels SET state=?, dirty_mask=dirty_mask|1, updated_at=? WHERE id=?",
+                        (dec, now, hid),
+                    )
+                chk_st = "ok" if dec == "published" else ("hide" if dec in ("hold", "rejected") else "review")
+                conn.execute(
+                    """INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at)
+                       VALUES(?, 'evidence', ?, 'decision_override', ?, ?)""",
+                    (hid, chk_st, f"{actor}:{dec}", now),
+                )
+            applied += 1
+        conn.commit()
+        return {"applied": applied, "skipped": skipped}
+    finally:
+        conn.close()
+
+
+def merge_scan_results(
+    master_path: str,
+    scan_records: list[dict[str, Any]],
+    *,
+    pack_file: str = "",
+    run_id: str = "",
+) -> dict[str, int]:
+    """Single-writer merge of scan shard site/page metadata into master.sqlite."""
+    conn = connect_master(master_path)
+    started = _now_iso()
+    now = started
+    sites_up = 0
+    pages_up = 0
+    try:
+        for idx, rec in enumerate(scan_records):
+            hid = str(rec.get("site_key") or rec.get("id") or "")
+            dom = _norm_domain(rec.get("final_url") or rec.get("website") or "")
+            st = str(rec.get("status") or "unknown")
+            furl = str(rec.get("final_url") or "")
+            pread = int(rec.get("pages_read") or 0)
+            if dom:
+                conn.execute(
+                    """INSERT INTO sites(domain, last_read, status, attempts, next_try_at, final_url, pages_read)
+                       VALUES(?,?,?,1,NULL,?,?)
+                       ON CONFLICT(domain) DO UPDATE SET
+                         last_read=excluded.last_read, status=excluded.status,
+                         attempts=sites.attempts+1, final_url=excluded.final_url,
+                         pages_read=excluded.pages_read""",
+                    (dom, now[:10], st, furl, pread),
+                )
+                sites_up += 1
+            for pg in rec.get("pages_meta") or []:
+                u = str(pg.get("url") or "")
+                if not u:
+                    continue
+                conn.execute(
+                    """INSERT INTO pages(site_domain, url, final_url, lang, heading_chain, text_sha256,
+                                         pack_file, pack_line, read_at, truncated, http_status, outcome)
+                       VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+                       ON CONFLICT(url) DO UPDATE SET
+                         final_url=excluded.final_url, lang=excluded.lang,
+                         heading_chain=excluded.heading_chain, text_sha256=excluded.text_sha256,
+                         pack_file=excluded.pack_file, pack_line=excluded.pack_line,
+                         read_at=excluded.read_at, truncated=excluded.truncated,
+                         http_status=excluded.http_status, outcome=excluded.outcome""",
+                    (
+                        dom or _norm_domain(u), u, str(pg.get("final_url") or u), str(pg.get("lang") or ""),
+                        str(pg.get("heading_chain") or ""), str(pg.get("text_sha256") or ""),
+                        pack_file, idx, now[:10], 1 if pg.get("truncated") else 0,
+                        pg.get("http_status"), str(pg.get("outcome") or ""),
+                    ),
+                )
+                pages_up += 1
+            # Mark blocked sites on website check when blocked/dns_dead
+            if hid and st in ("blocked", "robots_disallow"):
+                conn.execute(
+                    """INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at)
+                       VALUES(?, 'website', 'blocked', 'scan', ?, ?)""",
+                    (hid, st, now),
+                )
+        if run_id:
+            conn.execute(
+                """INSERT OR REPLACE INTO runs(run_id, job, started_at, finished_at, expected, processed, status, summary_json)
+                   VALUES(?, 'scan_merge', ?, ?, ?, ?, 'done', ?)""",
+                (run_id, started, _now_iso(), len(scan_records), len(scan_records), json.dumps({"sites": sites_up, "pages": pages_up})),
+            )
+        conn.commit()
+        return {"sites_updated": sites_up, "pages_updated": pages_up}
+    finally:
+        conn.close()
+
+
+def merge_judge_results(
+    master_path: str,
+    judge_records: list[dict[str, Any]],
+    *,
+    run_id: str = "",
+) -> dict[str, int]:
+    """Single-writer merge of gfcore.judge decisions respecting G3 (decisions override) and F1 (quote_sha256)."""
+    conn = connect_master(master_path)
+    started = _now_iso()
+    now = started
+    updated = 0
+    overridden = 0
+    stale_tr = 0
+    try:
+        for rec in judge_records:
+            hid = str(rec.get("id") or "")
+            if "::" in hid:
+                hid = hid.split("::", 1)[1]
+            hrow = conn.execute(
+                "SELECT id, state, quote_sha256, raw_quote_sha256 FROM hotels WHERE id=?", (hid,)
+            ).fetchone()
+            if not hrow:
+                continue
+            dec = str(rec.get("decision") or "review").lower()
+            if dec not in VALID_STATES:
+                dec = "review"
+            new_q = str(rec.get("quote") or "")
+            new_qsha = quote_sha256(new_q) if new_q else str(hrow["quote_sha256"] or "")
+            ev_url = str(rec.get("evidence_url") or "")
+            cc = str(rec.get("cc") or "")
+            wq = str(rec.get("warning_quote") or "")
+            scope_list = rec.get("scope") or []
+            scope_json = json.dumps(scope_list, ensure_ascii=False) if isinstance(scope_list, list) else str(scope_list)
+            checked = str(rec.get("checked") or now[:10])
+            by = str(rec.get("by") or "")
+            flags_json = json.dumps(rec.get("flags") or [])
+            codes_json = json.dumps(rec.get("reject_codes") or [])
+            p_res = rec.get("primary") or {}
+            ev_type = str(p_res.get("evidence_type") or "") if isinstance(p_res, dict) else ""
+
+            # Archive prior current evidence and insert new row
+            conn.execute("UPDATE evidence SET is_current=0 WHERE hotel_id=? AND is_current=1", (hid,))
+            conn.execute(
+                """INSERT INTO evidence(
+                    hotel_id, page_url, quote, quote_sha256, ev_type, page_kind, provider,
+                    commitment, location_match, scope_json, cc, warning_quote, decision,
+                    rule_flags_json, reject_codes_json, decision_by, primary_model, second_model,
+                    checked_at, is_current
+                ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)""",
+                (
+                    hid, ev_url, new_q, new_qsha, ev_type, str(rec.get("page_kind") or ""),
+                    str(rec.get("provider") or ""), str(rec.get("commitment") or ""),
+                    str(rec.get("location_match") or ""), scope_json, cc, wq, dec,
+                    flags_json, codes_json, by, str(rec.get("primary_model") or ""),
+                    str(rec.get("second_model") or ""), checked,
+                ),
+            )
+
+            # G3: Check human decision lock on state/evidence BEFORE mutating hotels.state
+            human_state = _has_human_decision(conn, hid, "state")
+            human_ev = _has_human_decision(conn, hid, "evidence")
+            if human_state or (human_ev and dec in ("rejected", "review")):
+                overridden += 1
+                chk_st = "review" if dec == "review" else ("ok" if (human_state and human_state["decision"] == "published") else "hide")
+                conn.execute(
+                    """INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at)
+                       VALUES(?, 'evidence', ?, 'g3_locked', ?, ?)""",
+                    (hid, chk_st, f"judge={dec};locked={((human_state or human_ev)['decision'])}", now),
+                )
+            else:
+                old_qsha = str(hrow["raw_quote_sha256"] or hrow["quote_sha256"] or "")
+                q_changed = bool(new_q and new_qsha and new_qsha != old_qsha)
+                if q_changed:
+                    # F1: quote changed -> clear cached raw translations and mark translations pending!
+                    conn.execute(
+                        """UPDATE hotels SET state=?, quote=?, quote_sha256=?, evidence_url=?, cc=?,
+                                  scope=?, checked=?, raw_qt_json=NULL, raw_tc_json=NULL,
+                                  dirty_mask=dirty_mask|1, updated_at=? WHERE id=?""",
+                        (dec, new_q, new_qsha, ev_url, cc, scope_json, checked, now, hid),
+                    )
+                    conn.execute(
+                        """INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at)
+                           VALUES(?, 'translations', 'pending', 'f1_quote_changed', 'quote_sha256 changed', ?)""",
+                        (hid, now),
+                    )
+                    stale_tr += 1
+                else:
+                    hold_rsn = ",".join(rec.get("reject_codes") or []) if dec in ("hold", "rejected") else None
+                    held_at = now[:10] if dec in ("hold", "rejected") else None
+                    conn.execute(
+                        """UPDATE hotels SET state=?, checked=?, hold_reason=COALESCE(?, hold_reason),
+                                  held_at=COALESCE(?, held_at), dirty_mask=dirty_mask|1, updated_at=? WHERE id=?""",
+                        (dec, checked, hold_rsn, held_at, now, hid),
+                    )
+                if rec.get("drop_website"):
+                    conn.execute(
+                        """INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at)
+                           VALUES(?, 'website', 'hide', 'b7_d3', 'drop_website', ?)""",
+                        (hid, now),
+                    )
+                ev_chk = "ok" if dec == "published" else ("review" if dec == "review" else "hide")
+                conn.execute(
+                    """INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at)
+                       VALUES(?, 'evidence', ?, ?, ?, ?)""",
+                    (hid, ev_chk, by or "judge", ",".join(rec.get("reject_codes") or [])[:200], now),
+                )
+                # Populate lodging check from judge verdict
+                if isinstance(p_res, dict) and p_res.get("is_lodging"):
+                    l_st = "ok" if p_res["is_lodging"] == "yes" else ("hide" if p_res["is_lodging"] == "no" else "review")
+                    conn.execute(
+                        """INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at)
+                           VALUES(?, 'lodging', ?, 'judge', ?, ?)""",
+                        (hid, l_st, str(p_res["is_lodging"]), now),
+                    )
+                if isinstance(p_res, dict) and p_res.get("is_this_hotel"):
+                    i_st = "ok" if p_res["is_this_hotel"] == "yes" else ("hide" if p_res["is_this_hotel"] == "no" else "review")
+                    conn.execute(
+                        """INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at)
+                           VALUES(?, 'identity', ?, 'judge', ?, ?)""",
+                        (hid, i_st, str(p_res["is_this_hotel"]), now),
+                    )
+                # B25 gate override on identity check
+                if any(str(c).startswith("b25_") for c in (rec.get("reject_codes") or [])):
+                    conn.execute(
+                        """INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at)
+                           VALUES(?, 'identity', 'review', 'b25', ?, ?)""",
+                        (hid, ",".join(c for c in rec.get("reject_codes") or [] if str(c).startswith("b25_"))[:200], now),
+                    )
+            updated += 1
+
+        if run_id:
+            conn.execute(
+                """INSERT OR REPLACE INTO runs(run_id, job, started_at, finished_at, expected, processed, status, summary_json)
+                   VALUES(?, 'judge_merge', ?, ?, ?, ?, 'done', ?)""",
+                (run_id, started, _now_iso(), len(judge_records), updated, json.dumps({"updated": updated, "g3_locked": overridden, "f1_stale_tr": stale_tr})),
+            )
+        conn.commit()
+        return {"updated": updated, "g3_locked": overridden, "f1_stale_tr": stale_tr}
+    finally:
+        conn.close()
+
+
+def _cli() -> None:
+    ap = argparse.ArgumentParser(prog="gfcore.master")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    p_imp = sub.add_parser("import")
+    p_imp.add_argument("--master", required=True)
+    p_imp.add_argument("--live-sqlite", required=True)
+    p_imp.add_argument("--manifest", required=True)
+    p_imp.add_argument("--decisions-seed", default="")
+    p_imp.add_argument("--claude-keep", default="")
+    p_imp.add_argument("--cover-progress", default="")
+    p_imp.add_argument("--no-sha256", action="store_true")
+
+    p_dec = sub.add_parser("apply-decisions")
+    p_dec.add_argument("--master", required=True)
+    p_dec.add_argument("--in", dest="inp", required=True)
+    p_dec.add_argument("--source", default="manual")
+
+    args = ap.parse_args()
+    if args.cmd == "import":
+        res = import_live_d1(
+            args.master,
+            args.live_sqlite,
+            args.manifest,
+            decisions_seed_path=args.decisions_seed,
+            claude_keep_path=args.claude_keep,
+            cover_progress_path=args.cover_progress,
+            check_sha256=not args.no_sha256,
+        )
+        print(json.dumps(res), flush=True)
+    elif args.cmd == "apply-decisions":
+        raw = open(args.inp, encoding="utf-8").read().strip()
+        if raw.startswith("["):
+            items = json.loads(raw)
+        else:
+            items = [json.loads(l) for l in raw.splitlines() if l.strip()]
+        res = apply_human_decisions(args.master, items, source_file=args.source)
+        print(json.dumps(res), flush=True)
+
+
+if __name__ == "__main__":
+    _cli()

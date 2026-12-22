@@ -1,0 +1,232 @@
+name: release
+# Unified master.sqlite builder, Stage 4 import+0-diff verifier, human decision applier, and numeric status publisher.
+# Public repo hygiene: all DBs & decisions stay age-encrypted on GitHub Releases; origin/data gets numeric JSON only.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "import_verify | apply_decisions | status_only"
+        type: choice
+        options:
+          - import_verify
+          - apply_decisions
+          - status_only
+        default: "import_verify"
+      seed_tag:
+        description: "GitHub Release tag containing encrypted live D1 seed (for import_verify)"
+        default: "master-seed-2026-12-22"
+      decisions_asset:
+        description: "Encrypted decisions asset name on master-db release (for apply_decisions)"
+        default: "decisions_stage5.json.gz.age"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: master
+  cancel-in-progress: false
+
+env:
+  AGE_RECIPIENT: age1g76m28pwsjp5xmsnnyj3hkvhxu3y2tr3v23ma3g82ztksx7try3sn273wp
+  INPUT_RECIPIENT: age1782zp6juna96rv3cluxt5m66mtmsgaghhstnf86786lecld7vqyq253m2a
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq age zstd
+          pip install -q requests
+      - name: Execute master release task
+        env:
+          INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}"
+          MODE: "${{ inputs.mode }}"
+          SEED_TAG: "${{ inputs.seed_tag }}"
+          DEC_ASSET: "${{ inputs.decisions_asset }}"
+        run: |
+          set -euo pipefail
+          umask 077
+          WORK=/tmp/gf_rel
+          mkdir -p "$WORK"
+          trap 'rm -rf "$WORK" /tmp/dd' EXIT
+
+          if [ -z "$INPUT_AGE_KEY" ]; then
+            echo "FATAL: INPUT_AGE_KEY missing" >&2
+            exit 1
+          fi
+          printf '%s\n' "$INPUT_AGE_KEY" > "$WORK/in.key"
+          git fetch -q origin data:refs/remotes/origin/data
+
+          # Ensure master-db release exists
+          if ! gh release view master-db -R "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release create master-db -R "${{ github.repository }}" --title "Master DB (encrypted)" --notes "Encrypted master.sqlite snapshots (latest + last 10 versions). Public repo: age-encrypted only."
+          fi
+
+          if [ "$MODE" = "import_verify" ]; then
+            if git ls-remote --exit-code --heads origin seed-tmp >/dev/null 2>&1; then
+              echo "[release] Promoting encrypted seed from temporary branch seed-tmp -> Release $SEED_TAG"
+              git fetch -q --depth 1 origin seed-tmp:refs/remotes/origin/seed-tmp
+              git show "origin/seed-tmp:live_d1_2026-12-22.sqlite.gz.age" > "$WORK/live_d1_2026-12-22.sqlite.gz.age"
+              git show "origin/seed-tmp:manifest.json" > "$WORK/manifest.json"
+              git show "origin/seed-tmp:decisions_seed.json.gz.age" > "$WORK/decisions_seed.json.gz.age"
+              if ! gh release view "$SEED_TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then
+                gh release create "$SEED_TAG" -R "${{ github.repository }}" --title "Master DB Seed ($SEED_TAG, encrypted)" --notes "Encrypted live D1 snapshot + numeric manifest + encrypted decisions seed."
+              fi
+              gh release upload "$SEED_TAG" -R "${{ github.repository }}" \
+                "$WORK/live_d1_2026-12-22.sqlite.gz.age" \
+                "$WORK/manifest.json" \
+                "$WORK/decisions_seed.json.gz.age" \
+                --clobber
+              git push origin --delete seed-tmp || true
+            else
+              echo "[release] Downloading encrypted seed from $SEED_TAG"
+              gh release download "$SEED_TAG" -R "${{ github.repository }}" -D "$WORK" \
+                -p "live_d1_2026-12-22.sqlite.gz.age" \
+                -p "manifest.json" \
+                -p "decisions_seed.json.gz.age"
+            fi
+
+            age -d -i "$WORK/in.key" "$WORK/live_d1_2026-12-22.sqlite.gz.age" | gunzip > "$WORK/live_d1.sqlite"
+            age -d -i "$WORK/in.key" "$WORK/decisions_seed.json.gz.age" | gunzip > "$WORK/decisions_seed.json"
+
+            CK_ARG=""
+            if git cat-file -e "origin/data:verify/claude_keep.json.age" 2>/dev/null; then
+              git show "origin/data:verify/claude_keep.json.age" | age -d -i "$WORK/in.key" > "$WORK/claude_keep.json"
+              CK_ARG="--claude-keep $WORK/claude_keep.json"
+            fi
+
+            COV_ARG=""
+            if git cat-file -e "origin/data:c_covers/progress.jsonl.gz.age" 2>/dev/null; then
+              git show "origin/data:c_covers/progress.jsonl.gz.age" | age -d -i "$WORK/in.key" | gunzip > "$WORK/cover_progress.jsonl"
+              COV_ARG="--cover-progress $WORK/cover_progress.jsonl"
+            fi
+
+            echo "[release] Running manifest verification + lossless import"
+            python3 -m gfcore.master import \
+              --master "$WORK/master.sqlite" \
+              --live-sqlite "$WORK/live_d1.sqlite" \
+              --manifest "$WORK/manifest.json" \
+              --decisions-seed "$WORK/decisions_seed.json" \
+              $CK_ARG $COV_ARG
+
+            echo "[release] Running strict 0-diff round-trip verification"
+            set +e
+            python3 -m gfcore.release verify \
+              --master "$WORK/master.sqlite" \
+              --against "$WORK/live_d1.sqlite" \
+              --manifest "$WORK/manifest.json" \
+              --out-sqlite "$WORK/rebuilt_site.sqlite" \
+              --out-report "$WORK/stage4_verify.json"
+            V_RC=$?
+            set -e
+
+            python3 -m gfcore.status \
+              --master "$WORK/master.sqlite" \
+              --out-json "$WORK/status.json" \
+              --out-md "$WORK/status.md"
+
+            # Publish numeric-only verification report & status even if verify failed (for diagnostics)
+            git clone -q --depth 1 -b data "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" /tmp/dd
+            mkdir -p /tmp/dd/master
+            cp "$WORK/stage4_verify.json" /tmp/dd/master/stage4_verify.json
+            cp "$WORK/status.json" /tmp/dd/master/status.json
+            cp "$WORK/status.md" /tmp/dd/master/status.md
+            (
+              cd /tmp/dd
+              git config user.name "gf-bot" && git config user.email "gf-bot@users.noreply.github.com"
+              git add master/stage4_verify.json master/status.json master/status.md
+              if ! git diff --cached --quiet; then
+                git commit -qm "stage4 import_verify run ${{ github.run_id }} (rc=$V_RC)"
+                for i in 1 2 3; do git pull -q --rebase origin data && git push -q origin data && break; sleep 5; done
+              fi
+            )
+
+            if [ "$V_RC" -ne 0 ]; then
+              echo "FATAL: round-trip verification failed (diff != 0 or manifest mismatch)" >&2
+              exit "$V_RC"
+            fi
+
+            # Encrypt & upload master.sqlite (latest + timestamped snapshot; keep last 10 snapshots per §3)
+            TS=$(date -u +%Y%m%dT%H%M%SZ)
+            SNAP_NAME="master-${TS}.sqlite.zst.age"
+            zstd -q -T0 -6 "$WORK/master.sqlite" -o "$WORK/master.sqlite.zst"
+            age -r "$AGE_RECIPIENT" -r "$INPUT_RECIPIENT" "$WORK/master.sqlite.zst" > "$WORK/master-latest.sqlite.zst.age"
+            cp "$WORK/master-latest.sqlite.zst.age" "$WORK/$SNAP_NAME"
+            gh release upload master-db -R "${{ github.repository }}" "$WORK/master-latest.sqlite.zst.age" "$WORK/$SNAP_NAME" --clobber
+
+            # Prune old timestamped snapshots (retain latest 10)
+            OLD_ASSETS=$(gh release view master-db -R "${{ github.repository }}" --json assets -q '.assets[].name' | grep -E '^master-[0-9]{8}T[0-9]{6}Z\.sqlite\.zst\.age$' | sort | head -n -10 || true)
+            for a in $OLD_ASSETS; do
+              gh release delete-asset master-db "$a" -R "${{ github.repository }}" -y || true
+            done
+
+          elif [ "$MODE" = "apply_decisions" ]; then
+            gh release download master-db -R "${{ github.repository }}" -D "$WORK" -p "master-latest.sqlite.zst.age"
+            USED_INBOX=0
+            if git cat-file -e "origin/data:master/${DEC_ASSET}" 2>/dev/null; then
+              git show "origin/data:master/${DEC_ASSET}" > "$WORK/$DEC_ASSET"
+              USED_INBOX=1
+            else
+              gh release download master-db -R "${{ github.repository }}" -D "$WORK" -p "$DEC_ASSET"
+            fi
+            age -d -i "$WORK/in.key" "$WORK/master-latest.sqlite.zst.age" | zstd -q -d -o "$WORK/master.sqlite"
+            if [[ "$DEC_ASSET" == *.gz.age ]]; then
+              age -d -i "$WORK/in.key" "$WORK/$DEC_ASSET" | gunzip > "$WORK/decisions.json"
+            else
+              age -d -i "$WORK/in.key" "$WORK/$DEC_ASSET" > "$WORK/decisions.json"
+            fi
+            python3 -m gfcore.master apply-decisions --master "$WORK/master.sqlite" --in "$WORK/decisions.json" --source "$DEC_ASSET"
+            python3 -m gfcore.status --master "$WORK/master.sqlite" --out-json "$WORK/status.json" --out-md "$WORK/status.md"
+
+            TS=$(date -u +%Y%m%dT%H%M%SZ)
+            zstd -q -T0 -6 "$WORK/master.sqlite" -o "$WORK/master.sqlite.zst"
+            age -r "$AGE_RECIPIENT" -r "$INPUT_RECIPIENT" "$WORK/master.sqlite.zst" > "$WORK/master-latest.sqlite.zst.age"
+            cp "$WORK/master-latest.sqlite.zst.age" "$WORK/master-${TS}.sqlite.zst.age"
+            gh release upload master-db -R "${{ github.repository }}" "$WORK/master-latest.sqlite.zst.age" "$WORK/master-${TS}.sqlite.zst.age" --clobber
+            OLD_ASSETS=$(gh release view master-db -R "${{ github.repository }}" --json assets -q '.assets[].name' | grep -E '^master-[0-9]{8}T[0-9]{6}Z\.sqlite\.zst\.age$' | sort | head -n -10 || true)
+            for a in $OLD_ASSETS; do
+              gh release delete-asset master-db "$a" -R "${{ github.repository }}" -y || true
+            done
+
+            git clone -q --depth 1 -b data "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" /tmp/dd
+            mkdir -p /tmp/dd/master
+            cp "$WORK/status.json" /tmp/dd/master/status.json
+            cp "$WORK/status.md" /tmp/dd/master/status.md
+            if [ "$USED_INBOX" = "1" ] && [ -f "/tmp/dd/master/${DEC_ASSET}" ]; then
+              rm -f "/tmp/dd/master/${DEC_ASSET}"
+            fi
+            (
+              cd /tmp/dd
+              git config user.name "gf-bot" && git config user.email "gf-bot@users.noreply.github.com"
+              git add -A master
+              if ! git diff --cached --quiet; then
+                git commit -qm "apply_decisions run ${{ github.run_id }}"
+                for i in 1 2 3; do git pull -q --rebase origin data && git push -q origin data && break; sleep 5; done
+              fi
+            )
+
+          elif [ "$MODE" = "status_only" ]; then
+            gh release download master-db -R "${{ github.repository }}" -D "$WORK" -p "master-latest.sqlite.zst.age"
+            age -d -i "$WORK/in.key" "$WORK/master-latest.sqlite.zst.age" | zstd -q -d -o "$WORK/master.sqlite"
+            python3 -m gfcore.status --master "$WORK/master.sqlite" --out-json "$WORK/status.json" --out-md "$WORK/status.md"
+            git clone -q --depth 1 -b data "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" /tmp/dd
+            mkdir -p /tmp/dd/master
+            cp "$WORK/status.json" /tmp/dd/master/status.json
+            cp "$WORK/status.md" /tmp/dd/master/status.md
+            (
+              cd /tmp/dd
+              git config user.name "gf-bot" && git config user.email "gf-bot@users.noreply.github.com"
+              git add master/status.json master/status.md
+              if ! git diff --cached --quiet; then
+                git commit -qm "status update run ${{ github.run_id }}"
+                for i in 1 2 3; do git pull -q --rebase origin data && git push -q origin data && break; sleep 5; done
+              fi
+            )
+          fi
