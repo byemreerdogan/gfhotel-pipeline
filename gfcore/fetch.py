@@ -68,9 +68,10 @@ VALID_STATUSES = frozenset({"read_ok", "no_gf", "blocked", "dead", "temporary", 
 
 BLOCK_BODY_RE = re.compile(
     r"(?:<title>\s*(?:just\s+a\s+moment|attention\s+required!\s*\|\s*cloudflare|"
-    r"access\s+denied|are\s+you\s+a\s+robot|verify\s+you\s+are\s+human)\s*</title>|"
+    r"access\s+denied|are\s+you\s+a\s+robot|verify\s+you\s+are\s+human|bot\s+verification)\s*</title>|"
     r"cf-browser-verification|challenge-platform|__cf_chl_|"
-    r"g-recaptcha|hcaptcha\.com|turnstile/v0|verify\s+you\s+are\s+human)",
+    r"g-recaptcha|hcaptcha\.com|turnstile/v0|verify\s+you\s+are\s+human|"
+    r"verifying\s+(?:that\s+)?you\s+are\s+not\s+a\s+robot)",
     re.I,
 )
 LOGIN_WALL_RE = re.compile(

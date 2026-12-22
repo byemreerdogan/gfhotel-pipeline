@@ -535,3 +535,24 @@ def test_a11_unreadable_evidence_never_no_gf_and_prior_quote_selfcheck() -> None
     )
     assert check_prior_quote_in_full_text(no_gf_rec, "Our kitchen proudly offers fresh gluten-free breakfast options every day.") is True
     assert check_prior_quote_in_full_text(no_gf_rec, "Completely unrelated sentence removed from site.") is False
+
+    # Bot Verification HTTP 200 challenge page must classify as blocked, never no_gf
+    async def _run_bot_verif() -> None:
+        app = web.Application()
+        app.router.add_get("/robots.txt", lambda req: web.Response(text="User-agent: *\nAllow: /\n"))
+        app.router.add_get(
+            "/",
+            lambda req: web.Response(
+                text="<html><head><title>Bot Verification</title></head><body><h3>Verifying that you are not a robot...</h3></body></html>",
+                content_type="text/html",
+            ),
+        )
+        runner, base = await _start_server(app)
+        try:
+            async with aiohttp.ClientSession() as sess:
+                sr = await fetch_site(sess, "bot-verif", base + "/", use_sitemap=False)
+                assert sr.status == "blocked"
+        finally:
+            await runner.cleanup()
+
+    asyncio.run(_run_bot_verif())
