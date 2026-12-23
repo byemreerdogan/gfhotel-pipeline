@@ -1,11 +1,11 @@
 {
-  "generated_at": "2026-12-23T06:28:46Z",
+  "generated_at": "2026-12-23T06:47:53Z",
   "total_hotels": 14587,
   "by_state": {
     "hold": 1166,
-    "published": 12519,
+    "published": 12676,
     "rejected": 388,
-    "review": 514
+    "review": 357
   },
   "by_baseline_state": {
     "hold": 1348,
@@ -19,9 +19,9 @@
     },
     "published": {
       "hold": 26,
-      "published": 12519,
+      "published": 12676,
       "rejected": 244,
-      "review": 450
+      "review": 293
     }
   },
   "checks": {
@@ -41,8 +41,8 @@
     "evidence": {
       "hide": 1041,
       "ok": 2267,
-      "pending": 10665,
-      "review": 614
+      "pending": 10832,
+      "review": 447
     },
     "location": {
       "ok": 14538,
@@ -70,22 +70,22 @@
       "pending": 694
     }
   },
-  "pending_any_hotels": 13295,
-  "fully_checked_hotels": 1292,
-  "stage5_core_pending_hotels": 11343,
-  "live_open_reviews": 992,
+  "pending_any_hotels": 13386,
+  "fully_checked_hotels": 1201,
+  "stage5_core_pending_hotels": 11510,
+  "live_open_reviews": 829,
   "photos_pending_hotels": 9671,
   "live_drops": {
     "live_total": 13239,
-    "live_checked": 3107,
-    "live_dropped_total": 720,
-    "live_drop_rate_pct": 23.17
+    "live_checked": 2940,
+    "live_dropped_total": 563,
+    "live_drop_rate_pct": 19.15
   },
   "live_drops_by_reason": [
     {
       "state": "review",
       "reason": "assoc_unverified",
-      "count": 218,
+      "count": 61,
       "over_50_alert": true
     },
     {
@@ -646,6 +646,51 @@
   "links_total": 38355,
   "recent_runs": [
     {
+      "run_id": "enrich-51268225884-hash",
+      "job": "translate_hash_check",
+      "started_at": "2026-12-23T06:47:53Z",
+      "finished_at": "2026-12-23T06:47:53Z",
+      "expected": 14587,
+      "processed": 14587,
+      "status": "done"
+    },
+    {
+      "run_id": "enrich-51268225884-det",
+      "job": "photos_deterministic",
+      "started_at": "2026-12-23T06:47:50Z",
+      "finished_at": "2026-12-23T06:47:52Z",
+      "expected": 14587,
+      "processed": 14587,
+      "status": "done"
+    },
+    {
+      "run_id": "enrich-51268225884-assoc",
+      "job": "enrich_assoc",
+      "started_at": "2026-12-23T06:41:47Z",
+      "finished_at": "2026-12-23T06:47:50Z",
+      "expected": 758,
+      "processed": 758,
+      "status": "done"
+    },
+    {
+      "run_id": "enrich-51268225884-links",
+      "job": "enrich_links",
+      "started_at": "2026-12-23T06:41:44Z",
+      "finished_at": "2026-12-23T06:41:46Z",
+      "expected": 14587,
+      "processed": 14587,
+      "status": "done"
+    },
+    {
+      "run_id": "enrich-51268225884-places",
+      "job": "enrich_places",
+      "started_at": "2026-12-23T06:41:43Z",
+      "finished_at": "2026-12-23T06:41:44Z",
+      "expected": 14587,
+      "processed": 14587,
+      "status": "done"
+    },
+    {
       "run_id": "f4-hash-51266019213-hash",
       "job": "translate_hash_check",
       "started_at": "2026-12-23T06:28:45Z",
@@ -688,51 +733,6 @@
       "finished_at": "2026-12-23T06:27:12Z",
       "expected": 758,
       "processed": 758,
-      "status": "done"
-    },
-    {
-      "run_id": "enrich-51263952342-links",
-      "job": "enrich_links",
-      "started_at": "2026-12-23T06:15:55Z",
-      "finished_at": "2026-12-23T06:15:56Z",
-      "expected": 14587,
-      "processed": 14587,
-      "status": "done"
-    },
-    {
-      "run_id": "enrich-51263952342-places",
-      "job": "enrich_places",
-      "started_at": "2026-12-23T06:15:52Z",
-      "finished_at": "2026-12-23T06:15:53Z",
-      "expected": 14587,
-      "processed": 14587,
-      "status": "done"
-    },
-    {
-      "run_id": "scan-51262449279",
-      "job": "scan_retry",
-      "started_at": "2026-12-23T06:14:38Z",
-      "finished_at": "2026-12-23T06:14:38Z",
-      "expected": 1011,
-      "processed": 1011,
-      "status": "done"
-    },
-    {
-      "run_id": "enrich-51211877737-tr",
-      "job": "translate_pending",
-      "started_at": "2026-12-23T00:49:04Z",
-      "finished_at": "2026-12-23T00:49:26Z",
-      "expected": 1796,
-      "processed": 12,
-      "status": "quota_wait"
-    },
-    {
-      "run_id": "enrich-51211877737-hash",
-      "job": "translate_hash_check",
-      "started_at": "2026-12-23T00:49:03Z",
-      "finished_at": "2026-12-23T00:49:03Z",
-      "expected": 14587,
-      "processed": 14587,
       "status": "done"
     }
   ]
