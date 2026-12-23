@@ -1688,6 +1688,124 @@ def restore_f4_quotes(
         conn.close()
 
 
+def export_scan_shards(
+    master_path: str,
+    out_dir: str,
+    *,
+    shards: int = 20,
+    mode: str = "full",
+    due_only: bool = False,
+    include_a13: bool = False,
+    include_b28_b29: bool = False,
+    force_retry: bool = False,
+    today_override: str = "",
+) -> dict[str, Any]:
+    """Export hotels into JSONL scan shards (full, targeted retry, or A16 due_only scheduled retry)."""
+    os.makedirs(out_dir, exist_ok=True)
+    today = (today_override or _now_iso())[:10]
+    reasons_cnt: dict[str, int] = {
+        "a16_due_retry": 0,
+        "a12_retry": 0,
+        "a12_fetch_status": 0,
+        "a13_no_evidence": 0,
+        "b28_b29": 0,
+    }
+    conn = connect_master(master_path)
+    try:
+        if mode == "full":
+            rows = conn.execute(
+                """SELECT id, slug, name, city, country_code, website, badge, raw_assoc_json,
+                          evidence_url, quote, checked, baseline_state
+                   FROM hotels ORDER BY id"""
+            ).fetchall()
+        else:
+            sites_map = {
+                str(sr["domain"]): (int(sr["attempts"] or 0), str(sr["next_try_at"] or ""), str(sr["status"] or ""))
+                for sr in conn.execute("SELECT domain, attempts, next_try_at, status FROM sites")
+            }
+            cand_rows = conn.execute(
+                """SELECT h.id, h.slug, h.name, h.city, h.country_code, h.website, h.badge, h.raw_assoc_json,
+                          h.evidence_url, h.quote, h.checked, h.baseline_state, h.state,
+                          ce.status AS ev_chk, e.decision_by, e.reject_codes_json
+                   FROM hotels h
+                   LEFT JOIN checks ce ON ce.hotel_id = h.id AND ce.field = 'evidence'
+                   LEFT JOIN evidence e ON e.hotel_id = h.id AND e.is_current = 1
+                   WHERE h.baseline_state = 'published' AND COALESCE(TRIM(h.website), '') != ''
+                   ORDER BY h.id"""
+            ).fetchall()
+            hard_locked_ids: set[str] = set()
+            for dr in conn.execute(
+                """SELECT hotel_id FROM decisions
+                   WHERE field IN ('state', 'evidence') AND COALESCE(liftable, 0) = 0
+                     AND LOWER(decision) IN ('hold', 'rejected')"""
+            ):
+                hard_locked_ids.add(str(dr["hotel_id"]))
+            b28_codes = {"nearby_distance", "guest_review", "blog_or_event_url", "tiny_quote"}
+            rows = []
+            for r in cand_rows:
+                hid = str(r["id"])
+                if hid in hard_locked_ids:
+                    continue
+                dom = _norm_domain(str(r["website"] or ""))
+                att, nxt, sst = sites_map.get(dom, (0, "", ""))
+                ev_chk = str(r["ev_chk"] or "")
+                dec_by = str(r["decision_by"] or "")
+                st = str(r["state"] or "")
+                rc_raw = _safe_json_loads(r["reject_codes_json"], [])
+                rc_set = {str(x) for x in rc_raw} if isinstance(rc_raw, list) else set()
+                take = False
+                if due_only:
+                    if nxt and nxt <= today and att < 3 and (ev_chk == "retry" or sst in ("temporary", "partial")):
+                        take = True
+                        reasons_cnt["a16_due_retry"] += 1
+                else:
+                    if ev_chk == "retry" and (force_retry or not nxt or nxt <= today):
+                        take = True
+                        reasons_cnt["a12_retry"] += 1
+                    elif st in ("hold", "review", "rejected") and dec_by in ("fetch_status", "fetch_status_retry"):
+                        take = True
+                        reasons_cnt["a12_fetch_status"] += 1
+                    elif include_a13 and st in ("hold", "review", "rejected") and (
+                        (dec_by == "no_evidence" and sst != "dead") or sst in ("partial", "temporary")
+                    ):
+                        take = True
+                        reasons_cnt["a13_no_evidence"] += 1
+                    elif include_b28_b29 and st in ("hold", "review", "rejected") and bool(rc_set) and rc_set <= b28_codes:
+                        take = True
+                        reasons_cnt["b28_b29"] += 1
+                if take:
+                    rows.append(r)
+    finally:
+        conn.close()
+    nshards = max(1, int(shards))
+    files = [open(os.path.join(out_dir, f"shard_{i:02d}.jsonl"), "w", encoding="utf-8") for i in range(nshards)]
+    try:
+        for idx, r in enumerate(rows):
+            assoc = _safe_json_loads(r["raw_assoc_json"], [])
+            obj = {
+                "id": str(r["id"]),
+                "slug": str(r["slug"] or ""),
+                "name": str(r["name"] or ""),
+                "city": str(r["city"] or ""),
+                "country_code": str(r["country_code"] or ""),
+                "website": str(r["website"] or ""),
+                "badge": str(r["badge"] or ""),
+                "assoc": assoc if isinstance(assoc, list) else [],
+                "evidence_url": str(r["evidence_url"] or ""),
+                "prior_quote": str(r["quote"] or ""),
+                "prior_checked": str(r["checked"] or ""),
+                "is_live_hotel": str(r["baseline_state"] or "") == "published",
+            }
+            files[idx % nshards].write(json.dumps(obj, ensure_ascii=False) + "\n")
+    finally:
+        for f in files:
+            f.close()
+    meta_out: dict[str, Any] = {"total": len(rows), "shards": nshards, "mode": mode, "due_only": due_only, "today": today}
+    if mode == "retry":
+        meta_out["reasons"] = reasons_cnt
+    return meta_out
+
+
 def _cli() -> None:
     ap = argparse.ArgumentParser(prog="gfcore.master")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -1711,6 +1829,8 @@ def _cli() -> None:
     p_es.add_argument("--out-dir", required=True)
     p_es.add_argument("--shards", type=int, default=20)
     p_es.add_argument("--mode", choices=("full", "retry"), default="full")
+    p_es.add_argument("--due-only", action="store_true")
+    p_es.add_argument("--today", default="")
     p_es.add_argument("--include-a13", action="store_true")
     p_es.add_argument("--include-b28-b29", action="store_true")
     p_es.add_argument("--force-retry", action="store_true")
@@ -1768,97 +1888,17 @@ def _cli() -> None:
         res = apply_human_decisions(args.master, items, source_file=args.source)
         print(json.dumps(res), flush=True)
     elif args.cmd == "export-scan-shards":
-        os.makedirs(args.out_dir, exist_ok=True)
-        today = _now_iso()[:10]
-        conn = connect_master(args.master)
-        try:
-            if args.mode == "full":
-                rows = conn.execute(
-                    """SELECT id, slug, name, city, country_code, website, badge, raw_assoc_json,
-                              evidence_url, quote, checked, baseline_state
-                       FROM hotels ORDER BY id"""
-                ).fetchall()
-            else:
-                sites_map = {
-                    str(sr["domain"]): (int(sr["attempts"] or 0), str(sr["next_try_at"] or ""), str(sr["status"] or ""))
-                    for sr in conn.execute("SELECT domain, attempts, next_try_at, status FROM sites")
-                }
-                cand_rows = conn.execute(
-                    """SELECT h.id, h.slug, h.name, h.city, h.country_code, h.website, h.badge, h.raw_assoc_json,
-                              h.evidence_url, h.quote, h.checked, h.baseline_state, h.state,
-                              ce.status AS ev_chk, e.decision_by, e.reject_codes_json
-                       FROM hotels h
-                       LEFT JOIN checks ce ON ce.hotel_id = h.id AND ce.field = 'evidence'
-                       LEFT JOIN evidence e ON e.hotel_id = h.id AND e.is_current = 1
-                       WHERE h.baseline_state = 'published' AND COALESCE(TRIM(h.website), '') != ''
-                       ORDER BY h.id"""
-                ).fetchall()
-                hard_locked_ids: set[str] = set()
-                for dr in conn.execute(
-                    """SELECT hotel_id FROM decisions
-                       WHERE field IN ('state', 'evidence') AND COALESCE(liftable, 0) = 0
-                         AND LOWER(decision) IN ('hold', 'rejected')"""
-                ):
-                    hard_locked_ids.add(str(dr["hotel_id"]))
-                b28_codes = {"nearby_distance", "guest_review", "blog_or_event_url", "tiny_quote"}
-                rows = []
-                reasons_cnt: dict[str, int] = {"a12_retry": 0, "a12_fetch_status": 0, "a13_no_evidence": 0, "b28_b29": 0}
-                for r in cand_rows:
-                    hid = str(r["id"])
-                    if hid in hard_locked_ids:
-                        continue
-                    dom = _norm_domain(str(r["website"] or ""))
-                    _att, nxt, sst = sites_map.get(dom, (0, "", ""))
-                    ev_chk = str(r["ev_chk"] or "")
-                    dec_by = str(r["decision_by"] or "")
-                    st = str(r["state"] or "")
-                    rc_raw = _safe_json_loads(r["reject_codes_json"], [])
-                    rc_set = {str(x) for x in rc_raw} if isinstance(rc_raw, list) else set()
-                    take = False
-                    if ev_chk == "retry" and (args.force_retry or not nxt or nxt <= today):
-                        take = True
-                        reasons_cnt["a12_retry"] += 1
-                    elif st in ("hold", "review", "rejected") and dec_by in ("fetch_status", "fetch_status_retry"):
-                        take = True
-                        reasons_cnt["a12_fetch_status"] += 1
-                    elif args.include_a13 and st in ("hold", "review", "rejected") and (
-                        (dec_by == "no_evidence" and sst != "dead") or sst in ("partial", "temporary")
-                    ):
-                        take = True
-                        reasons_cnt["a13_no_evidence"] += 1
-                    elif args.include_b28_b29 and st in ("hold", "review", "rejected") and bool(rc_set) and rc_set <= b28_codes:
-                        take = True
-                        reasons_cnt["b28_b29"] += 1
-                    if take:
-                        rows.append(r)
-        finally:
-            conn.close()
-        nshards = max(1, int(args.shards))
-        files = [open(os.path.join(args.out_dir, f"shard_{i:02d}.jsonl"), "w", encoding="utf-8") for i in range(nshards)]
-        try:
-            for idx, r in enumerate(rows):
-                assoc = _safe_json_loads(r["raw_assoc_json"], [])
-                obj = {
-                    "id": str(r["id"]),
-                    "slug": str(r["slug"] or ""),
-                    "name": str(r["name"] or ""),
-                    "city": str(r["city"] or ""),
-                    "country_code": str(r["country_code"] or ""),
-                    "website": str(r["website"] or ""),
-                    "badge": str(r["badge"] or ""),
-                    "assoc": assoc if isinstance(assoc, list) else [],
-                    "evidence_url": str(r["evidence_url"] or ""),
-                    "prior_quote": str(r["quote"] or ""),
-                    "prior_checked": str(r["checked"] or ""),
-                    "is_live_hotel": str(r["baseline_state"] or "") == "published",
-                }
-                files[idx % nshards].write(json.dumps(obj, ensure_ascii=False) + "\n")
-        finally:
-            for f in files:
-                f.close()
-        meta_out: dict[str, Any] = {"total": len(rows), "shards": nshards, "mode": args.mode}
-        if args.mode == "retry":
-            meta_out["reasons"] = reasons_cnt
+        meta_out = export_scan_shards(
+            args.master,
+            args.out_dir,
+            shards=args.shards,
+            mode=args.mode,
+            due_only=args.due_only,
+            include_a13=args.include_a13,
+            include_b28_b29=args.include_b28_b29,
+            force_retry=args.force_retry,
+            today_override=args.today,
+        )
         print(json.dumps(meta_out), flush=True)
     elif args.cmd == "merge-packets":
         res = merge_packets_zst(args.base_zst, args.updates_zst, args.out_zst)

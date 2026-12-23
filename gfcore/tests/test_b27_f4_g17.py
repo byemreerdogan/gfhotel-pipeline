@@ -98,7 +98,7 @@ def test_b27_assoc_page_text_and_zero_llm_recovery(tmp_path: Path) -> None:
     wrong_city_html = "<html><title>Parador de Ronda</title><body><p>" + ("Parador de Ronda in Ronda Malaga certified dining. " * 4) + "</p></body></html>"
 
     assert verify_assoc_page_text("Parador de Toledo", "Toledo", good_html) == (True, "ok")
-    assert verify_assoc_page_text("Parador de Toledo", "Toledo", rec_html) == (False, "member_recommendation")
+    assert verify_assoc_page_text("Parador de Toledo", "Toledo", rec_html) == (False, "member")
     assert verify_assoc_page_text("Parador de Toledo", "Toledo", wrong_city_html)[0] is False
 
     # End-to-end DB test: live association hotel in review/assoc_unverified recovers -> pending -> Tier 0 B13 (0 LLM calls)

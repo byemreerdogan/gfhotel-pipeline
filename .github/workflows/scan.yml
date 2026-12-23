@@ -3,6 +3,8 @@ name: scan
 # Supports mode=retry (only temporary/partial/A13/B28-B29 live hotels, merged into existing packets) and mode=full.
 # Public repo hygiene: shards and outputs are age-encrypted on temporary Release `scan-run-<run_id>`.
 on:
+  schedule:
+    - cron: "5 6 * * *"
   workflow_dispatch:
     inputs:
       mode:
@@ -12,6 +14,10 @@ on:
           - retry
           - full
         default: "retry"
+      due_only:
+        description: "Retry only sites with next_try_at <= today and attempts < 3 (A16)"
+        type: boolean
+        default: false
       shards:
         description: "Shard count (6 for retry, 20 for full)"
         default: "6"
@@ -64,10 +70,11 @@ jobs:
         name: Export encrypted scan shards
         env:
           INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}"
-          MODE: "${{ inputs.mode || 'retry' }}"
-          SHARDS: "${{ inputs.shards || '6' }}"
-          INC_A13: "${{ inputs.include_a13 }}"
-          INC_B28: "${{ inputs.include_b28_b29 }}"
+          MODE: "${{ github.event_name == 'schedule' && 'retry' || (inputs.mode || 'retry') }}"
+          SHARDS: "${{ github.event_name == 'schedule' && '6' || (inputs.shards || '6') }}"
+          DUE_ONLY: "${{ github.event_name == 'schedule' && 'true' || inputs.due_only }}"
+          INC_A13: "${{ github.event_name == 'schedule' && 'false' || inputs.include_a13 }}"
+          INC_B28: "${{ github.event_name == 'schedule' && 'false' || inputs.include_b28_b29 }}"
         run: |
           set -euo pipefail
           umask 077
@@ -78,14 +85,11 @@ jobs:
 
           gh release download master-db -R "${{ github.repository }}" -D "$WORK" -p "master-latest.sqlite.zst.age"
           age -d -i "$WORK/in.key" "$WORK/master-latest.sqlite.zst.age" | zstd -q -d -o "$WORK/master.sqlite"
+          rm -f "$WORK/in.key"
 
           EXTRA_ARGS=(--mode "$MODE" --shards "$SHARDS")
           if [ "$MODE" = "retry" ]; then
-            if gh release view master-db -R "${{ github.repository }}" --json assets -q '.assets[].name' | grep -qx 'stage5_packets.jsonl.zst.age'; then
-              gh release download master-db -R "${{ github.repository }}" -D "$WORK" -p "stage5_packets.jsonl.zst.age"
-              age -d -i "$WORK/in.key" "$WORK/stage5_packets.jsonl.zst.age" > "$WORK/existing_packets.jsonl.zst"
-              EXTRA_ARGS+=(--packets-zst "$WORK/existing_packets.jsonl.zst")
-            fi
+            [ "$DUE_ONLY" = "true" ] && EXTRA_ARGS+=(--due-only)
             [ "$INC_A13" = "true" ] && EXTRA_ARGS+=(--include-a13)
             [ "$INC_B28" = "true" ] && EXTRA_ARGS+=(--include-b28-b29)
           fi
@@ -148,9 +152,9 @@ jobs:
         env:
           INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}"
           SHARD: "${{ matrix.shard }}"
-          MAX_PAGES: "${{ inputs.max_pages }}"
-          MAX_PDFS: "${{ inputs.max_pdfs }}"
-          CONC: "${{ inputs.concurrency }}"
+          MAX_PAGES: "${{ inputs.max_pages || '12' }}"
+          MAX_PDFS: "${{ inputs.max_pdfs || '3' }}"
+          CONC: "${{ inputs.concurrency || '12' }}"
         run: |
           set -euo pipefail
           umask 077

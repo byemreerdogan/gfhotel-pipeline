@@ -24,7 +24,7 @@ from typing import Any
 
 import aiohttp
 
-from gfcore.fetch import CHALLENGE_TITLE_RE, USER_AGENT, RobotsCache, parse_html_page
+from gfcore.fetch import CHALLENGE_TITLE_RE, USER_AGENT, RobotsCache, fetch_page, parse_html_page
 from gfcore.master import DIRTY_CORE, _norm_domain, _now_iso, connect_master
 from gfcore.rules import (
     ASSOC_DIRECTORY_DOMAINS,
@@ -32,6 +32,7 @@ from gfcore.rules import (
     DIRECTORY_PORTAL_DOMAINS,
     OTA_SOCIAL_SHORTENER_DOMAINS,
     RECOMMENDED_MEMBER_RE,
+    _CITY_EXONYMS,
     _domain_of,
     _reg_domain,
     is_b13_verified_association,
@@ -45,6 +46,36 @@ _ASSOC_EVIDENCE_DOMAINS = ASSOC_DIRECTORY_DOMAINS | frozenset({
     "coeliac.org.au",
     "celiacos.org.pt",
 })
+_COLLIDING_BRAND_TOKENS = frozenset({
+    "exe", "catalonia", "parador", "nh", "melia", "barcelo", "iberostar", "riu",
+    "hilton", "marriott", "ibis", "novotel", "mercure", "sofitel", "vincci",
+    "sercotel", "eurostars", "h10", "radisson", "hyatt", "pestana", "scandic",
+    "sheraton", "westin",
+})
+_REGIONAL_CITY_EXONYMS: dict[str, set[str]] = {
+    "figueres": {"figueres", "figueras"}, "figueras": {"figueres", "figueras"},
+    "girona": {"girona", "gerona"}, "gerona": {"girona", "gerona"},
+    "donostia": {"donostia", "san sebastian"}, "san sebastian": {"donostia", "san sebastian"},
+    "a coruna": {"a coruna", "la coruna"}, "la coruna": {"a coruna", "la coruna"},
+    "alicante": {"alicante", "alacant"}, "alacant": {"alicante", "alacant"},
+    "palma": {"palma", "palma de mallorca"}, "palma de mallorca": {"palma", "palma de mallorca"},
+    "lleida": {"lleida", "lerida"}, "lerida": {"lleida", "lerida"},
+    "castellon": {"castellon", "castello"}, "castello": {"castellon", "castello"},
+    "ibiza": {"ibiza", "eivissa"}, "eivissa": {"ibiza", "eivissa"},
+    "mallorca": {"mallorca", "majorca"}, "majorca": {"mallorca", "majorca"},
+    "menorca": {"menorca", "minorca"}, "minorca": {"menorca", "minorca"},
+    "pamplona": {"pamplona", "iruna"}, "iruna": {"pamplona", "iruna"},
+    "zaragoza": {"zaragoza", "saragossa"}, "saragossa": {"zaragoza", "saragossa"},
+    "cordoba": {"cordoba", "cordova"}, "cordova": {"cordoba", "cordova"},
+}
+_FAIL_PRIORITY: dict[str, int] = {
+    "member": 6,
+    "city_missing": 5,
+    "brand_only": 4,
+    "name_missing": 3,
+    "robots": 2,
+    "http": 1,
+}
 
 # NOTE: "parador" is intentionally NOT in GENERIC so "Parador de X" != "Parador de Y".
 _GENERIC_WORDS = frozenset({
@@ -179,8 +210,13 @@ def _city_matches(hotel_city: str, text_norm: str) -> bool:
     hc = _norm(hotel_city)
     if not hc or len(hc) < 2 or not text_norm:
         return False
-    if re.search(rf"(?<![a-z0-9]){re.escape(hc)}(?![a-z0-9])", text_norm):
-        return True
+    variants: set[str] = {hc}
+    for src_map in (_CITY_EXONYMS, _REGIONAL_CITY_EXONYMS):
+        if hc in src_map:
+            variants.update(_norm(v) for v in src_map[hc] if v)
+    for var in variants:
+        if var and re.search(rf"(?<![a-z0-9]){re.escape(var)}(?![a-z0-9])", text_norm):
+            return True
     ctoks = [t for t in hc.split() if len(t) >= 3 and t not in _GENERIC_WORDS]
     if len(ctoks) >= 2 and all(re.search(rf"(?<![a-z0-9]){re.escape(t)}(?![a-z0-9])", text_norm) for t in ctoks):
         return True
@@ -300,29 +336,55 @@ def match_hotel_to_assoc_entries(
     return best[1] if best else None
 
 
-def verify_assoc_page_text(hotel_name: str, hotel_city: str, page_html: str) -> tuple[bool, str]:
-    """Verify a fetched association listing page matches name + city without member-only recommendation."""
-    if not page_html or len(page_html) < 50:
-        return False, "empty"
-    title, _lang, _headings, _ld, _blocks, text, _links = parse_html_page(page_html, "")
+def verify_assoc_page_fields(
+    hotel_name: str,
+    hotel_city: str,
+    *,
+    title: str,
+    text: str,
+) -> tuple[bool, str]:
+    """Verify fetched association page title+full text against name + city with colliding-brand guard (A15)."""
     if title and CHALLENGE_TITLE_RE.search(title):
-        return False, "blocked_challenge"
-    if len(text.strip()) < 100:
-        return False, "thin"
+        return False, "http"
+    if len((text or "").strip()) < 100:
+        return False, "http"
     if RECOMMENDED_MEMBER_RE.search(text):
-        return False, "member_recommendation"
+        return False, "member"
     tnorm = _norm(f"{title} {text}")
     h_toks = _distinct_toks(hotel_name)
     if not h_toks:
-        return False, "no_name_tokens"
-    matched_toks = {t for t in h_toks if re.search(rf"(?<![a-z0-9]){re.escape(t)}(?![a-z0-9])", tnorm)}
-    if frozenset(matched_toks) in _BRAND_ONLY_SETS and matched_toks != h_toks:
-        return False, "brand_only"
-    if len(matched_toks) / len(h_toks) < 0.75:
+        return False, "name_missing"
+    c_toks = _distinct_toks(hotel_city)
+    h_check = (h_toks - c_toks) or h_toks
+    matched_toks = {t for t in h_check if re.search(rf"(?<![a-z0-9]){re.escape(t)}(?![a-z0-9])", tnorm)}
+    if frozenset(matched_toks) in _BRAND_ONLY_SETS:
+        if matched_toks != h_check:
+            return False, "brand_only"
+        city_vars = {_norm(hotel_city)}
+        for src_map in (_CITY_EXONYMS, _REGIONAL_CITY_EXONYMS):
+            cn = _norm(hotel_city)
+            if cn in src_map:
+                city_vars.update(_norm(v) for v in src_map[cn] if v)
+        b_alt = "|".join(re.escape(t) for t in sorted(matched_toks))
+        c_alt = "|".join(re.escape(v) for v in sorted(v for v in city_vars if v))
+        filler = r"(?:\s+(?:de|del|la|el|los|las|di|da|turismo|nacional|hotel|hotels|gran|grand|collection|city|centro|plaza|placa)){0,3}"
+        if not c_alt or not re.search(rf"(?<![a-z0-9])(?:(?:{b_alt}){filler}\s+(?:{c_alt})|(?:{c_alt}){filler}\s+(?:{b_alt}))(?![a-z0-9])", tnorm):
+            return False, "brand_only"
+    if any(b not in matched_toks for b in (h_check & _COLLIDING_BRAND_TOKENS)):
+        return False, "name_missing"
+    if len(matched_toks) / len(h_check) < 0.75:
         return False, "name_missing"
     if not _city_matches(hotel_city, tnorm):
         return False, "city_missing"
     return True, "ok"
+
+
+def verify_assoc_page_text(hotel_name: str, hotel_city: str, page_html: str) -> tuple[bool, str]:
+    """Verify a fetched association listing page matches name + city without member-only recommendation."""
+    if not page_html or len(page_html) < 50:
+        return False, "http"
+    title, _lang, _headings, _ld, _blocks, text, _links = parse_html_page(page_html, "")
+    return verify_assoc_page_fields(hotel_name, hotel_city, title=title, text=text)
 
 
 def _candidate_assoc_urls(hotel: dict[str, Any]) -> list[str]:
@@ -353,13 +415,19 @@ def _candidate_assoc_urls(hotel: dict[str, Any]) -> list[str]:
     return urls
 
 
+def _pick_higher_fail(cur: str, nxt: str) -> str:
+    if not cur:
+        return nxt
+    return nxt if _FAIL_PRIORITY.get(nxt, 0) > _FAIL_PRIORITY.get(cur, 0) else cur
+
+
 async def _fetch_assoc_pages(
     candidates: list[tuple[str, dict[str, Any]]],
     *,
     timeout_s: float = 15.0,
     gap_per_host: float = 0.5,
     max_fetch: int = 600,
-) -> dict[str, dict[str, Any]]:
+) -> tuple[dict[str, dict[str, Any]], dict[str, str]]:
     candidates = candidates[:max_fetch]
     rb = RobotsCache()
     conn = aiohttp.TCPConnector(limit=8, limit_per_host=2, ssl=False, ttl_dns_cache=300)
@@ -368,51 +436,60 @@ async def _fetch_assoc_pages(
     host_last: dict[str, float] = {}
     sem = asyncio.Semaphore(6)
     verified: dict[str, dict[str, Any]] = {}
+    fail_reasons: dict[str, str] = {}
 
     async with aiohttp.ClientSession(connector=conn, timeout=timeout, headers={"User-Agent": USER_AGENT}) as sess:
         async def _one(hid: str, h: dict[str, Any]) -> None:
+            best_fail = ""
             for u in _candidate_assoc_urls(h):
                 dom = _domain_of(u)
                 if not dom:
                     continue
                 async with sem:
-                    r_st, r_rp = await rb.get(sess, u)
-                    if r_st == "temporary":
-                        continue
-                    if r_st == "parsed" and r_rp is not None and not r_rp.can_fetch(USER_AGENT, u):
-                        continue
                     lock = host_locks.setdefault(dom, asyncio.Lock())
                     async with lock:
                         wait = gap_per_host - (time.monotonic() - host_last.get(dom, 0.0))
                         if wait > 0:
                             await asyncio.sleep(wait)
-                        try:
-                            async with sess.get(u, allow_redirects=True) as resp:
-                                host_last[dom] = time.monotonic()
-                                if resp.status != 200:
-                                    continue
-                                raw = await resp.content.read(512 * 1024)
-                                body = raw.decode(resp.charset or "utf-8", errors="ignore")
-                        except Exception:
-                            host_last[dom] = time.monotonic()
-                            continue
-                ok, reason = verify_assoc_page_text(str(h.get("name") or ""), str(h.get("city") or ""), body)
+                        pr, _links = await fetch_page(
+                            sess,
+                            u,
+                            rb,
+                            country_code=str(h.get("country_code") or ""),
+                            timeout=timeout_s,
+                        )
+                        host_last[dom] = time.monotonic()
+                if pr.error in ("robots_disallow", "robots_unavailable"):
+                    best_fail = _pick_higher_fail(best_fail, "robots")
+                    continue
+                if pr.outcome != "ok":
+                    best_fail = _pick_higher_fail(best_fail, "http")
+                    continue
+                ok, reason = verify_assoc_page_fields(
+                    str(h.get("name") or ""),
+                    str(h.get("city") or ""),
+                    title=pr.title,
+                    text=pr.clean_text,
+                )
                 if ok:
                     verified[hid] = {
                         "method": "assoc_page",
                         "name_match": True,
                         "city_match": True,
-                        "source_url": u,
+                        "source_url": pr.final_url or u,
                         "same_domain": False,
                         "same_address": False,
                         "distance_m": None,
                     }
                     return
-                if reason == "member_recommendation":
+                best_fail = _pick_higher_fail(best_fail, reason)
+                if reason == "member":
+                    fail_reasons[hid] = "member"
                     return
+            fail_reasons[hid] = best_fail or "http"
 
         await asyncio.gather(*(_one(hid, h) for hid, h in candidates))
-    return verified
+    return verified, fail_reasons
 
 
 def load_assoc_list(path: str) -> list[dict[str, Any]]:
@@ -533,13 +610,34 @@ def run_assoc_checks(
                 if not RECOMMENDED_MEMBER_RE.search(hotel["prior_quote"]) and _candidate_assoc_urls(hotel):
                     missing_for_fetch.append((hid, hotel))
 
+        fetch_fail_reasons: dict[str, str] = {}
+        page_fail_reasons: collections.Counter[str] = collections.Counter()
+        live_review_unverified_reasons: collections.Counter[str] = collections.Counter()
+        no_url_ids: set[str] = set()
+        for hid, hotel in hotel_by_id.items():
+            if hotel.get("assoc_verified") is True:
+                continue
+            if str(hotel["badge"]).lower() not in ("association", "certified"):
+                continue
+            if RECOMMENDED_MEMBER_RE.search(hotel["prior_quote"]):
+                fetch_fail_reasons[hid] = "member"
+                continue
+            if not _candidate_assoc_urls(hotel):
+                no_url_ids.add(hid)
+                fetch_fail_reasons[hid] = "no_url"
+
         if fetch_missing and missing_for_fetch:
-            fetched_map = asyncio.run(_fetch_assoc_pages(missing_for_fetch))
+            fetched_map, fetched_fails = asyncio.run(_fetch_assoc_pages(missing_for_fetch))
             for hid, m in fetched_map.items():
                 verified_updates[hid] = m
                 hotel_by_id[hid]["assoc_verified"] = True
                 hotel_by_id[hid]["assoc_match"] = m
                 matched_page += 1
+            for hid, rsn in fetched_fails.items():
+                fetch_fail_reasons[hid] = rsn
+                page_fail_reasons[rsn] += 1
+        for hid in no_url_ids:
+            page_fail_reasons["no_url"] += 1
 
         for hid, hotel in hotel_by_id.items():
             if hid in verified_updates:
@@ -591,6 +689,16 @@ def run_assoc_checks(
                         (hid, now),
                     )
                     recovered_live_review += 1
+            elif (
+                not ok
+                and hotel["baseline_state"] == "published"
+                and hotel["state"] == "review"
+                and str(hotel["badge"]).lower() in ("association", "certified")
+            ):
+                bucket = fetch_fail_reasons.get(hid)
+                if not bucket:
+                    bucket = "member" if reason == "member_recommendation" else ("http" if fetch_missing else "not_fetched")
+                live_review_unverified_reasons[bucket] += 1
 
         summary = {
             "total_badged": len(rows),
@@ -599,6 +707,8 @@ def run_assoc_checks(
             "matched_page": matched_page,
             "fetch_attempted": len(missing_for_fetch) if fetch_missing else 0,
             "recovered_live_review": recovered_live_review,
+            "page_fail_reasons": dict(sorted(page_fail_reasons.items())),
+            "live_review_unverified_reasons": dict(sorted(live_review_unverified_reasons.items())),
             **dict(counts),
         }
         if run_id:
