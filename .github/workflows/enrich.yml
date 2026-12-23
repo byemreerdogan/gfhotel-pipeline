@@ -58,9 +58,15 @@ jobs:
           mkdir -p "$WORK"
           trap 'rm -rf "$WORK" /tmp/dd' EXIT
 
+          git clone -q --depth 1 -b data "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" /tmp/dd
           printf '%s\n' "$INPUT_AGE_KEY" > "$WORK/in.key"
           gh release download master-db -R "${{ github.repository }}" -D "$WORK" -p "master-latest.sqlite.zst.age"
           age -d -i "$WORK/in.key" "$WORK/master-latest.sqlite.zst.age" | zstd -q -d -o "$WORK/master.sqlite"
+          ASSOC_ARG=""
+          if [ -f /tmp/dd/assoc/out/assoc_all.jsonl.gz.age ]; then
+            age -d -i "$WORK/in.key" /tmp/dd/assoc/out/assoc_all.jsonl.gz.age | gunzip -c > "$WORK/assoc_all.jsonl"
+            ASSOC_ARG="--assoc-list $WORK/assoc_all.jsonl"
+          fi
           rm -f "$WORK/in.key"
 
           RUN_ID="enrich-${{ github.run_id }}"
@@ -69,8 +75,8 @@ jobs:
             python3 -m gfcore.places --master "$WORK/master.sqlite" --run-id "$RUN_ID-places"
             echo "[enrich] links (D1-D8)"
             python3 -m gfcore.links --master "$WORK/master.sqlite" --run-id "$RUN_ID-links"
-            echo "[enrich] assoc (B13)"
-            python3 -m gfcore.assoc --master "$WORK/master.sqlite" --run-id "$RUN_ID-assoc"
+            echo "[enrich] assoc (B13/B27)"
+            python3 -m gfcore.assoc --master "$WORK/master.sqlite" $ASSOC_ARG --fetch-missing --run-id "$RUN_ID-assoc"
             echo "[enrich] photos deterministic (E1-E8, keeps c_covers)"
             python3 -m gfcore.photos --master "$WORK/master.sqlite" --deterministic --run-id "$RUN_ID"
             echo "[enrich] translate hash check (F1)"
@@ -102,7 +108,6 @@ jobs:
             gh release delete-asset master-db "$a" -R "${{ github.repository }}" -y || true
           done
 
-          git clone -q --depth 1 -b data "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" /tmp/dd
           mkdir -p /tmp/dd/master
           cp "$WORK/status.json" /tmp/dd/master/status.json
           cp "$WORK/status.md" /tmp/dd/master/status.md
