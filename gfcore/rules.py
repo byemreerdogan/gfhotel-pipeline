@@ -21,6 +21,7 @@ from typing import Any
 
 from gfcore.extract import (
     LODGING_LD_TYPES,
+    NAMED_OTHER_VENUE_RE,
     NON_LODGING_LD_TYPES,
     STANDALONE_DISTANCE_RE,
     EvidencePacket,
@@ -310,7 +311,18 @@ HARD_NON_DINING_URL_RE = re.compile(
     r"understanding-[a-z0-9\-]+-culture|jak-sie-ubrac|zasad-przestrzegac|blog-menu|etiquette|what-to-wear)\b|"
     r"/(?:noclegi|unterkunft|alojamiento|hebergement|alloggi)/[a-z0-9\-]+/[a-z0-9\-]+/\d+|"
     r"/post-|/events?-|/recommended-|/store/p\d+|/shop/product|"
-    r"-guide(?:\.html|/|$)|/\d{3,}/[a-z0-9\-]{20,})",
+    r"-guide(?:\.html|/|$))",
+    re.I,
+)
+# B28: numeric-dir + long slug pattern must NOT reject PDF menus (e.g., /media/5652/dinner-menu-july-2025.pdf).
+NUMERIC_SLUG_URL_RE = re.compile(r"/\d{3,}/[a-z0-9\-]{20,}", re.I)
+# B28: /blog, /news, /post own statements route to review (even if both models say publish).
+BLOG_NEWS_POST_URL_RE = re.compile(
+    r"(?:/(?:blog|blogs|news|post|posts|aktualnosci|actualites|notizie|noticias|neuigkeiten|nieuws|nyheter|uutiset)(?:/|$)|/post-)",
+    re.I,
+)
+_NEARBY_EATERY_CTX_RE = re.compile(
+    r"(?:nearby|off[\s\-]?site|local\s+(?:restaurants?|cafes?|eateries|dining))",
     re.I,
 )
 
@@ -481,6 +493,18 @@ NEARBY_RE = re.compile(
     r"\bmost\s+hotels\s+(?:can|offer)\b|\bbest\s+gluten[\s\-]?free\s+restaurants\b)",
     re.I,
 )
+NEARBY_STRONG_RE = re.compile(
+    r"(?:\d+(?:[.,]\d+)?\s?كم|"
+    r"\bnearby\s+restaurants?\b|\brestaurants?\s+(?:in\s+the\s+area|near\s+the\s+hotel|nearby)\b|"
+    r"\blocal\s+(?:dining|restaurants?|eateries|chain)\b|\bcatena\s+locale\b|"
+    r"\bconsegna\s+in\s+hotel\b|\bdelivery\s+to\s+the\s+hotel\b|\bpartner\s+bar\b|\bbyo\s+licen[cs]e\b|"
+    r"\bserved\s+at\s+nearby\b|"
+    r"\bacross\s+the\s+street\b|\bnext\s+door\s+restaurant\b|"
+    r"\bwalking\s+distance\s+(?:to|from)\s+(?:several\s+)?(?:restaurants?|cafes?|eateries)\b|"
+    r"\bsuper\s*market\b|\bmini\s*market\b|\bgrocery\s+store\b|"
+    r"\bmost\s+hotels\s+(?:can|offer)\b|\bbest\s+gluten[\s\-]?free\s+restaurants\b)",
+    re.I,
+)
 BLOG_EVENT_URL_RE = re.compile(
     r"(?:/blog/|/blogs/|/\d{4}/\d{2}/|/news/|/article/|/articles/|/posts?/|/post-|/recipes?/|"
     r"/wedding|/matrimon|/hochzeit|/boda|/catering|/banquet|/events?/|/events?-|/upcoming-events|/past-events|"
@@ -626,11 +650,13 @@ def is_wrong_directory_property_path(hotel: dict[str, Any], pkt: EvidencePacket)
 
 
 def has_nearby_distance(pkt: EvidencePacket) -> bool:
-    """B17: True if neighbor card block or inline distance indicates a separate nearby venue."""
+    """B17/B28: True if neighbor card block or inline distance indicates a separate named nearby venue."""
     if pkt.nearby_distance_signal:
         return True
+    ctx_win = " ".join(x for x in (pkt.prev_paragraph, pkt.paragraph, pkt.next_paragraph) if x)
+    has_other_venue = bool(NAMED_OTHER_VENUE_RE.search(ctx_win) or _NEARBY_EATERY_CTX_RE.search(ctx_win))
     for fld in (pkt.prev_paragraph, pkt.next_paragraph):
-        if fld and STANDALONE_DISTANCE_RE.match(_norm_ws(fld)):
+        if fld and STANDALONE_DISTANCE_RE.match(_norm_ws(fld)) and has_other_venue:
             return True
     for fld in (pkt.prev_paragraph, pkt.paragraph, pkt.next_paragraph):
         if fld and DISTANCE_EATERY_RE.search(fld):
@@ -643,8 +669,46 @@ def has_nearby_distance(pkt: EvidencePacket) -> bool:
                 continue
             if _BENIGN_DIST_AFTER_RE.search(after):
                 continue
-            return True
+            if has_other_venue:
+                return True
     return False
+
+
+def enrich_short_gf_packet(pkt: EvidencePacket) -> EvidencePacket:
+    """B29: Expand short (<20 char) GF items on main/menu/faq/pdf using heading + short sibling context.
+
+    Leaves packets with no usable heading/sibling context unchanged so `tiny_quote` still triggers.
+    """
+    if pkt.zone not in ("main", "menu", "faq", "pdf"):
+        return pkt
+    base_q = _norm_ws(pkt.quote or pkt.paragraph)
+    if not base_q or len(base_q) >= MIN_QUOTE_LEN or base_q.rstrip().endswith("?"):
+        return pkt
+    if not KW.search(base_q):
+        return pkt
+    last_h = (pkt.heading_path.split(">")[-1].strip() if pkt.heading_path else "") or (pkt.menu_section or "").strip()
+    cand = f"{last_h}: {base_q}" if (last_h and last_h.lower() not in base_q.lower()) else base_q
+    if len(cand) < MIN_QUOTE_LEN:
+        sibs: list[str] = []
+        for sraw in (pkt.next_paragraph, pkt.prev_paragraph):
+            stxt = _norm_ws(sraw or "")
+            if (
+                not stxt
+                or len(stxt) > 120
+                or stxt.rstrip().endswith("?")
+                or STANDALONE_DISTANCE_RE.match(stxt)
+                or (last_h and stxt.lower() == last_h.lower())
+            ):
+                continue
+            sibs.append(stxt)
+        if sibs:
+            joined_items = ", ".join([base_q] + sibs)
+            cand = f"{last_h}: {joined_items}" if (last_h and last_h.lower() not in joined_items.lower()) else joined_items
+    if len(cand) < MIN_QUOTE_LEN or cand == base_q:
+        return pkt
+    from dataclasses import replace as _dc_replace
+
+    return _dc_replace(pkt, quote=cand[:450], paragraph=_norm_ws(f"{cand} {pkt.paragraph}")[:1100] if pkt.paragraph and pkt.paragraph not in cand else cand[:1100])
 
 
 def _norm_sub(s: str) -> str:
@@ -969,13 +1033,21 @@ def collect_second_opinion_flags(
     if web_dom in CHAIN_DOMAINS or any(_reg_domain(_domain_of(p.page_url)) in CHAIN_DOMAINS for p in packets):
         flags.append("chain_domain")
 
-    # 3. nearby_or_local_heading (B17: non-overridable by second model!)
-    if any(
-        has_nearby_distance(p)
-        or NEARBY_RE.search(p.heading_path + " " + p.page_title + " " + p.full_context_text())
-        for p in packets
-    ):
-        flags.append("nearby_or_local_heading")
+    # 3. nearby_or_local_heading (B17: non-overridable by second model; B28: live landmark distances use b28_nearby_distance)
+    is_live_h = bool(hotel.get("is_live_hotel", False))
+    if is_live_h:
+        if any(
+            NEARBY_STRONG_RE.search(p.heading_path + " " + p.page_title + " " + p.full_context_text())
+            for p in packets
+        ):
+            flags.append("nearby_or_local_heading")
+    else:
+        if any(
+            has_nearby_distance(p)
+            or NEARBY_RE.search(p.heading_path + " " + p.page_title + " " + p.full_context_text())
+            for p in packets
+        ):
+            flags.append("nearby_or_local_heading")
 
     # 4. restaurant_like_name
     if NON_LODGING_STRONG_RE.search(name):
@@ -1139,10 +1211,15 @@ def evaluate_pre_llm(
             pth = (url or "").lower()
         return re.sub(r"^/(?:[a-z]{2}(?:_[a-z]{2})?)/", "/", pth)
 
+    is_live_hotel = bool(hotel.get("is_live_hotel", False))
     surviving: list[EvidencePacket] = []
+    b28_soft_pkts: list[EvidencePacket] = []
+    b28_soft_flags: set[str] = set()
     saw_reasons: set[str] = set()
     dropped_partner_paths: set[str] = set()
     for p in packets:
+        # B29: expand short GF items on main/menu/faq/pdf with heading/sibling context before tiny_quote.
+        p = enrich_short_gf_packet(p)
         txt = p.full_context_text()
         q = p.quote
         try:
@@ -1155,11 +1232,6 @@ def evaluate_pre_llm(
             saw_reasons.add("other_property_path")
             continue
 
-        # B4: guest review zone, URL, or first-person guest narrative
-        if p.zone == "review" or REVIEW_URL_RE.search(p.page_url) or GUEST_VOICE_RE.search(p.paragraph):
-            saw_reasons.add("guest_review")
-            continue
-
         # B6: template / placeholder text
         if TEMPLATE_PLACEHOLDER_RE.search(txt):
             saw_reasons.add("template")
@@ -1168,11 +1240,6 @@ def evaluate_pre_llm(
         # B18: UNCONDITIONAL "not suitable for celiacs" (never bypassed by affirmative offers!)
         if NOT_SUITABLE_CELIAC_RE.search(txt):
             saw_reasons.add("not_suitable_celiac")
-            continue
-
-        # B17: distance to external restaurant/eatery (card neighbor ±5 blocks, prev/next, inline, Arabic كم)
-        if has_nearby_distance(p):
-            saw_reasons.add("nearby_distance")
             continue
 
         # E4: external partner pastry bar / local delivery chain (also drops sibling locale copies)
@@ -1184,18 +1251,6 @@ def evaluate_pre_llm(
         # E5: generic third-person hotel/etiquette article
         if GENERIC_HOTEL_ARTICLE_RE.search(txt):
             saw_reasons.add("generic_article")
-            continue
-
-        # E2 & B16: blog / event / catering / job / guide / store URLs (never standalone proof!)
-        if url_path and (
-            HARD_NON_DINING_URL_RE.search(url_path)
-            or (
-                BLOG_DATE_URL_RE.search(url_path)
-                and "/wp-content/uploads/" not in url_path
-                and not url_path.endswith(".pdf")
-            )
-        ):
-            saw_reasons.add("blog_or_event_url")
             continue
 
         # B6: supermarket / mini-market without hotel food words
@@ -1218,7 +1273,7 @@ def evaluate_pre_llm(
             saw_reasons.add("faq_unanswered")
             continue
 
-        # B1: broken/tiny quote with no full context
+        # B1: broken/tiny quote with no full context (after B29 enrichment)
         if len(_norm_ws(p.paragraph)) < MIN_QUOTE_LEN and len(_norm_ws(q)) < MIN_QUOTE_LEN:
             saw_reasons.add("tiny_quote")
             continue
@@ -1230,17 +1285,59 @@ def evaluate_pre_llm(
             saw_reasons.add("negative_no_offer" if has_neg else "allergen_only")
             continue
 
+        # B28 soft-flaggable checks (live hotels only: become mandatory 2-model flags; non-live: hard rejects!)
+        pkt_b28_codes: list[str] = []
+        if p.zone == "review" or REVIEW_URL_RE.search(p.page_url) or GUEST_VOICE_RE.search(p.paragraph):
+            pkt_b28_codes.append("guest_review")
+        if has_nearby_distance(p):
+            pkt_b28_codes.append("nearby_distance")
+        is_blog_or_event = bool(
+            url_path and (
+                HARD_NON_DINING_URL_RE.search(url_path)
+                or (NUMERIC_SLUG_URL_RE.search(url_path) and not url_path.endswith(".pdf"))
+                or (
+                    BLOG_DATE_URL_RE.search(url_path)
+                    and "/wp-content/uploads/" not in url_path
+                    and not url_path.endswith(".pdf")
+                )
+            )
+        )
+        if is_blog_or_event:
+            pkt_b28_codes.append("blog_or_event_url")
+
+        if pkt_b28_codes:
+            for c in pkt_b28_codes:
+                saw_reasons.add(c)
+            if is_live_hotel:
+                b28_soft_pkts.append(p)
+                for c in pkt_b28_codes:
+                    b28_soft_flags.add(f"b28_{c}")
+                if "blog_or_event_url" in pkt_b28_codes and url_path and BLOG_NEWS_POST_URL_RE.search(url_path):
+                    b28_soft_flags.add("b28_blog_news_post")
+            continue
+
         surviving.append(p)
 
     if dropped_partner_paths:
         surviving = [p for p in surviving if _norm_locale_path(p.page_url) not in dropped_partner_paths]
+        b28_soft_pkts = [p for p in b28_soft_pkts if _norm_locale_path(p.page_url) not in dropped_partner_paths]
 
-    if not surviving:
+    chosen_pkts = surviving
+    used_b28_soft = False
+    if not chosen_pkts and is_live_hotel and b28_soft_pkts:
+        chosen_pkts = b28_soft_pkts
+        used_b28_soft = True
+
+    if not chosen_pkts:
         return "reject", sorted(saw_reasons or {"no_valid_evidence"}), [], extras
 
-    flags = collect_second_opinion_flags(hotel, surviving, site_record)
-    extras["surviving_count"] = len(surviving)
-    extras["surviving_packets"] = surviving
+    flags = collect_second_opinion_flags(hotel, chosen_pkts, site_record)
+    if used_b28_soft:
+        flags = sorted(set(flags) | b28_soft_flags)
+    extras["surviving_count"] = len(chosen_pkts)
+    extras["surviving_packets"] = chosen_pkts
+    if used_b28_soft:
+        extras["b28_soft_flags"] = sorted(b28_soft_flags)
     return "pass_to_llm", [], flags, extras
 
 

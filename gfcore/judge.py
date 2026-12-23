@@ -1084,6 +1084,14 @@ def judge_items(
                             cap_codes = ["external_domain"]
                     else:
                         final_dec = "published"
+                    if final_dec == "published":
+                        from gfcore.rules import BLOG_NEWS_POST_URL_RE
+
+                        _ev_tmp = _pick_evidence_packet(pkts, ground["quote"])
+                        _ev_path = (_ev_tmp.page_url if _ev_tmp else str(it.get("evidence_url") or "")).lower()
+                        if "b28_blog_news_post" in all_flags or BLOG_NEWS_POST_URL_RE.search(_ev_path):
+                            final_dec = "review"
+                            cap_codes = ["b28_blog_news_post"]
             elif p_cls == "rejected" and s_cls == "rejected":
                 final_dec = "rejected"
                 cap_codes = sorted(set(p_reasons) | set(s_reasons))

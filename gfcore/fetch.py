@@ -533,7 +533,31 @@ def _is_small_cookie_node(node: Any, body_text_len: int) -> bool:
     return ntxt_len < 1500
 
 
-def _zone_of_ancestors(node: Any, url: str, body_text_len: int = 0) -> str:
+_NON_REVIEW_HEADING_RE = re.compile(
+    r"(?:\bfaq\b|frequently\s+asked|domande|preguntas|fragen|questions\s+fr[ée]quent|veeljgestelde|\bsss\b|"
+    r"\bmenu\b|\bmen[uù]\b|\bcarta\b|speisekarte|\bbreakfast\b|colazion|desayun|fr[üu]hst[üu]ck|petit[\s\-]?d[ée]jeuner|"
+    r"kahvalt|ontbijt|frukost|śniadani|sniadani|\bdining\b|\brestaurant\b|ristorante|restaurante|"
+    r"\bservices?\b|servizi|servicios|leistungen|facilit|amenit|dietary|allergen|allergy|co?eliac|gluten)",
+    re.I,
+)
+_REVIEW_HEADING_RE = re.compile(
+    r"(?:reviews?|testimonials?|recension|opinion|bewertung|\bavis\b|guestbook|guests?\s+say|g[äa]stebuch)",
+    re.I,
+)
+
+
+def _is_false_review_wrapper(node: Any, body_text_len: int, heading_path: str) -> bool:
+    """B28: suppress review zone on page-level wrappers (>50% body) or FAQ/menu/service headings."""
+    if body_text_len > 0:
+        ntxt_len = len(_norm_ws(node.text(separator=" ")))
+        if ntxt_len > body_text_len * 0.50:
+            return True
+    if heading_path and _NON_REVIEW_HEADING_RE.search(heading_path) and not _REVIEW_HEADING_RE.search(heading_path):
+        return True
+    return False
+
+
+def _zone_of_ancestors(node: Any, url: str, body_text_len: int = 0, heading_path: str = "") -> str:
     if REVIEW_URL_RE.search(url or ""):
         return "review"
     cur = node
@@ -547,7 +571,8 @@ def _zone_of_ancestors(node: Any, url: str, body_text_len: int = 0) -> str:
         role = (attrs.get("role") or "").lower()
         meta = _node_meta(cur)
         if _REVIEW_META_RE.search(meta):
-            return "review"
+            if not _is_false_review_wrapper(cur, body_text_len, heading_path):
+                return "review"
         if _is_small_cookie_node(cur, body_text_len):
             return "cookie"
         if tag == "footer" or role == "contentinfo" or re.search(r"\bfooter\b", meta):
@@ -783,7 +808,7 @@ def parse_html_page(html: str, url: str) -> tuple[str, str, list[str], list[dict
         def _emit_accordion(trigger_node: Any, q_txt: str, panel_txt: str, panel_node: Any | None = None) -> None:
             if panel_node is not None:
                 claimed_nodes.add(panel_node.mem_id)
-            z = _zone_of_ancestors(trigger_node, url, body_text_len)
+            z = _zone_of_ancestors(trigger_node, url, body_text_len, heading_path=_hpath())
             acc_zone = z if z in ("review", "footer", "nav") else "faq"
             combined = _norm_ws(f"{q_txt} {panel_txt}")
             _emit(
@@ -804,7 +829,7 @@ def parse_html_page(html: str, url: str) -> tuple[str, str, list[str], list[dict
                 inline_buf.clear()
                 if not txt:
                     return
-                z = _zone_of_ancestors(container, url, body_text_len)
+                z = _zone_of_ancestors(container, url, body_text_len, heading_path=_hpath())
                 _emit(c_tag_default, z, txt)
 
             c = container.child
@@ -876,7 +901,7 @@ def parse_html_page(html: str, url: str) -> tuple[str, str, list[str], list[dict
                                 _emit_accordion(trig, h_txt, p_txt, panel)
                                 c = c.next
                                 continue
-                        z = _zone_of_ancestors(c, url, body_text_len)
+                        z = _zone_of_ancestors(c, url, body_text_len, heading_path=_hpath())
                         _emit(ctag, z, h_txt)
                     c = c.next
                     continue
@@ -894,7 +919,7 @@ def parse_html_page(html: str, url: str) -> tuple[str, str, list[str], list[dict
                     if ctag == "button":
                         _flush_inline()
                         if q_txt:
-                            z = _zone_of_ancestors(c, url, body_text_len)
+                            z = _zone_of_ancestors(c, url, body_text_len, heading_path=_hpath())
                             _emit("button", z, q_txt)
                         c = c.next
                         continue
@@ -902,7 +927,7 @@ def parse_html_page(html: str, url: str) -> tuple[str, str, list[str], list[dict
                 # Pure inline elements (without non-inline descendants or distinct review zone).
                 if ctag in _INLINE_TAGS and not _has_non_inline_descendant(c):
                     meta_c = _node_meta(c)
-                    if _REVIEW_META_RE.search(meta_c):
+                    if _REVIEW_META_RE.search(meta_c) and not _is_false_review_wrapper(c, body_text_len, _hpath()):
                         _flush_inline()
                         t = _norm_ws(c.text(separator=" "))
                         if t:
@@ -922,7 +947,7 @@ def parse_html_page(html: str, url: str) -> tuple[str, str, list[str], list[dict
                 if ctag in _SEMANTIC_LEAF_TAGS and not _has_non_inline_descendant(c):
                     txt = _norm_ws(c.text(separator=" "))
                     if txt:
-                        z = _zone_of_ancestors(c, url, body_text_len)
+                        z = _zone_of_ancestors(c, url, body_text_len, heading_path=_hpath())
                         _emit(ctag, z, txt)
                     c = c.next
                     continue

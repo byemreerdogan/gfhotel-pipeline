@@ -36,6 +36,13 @@ STANDALONE_DISTANCE_RE = re.compile(
     r"^(?:approx\.?\s*|about\s*|~\s*)?\d+(?:[.,]\d+)?\s*(?:km|mi|miles?|kilomet(?:er|re)s?|m|كم)\s*(?:away)?$",
     re.I,
 )
+NAMED_OTHER_VENUE_RE = re.compile(
+    r"\b(?:cafe|caf[eé]|bistro|restaurant|ristorante|restaurante|trattoria|osteria|pizzeria|"
+    r"bakery|patisserie|pasticceria|boulangerie|brasserie|tavern|pub|bar|grill|grille|diner|"
+    r"eatery|steakhouse|deli|gelateria|coffee\s+shop|tea\s+room|taqueria|cantina|sushi|ramen|"
+    r"creperie|supermarket|grocery|food\s+hall|vegetarian\s+friendly)\b",
+    re.I,
+)
 
 
 @dataclass
@@ -387,10 +394,17 @@ def build_evidence_packets(
 
             prev_p = _norm_ws(blocks[idx - 1].get("text", ""))[:500] if idx > 0 else ""
             next_p = _norm_ws(blocks[idx + 1].get("text", ""))[:500] if idx + 1 < len(blocks) else ""
-            nearby_dist = any(
-                j != idx and STANDALONE_DISTANCE_RE.match(_norm_ws(blocks[j].get("text") or ""))
-                for j in range(max(0, idx - 5), min(len(blocks), idx + 6))
-            )
+            nearby_dist = False
+            for j in range(max(0, idx - 5), min(len(blocks), idx + 6)):
+                if j == idx:
+                    continue
+                if STANDALONE_DISTANCE_RE.match(_norm_ws(blocks[j].get("text") or "")):
+                    win_lo = max(0, min(idx, j) - 1)
+                    win_hi = min(len(blocks), max(idx, j) + 2)
+                    win_txt = " ".join(_norm_ws(blocks[k].get("text") or "") for k in range(win_lo, win_hi))
+                    if NAMED_OTHER_VENUE_RE.search(win_txt):
+                        nearby_dist = True
+                        break
 
             # Pair question heading / <dt> / <summary> with following answer block (B1).
             if not faq_q and (tag in ("dt", "summary") or txt.rstrip().endswith("?")):
@@ -400,9 +414,44 @@ def build_evidence_packets(
                     if zone not in ("review", "footer", "nav"):
                         zone = "faq"
 
-            # Keep menu section label alongside menu item line (B1).
+            # Keep menu section label alongside menu item line (B1), and expand short GF items
+            # on main/menu/faq/pdf with heading + up to 2 short same-section sibling items (B29).
+            last_h = hpath.split(">")[-1].strip() if hpath else ""
+            expanded_b29 = False
             if zone == "menu" and menu_section and menu_section.lower() not in txt.lower():
                 quote_src = f"{menu_section}: {txt}"
+            elif zone in ("main", "menu", "faq", "pdf") and len(txt) < MIN_QUOTE_CHARS and not txt.rstrip().endswith("?"):
+                item_parts = [txt]
+                if last_h and last_h.lower() not in txt.lower():
+                    quote_src = f"{last_h}: {txt}"
+                    expanded_b29 = True
+                else:
+                    quote_src = txt
+                if len(quote_src) < MIN_QUOTE_CHARS:
+                    sibs: list[str] = []
+                    for step in (1, -1, 2, -2):
+                        if len(sibs) >= 2:
+                            break
+                        j = idx + step
+                        if j < 0 or j >= len(blocks):
+                            continue
+                        b_j = blocks[j]
+                        if b_j.get("zone", "main") != zone or b_j.get("h", "") != hpath:
+                            continue
+                        stxt = _norm_ws(b_j.get("text") or "")
+                        if (
+                            not stxt
+                            or len(stxt) > 120
+                            or stxt.rstrip().endswith("?")
+                            or STANDALONE_DISTANCE_RE.match(stxt)
+                            or stxt == last_h
+                        ):
+                            continue
+                        sibs.append(stxt)
+                    if sibs:
+                        combined_items = ", ".join(item_parts + sibs)
+                        quote_src = f"{last_h}: {combined_items}" if (last_h and last_h.lower() not in combined_items.lower()) else combined_items
+                        expanded_b29 = True
             else:
                 quote_src = txt
 
@@ -421,7 +470,7 @@ def build_evidence_packets(
                 zone=zone,
                 heading_path=hpath,
                 prev_paragraph=prev_p,
-                paragraph=_center_kw_window(txt),
+                paragraph=_center_kw_window(quote_src if expanded_b29 else txt),
                 next_paragraph=next_p,
                 faq_question=faq_q,
                 faq_answer=faq_a,
