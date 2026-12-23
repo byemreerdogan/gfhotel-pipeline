@@ -176,3 +176,204 @@ def test_b27_assoc_page_text_and_zero_llm_recovery(tmp_path: Path) -> None:
             await runner.cleanup()
 
     asyncio.run(_run_server_and_check())
+
+
+def test_f4_judge_preserves_prior_quote_and_no_pending_translation(tmp_path: Path, monkeypatch) -> None:
+    import datetime
+    import gfcore.judge as jmod
+    from gfcore.extract import EvidencePacket
+    from gfcore.master import merge_judge_results, quote_sha256
+    from gfcore.rules import should_preserve_prior_quote
+
+    old_q = "Our hotel kitchen prepares freshly baked gluten-free bread every morning."
+    new_q = "Gluten-free pasta and pizza options are served in our dining room nightly."
+    page_text = f"{old_q} {new_q}"
+    pkt = EvidencePacket(
+        page_url="https://hotel.example/dining",
+        page_title="Hotel F4",
+        lang="en",
+        menu_section="",
+        zone="main",
+        heading_path="Dining",
+        paragraph=page_text,
+        prev_paragraph="",
+        next_paragraph="",
+        faq_question="",
+        faq_answer="",
+        quote=new_q,
+        quote_sha256=quote_sha256(new_q),
+        strength=40.0,
+    )
+    rev_pkt = EvidencePacket(**{**pkt.to_dict(), "zone": "review"})
+
+    assert should_preserve_prior_quote(old_q, [pkt]) is True
+    assert should_preserve_prior_quote(old_q, [rev_pkt]) is False
+    assert should_preserve_prior_quote("GF bread", [pkt]) is False
+    assert should_preserve_prior_quote("Not suitable for celiacs even with GF bread.", [pkt]) is False
+    assert should_preserve_prior_quote("We stayed here and loved the gluten-free bread.", [pkt]) is False
+
+    def _fake_new_q(model: str, api_key: str, prompt: str, **kwargs):
+        return [{
+            "id": "f4h1", "is_lodging": "yes", "is_this_hotel": "yes",
+            "page_kind": "hotel_dining", "provider": "this_hotel", "offers_gf": "yes",
+            "commitment": "offers", "cross_contamination": "not_mentioned",
+            "warning_quote": "", "location_match": "yes", "evidence_type": "official_statement",
+            "scope": ["breakfast"], "quote": new_q, "confidence": "high",
+        }], "ok"
+
+    monkeypatch.setattr(jmod, "_call_model_json", _fake_new_q)
+    pool = JudgePool("k", ["gemini-3.5-flash-lite"], call_gap=0.0, sleep_fn=lambda _: None)
+    recs, st = judge_items(
+        [{
+            "id": "f4h1", "slug": "f4h1", "name": "Hotel F4", "city": "Rome", "country_code": "IT",
+            "website": "https://hotel.example/", "evidence_url": "https://hotel.example/old",
+            "prior_quote": old_q, "prior_checked": "2026-11-01",
+            "is_live_hotel": True, "packets": [pkt.to_dict()],
+        }],
+        pool,
+    )
+    assert st == "done"
+    assert recs[0]["decision"] == "published"
+    assert recs[0]["quote"] == old_q
+    assert recs[0]["checked"] == datetime.date.today().isoformat()
+
+    master = tmp_path / "master.sqlite"
+    conn = connect_master(str(master))
+    old_sha = quote_sha256(old_q)
+    conn.execute(
+        """INSERT INTO hotels(id, slug, name, state, baseline_state, quote, quote_sha256, raw_quote_sha256,
+                              raw_qt_json, checked, imported_at, updated_at)
+           VALUES('f4h1','f4h1','Hotel F4','published','published',?,?,?,'{\"tr\":\"evet\"}','2026-11-01','2026-12-22T00:00:00Z','2026-12-22T00:00:00Z')""",
+        (old_q, old_sha, old_sha),
+    )
+    conn.execute("INSERT INTO checks(hotel_id, field, status) VALUES('f4h1','translations','ok')")
+    conn.commit()
+    conn.close()
+
+    res = merge_judge_results(str(master), recs, run_id="r-f4")
+    assert res["f1_stale_tr"] == 0
+    conn = connect_master(str(master))
+    tr_st = conn.execute("SELECT status FROM checks WHERE hotel_id='f4h1' AND field='translations'").fetchone()["status"]
+    conn.close()
+    assert tr_st == "ok"
+
+
+def test_f4_restore_quotes_from_seed_sqlite(tmp_path: Path) -> None:
+    import sqlite3
+    import zstandard
+    from gfcore.extract import EvidencePacket
+    from gfcore.master import DIRTY_CORE, DIRTY_QT, DIRTY_TC, TARGET_LANGS, quote_sha256, restore_f4_quotes
+
+    seed_db = tmp_path / "live_d1.sqlite"
+    sc = sqlite3.connect(str(seed_db))
+    sc.execute("CREATE TABLE hotels (id TEXT PRIMARY KEY, quote TEXT, qt TEXT, tc TEXT, evidence_url TEXT)")
+    seed_q = "We provide freshly baked gluten-free breakfast options every single day."
+    qt_map = {lg: f"tr-{lg}" for lg in TARGET_LANGS}
+    sc.execute("INSERT INTO hotels VALUES('h1', ?, ?, '{}', 'https://h1.example/dining')", (seed_q, json.dumps(qt_map)))
+    sc.execute("INSERT INTO hotels VALUES('h2', 'Removed old gluten-free quote from last year.', ?, '{}', 'https://h2.example/')", (json.dumps(qt_map),))
+    sc.commit()
+    sc.close()
+
+    pkts_zst = tmp_path / "packets.jsonl.zst"
+    cctx = zstandard.ZstdCompressor()
+    with open(pkts_zst, "wb") as fo, cctx.stream_writer(fo) as zw:
+        pkt1 = EvidencePacket(
+            page_url="https://h1.example/dining", page_title="H1", lang="en", menu_section="",
+            zone="main", heading_path="Dining", paragraph=seed_q + " Plus fresh fruit.",
+            prev_paragraph="", next_paragraph="", faq_question="", faq_answer="",
+            quote=seed_q, quote_sha256=quote_sha256(seed_q), strength=40.0,
+        )
+        zw.write((json.dumps({"id": "h1", "packets": [pkt1.to_dict()]}) + "\n").encode("utf-8"))
+        pkt2 = EvidencePacket(
+            page_url="https://h2.example/dining", page_title="H2", lang="en", menu_section="",
+            zone="main", heading_path="Dining", paragraph="Totally different page text now with gluten-free dinner.",
+            prev_paragraph="", next_paragraph="", faq_question="", faq_answer="",
+            quote="Totally different page text now with gluten-free dinner.", quote_sha256="x", strength=40.0,
+        )
+        zw.write((json.dumps({"id": "h2", "packets": [pkt2.to_dict()]}) + "\n").encode("utf-8"))
+
+    master = tmp_path / "master.sqlite"
+    conn = connect_master(str(master))
+    for hid in ("h1", "h2"):
+        conn.execute(
+            """INSERT INTO hotels(id, slug, name, state, baseline_state, quote, quote_sha256, raw_quote_sha256,
+                                  raw_qt_json, dirty_mask, imported_at, updated_at)
+               VALUES(?, ?, ?, 'published', 'published', 'New changed quote about gluten-free dinner.', 'newsha', 'oldsha',
+                      NULL, ?, '2026-12-22T00:00:00Z', '2026-12-22T00:00:00Z')""",
+            (hid, hid, hid, DIRTY_CORE | DIRTY_QT | DIRTY_TC),
+        )
+        conn.execute("INSERT INTO evidence(hotel_id, quote, quote_sha256, is_current) VALUES(?, 'new', 'newsha', 1)", (hid,))
+        conn.execute("INSERT INTO checks(hotel_id, field, status) VALUES(?, 'translations', 'pending')", (hid,))
+    conn.commit()
+    conn.close()
+
+    res = restore_f4_quotes(str(master), str(seed_db), str(pkts_zst), run_id="f4-t")
+    assert res["checked_candidates"] == 2
+    assert res["restored"] == 1
+    assert res["skipped_not_verbatim_or_invalid"] == 1
+    assert res["translations_marked_ok"] == 1
+
+    conn = connect_master(str(master))
+    h1 = conn.execute("SELECT quote, raw_qt_json, dirty_mask FROM hotels WHERE id='h1'").fetchone()
+    c1 = conn.execute("SELECT status, rule_no FROM checks WHERE hotel_id='h1' AND field='translations'").fetchone()
+    c2 = conn.execute("SELECT status FROM checks WHERE hotel_id='h2' AND field='translations'").fetchone()
+    conn.close()
+    assert h1["quote"] == seed_q
+    assert json.loads(h1["raw_qt_json"])["tr"] == "tr-tr"
+    assert (int(h1["dirty_mask"]) & (DIRTY_QT | DIRTY_TC)) == 0
+    assert c1["status"] == "ok" and c1["rule_no"] == "f4_restore"
+    assert c2["status"] == "pending"
+
+
+def test_g17_status_table_sanitization_and_over_50_alert(tmp_path: Path) -> None:
+    from gfcore.status import build_status_snapshot, render_status_markdown
+
+    master = tmp_path / "master.sqlite"
+    conn = connect_master(str(master))
+    for i in range(51):
+        hid = f"d{i}"
+        conn.execute(
+            "INSERT INTO hotels(id, slug, name, state, baseline_state, imported_at, updated_at) VALUES(?,?,?,'review','published','2026-12-22T00:00:00Z','2026-12-22T00:00:00Z')",
+            (hid, hid, f"Secret Hotel {i}"),
+        )
+        conn.execute(
+            "INSERT INTO evidence(hotel_id, decision, decision_by, reject_codes_json, is_current) VALUES(?, 'review', 'b24_b25_gate', '[\"b25_chain_other_branch:secret-branch-name\"]', 1)",
+            (hid,),
+        )
+        conn.execute("INSERT INTO checks(hotel_id, field, status) VALUES(?, 'evidence', 'review')", (hid,))
+    # Leakage attempt in hold_reason
+    conn.execute(
+        "INSERT INTO hotels(id, slug, name, state, baseline_state, hold_reason, imported_at, updated_at) VALUES('leak1','leak1','Leak Hotel','hold','published','https://secret-hotel.example/foo','2026-12-22T00:00:00Z','2026-12-22T00:00:00Z')"
+    )
+    conn.execute("INSERT INTO checks(hotel_id, field, status) VALUES('leak1', 'evidence', 'hide')")
+    # Retry hotel
+    conn.execute(
+        "INSERT INTO hotels(id, slug, name, state, baseline_state, imported_at, updated_at) VALUES('ret1','ret1','Retry Hotel','published','published','2026-12-22T00:00:00Z','2026-12-22T00:00:00Z')"
+    )
+    conn.execute("INSERT INTO checks(hotel_id, field, status) VALUES('ret1', 'evidence', 'retry')")
+    conn.execute(
+        """INSERT INTO runs(run_id, job, started_at, finished_at, expected, processed, status, summary_json)
+           VALUES('j1','judge_merge','2026-12-23T00:00:00Z','2026-12-23T00:05:00Z',100,100,'done',
+                  '{"live_processed":100,"live_dropped":25,"live_drop_rate_pct":25.0}')"""
+    )
+    conn.commit()
+    conn.close()
+
+    snap = build_status_snapshot(str(master))
+    md = render_status_markdown(snap)
+
+    assert snap["stage5_core_pending_hotels"] == 1
+    assert snap["checks"]["evidence"]["retry"] == 1
+    assert snap["live_drops"]["live_total"] == 53
+    assert snap["live_drops"]["live_checked"] == 52
+    assert snap["live_drops"]["live_dropped_total"] == 52
+    assert snap["live_drops"]["live_drop_rate_pct"] == 100.0
+    top = snap["live_drops_by_reason"][0]
+    assert top == {"state": "review", "reason": "b25_chain_other_branch", "count": 51, "over_50_alert": True}
+    assert "## Yayından Düşenler (Neden × Sayı)" in md
+    assert ">50 (10 örnek oku)" in md
+    assert "25/100 (25.0%)" in md
+    assert "| retry |" in md
+    assert "secret-branch-name" not in md and "secret-branch-name" not in json.dumps(snap)
+    assert "secret-hotel.example" not in md and "secret-hotel.example" not in json.dumps(snap)
+

@@ -195,7 +195,7 @@ jobs:
       - run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq age zstd
-          pip install -q requests zstandard
+          pip install -q requests aiohttp selectolax pypdf zstandard
       - name: Merge scan shards into master.sqlite
         env:
           INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}"

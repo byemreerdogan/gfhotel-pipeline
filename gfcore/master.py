@@ -1550,6 +1550,144 @@ def sync_derived_checks(conn: sqlite3.Connection, *, now: str = "") -> dict[str,
     return {"lodging_updated": lodg_up, "identity_updated": ident_up}
 
 
+def restore_f4_quotes(
+    master_path: str,
+    seed_sqlite_path: str,
+    packets_zst_path: str,
+    *,
+    run_id: str = "",
+) -> dict[str, int]:
+    """F4: Restore changed quotes & cached translations from seed D1 when seed quote is still verbatim in non-review packets."""
+    import io
+    import zstandard
+    from gfcore.extract import EvidencePacket
+    from gfcore.rules import should_preserve_prior_quote
+
+    started = _now_iso()
+    now = started
+    seed_conn = sqlite3.connect(seed_sqlite_path)
+    seed_conn.row_factory = sqlite3.Row
+    try:
+        seed_map = {
+            str(r["id"]): {
+                "quote": str(r["quote"] or ""),
+                "qt": r["qt"],
+                "tc": r["tc"],
+                "evidence_url": str(r["evidence_url"] or ""),
+            }
+            for r in seed_conn.execute("SELECT id, quote, qt, tc, evidence_url FROM hotels")
+        }
+    finally:
+        seed_conn.close()
+
+    conn = connect_master(master_path)
+    restored = 0
+    skipped = 0
+    tr_ok = 0
+    try:
+        rows = conn.execute(
+            """SELECT id, quote, quote_sha256, raw_quote_sha256, raw_qt_json, raw_tc_json, evidence_url, dirty_mask
+               FROM hotels
+               WHERE baseline_state='published' AND state='published'"""
+        ).fetchall()
+        cands: list[tuple[sqlite3.Row, dict[str, Any], str]] = []
+        for r in rows:
+            hid = str(r["id"])
+            sd = seed_map.get(hid)
+            if not sd or not sd["quote"].strip():
+                continue
+            seed_qsha = quote_sha256(sd["quote"])
+            cur_qsha = str(r["quote_sha256"] or "")
+            raw_qt_missing = (r["raw_qt_json"] is None or str(r["raw_qt_json"] or "") in ("", "null", "{}")) and bool(sd["qt"])
+            if cur_qsha != seed_qsha or raw_qt_missing:
+                cands.append((r, sd, seed_qsha))
+
+        cand_ids = {str(r["id"]) for r, _, _ in cands}
+        pkts_by_id: dict[str, list[EvidencePacket]] = {}
+        if cand_ids and packets_zst_path and os.path.exists(packets_zst_path):
+            dctx = zstandard.ZstdDecompressor()
+            with open(packets_zst_path, "rb") as f, dctx.stream_reader(f, read_across_frames=True) as rdr:
+                for line in io.TextIOWrapper(rdr, encoding="utf-8"):
+                    if not line.strip():
+                        continue
+                    obj = json.loads(line)
+                    oid = str(obj.get("id") or obj.get("site_key") or "")
+                    if oid in cand_ids:
+                        pkts_by_id[oid] = [
+                            p if isinstance(p, EvidencePacket) else EvidencePacket.from_dict(p)
+                            for p in (obj.get("packets") or [])
+                        ]
+
+        for r, sd, seed_qsha in cands:
+            hid = str(r["id"])
+            seed_q = sd["quote"].strip()
+            pkts = pkts_by_id.get(hid) or []
+            if not should_preserve_prior_quote(seed_q, pkts):
+                skipped += 1
+                continue
+            new_mask = (int(r["dirty_mask"] or 0) & ~(DIRTY_QT | DIRTY_TC)) | DIRTY_CORE
+            ev_url = sd["evidence_url"] or str(r["evidence_url"] or "")
+            conn.execute(
+                """UPDATE hotels SET quote=?, quote_sha256=?, raw_quote_sha256=?,
+                          raw_qt_json=?, raw_tc_json=?, evidence_url=?,
+                          dirty_mask=?, updated_at=? WHERE id=?""",
+                (seed_q, seed_qsha, seed_qsha, sd["qt"], sd["tc"], ev_url, new_mask, now, hid),
+            )
+            conn.execute(
+                """UPDATE evidence SET quote=?, quote_sha256=? WHERE hotel_id=? AND is_current=1""",
+                (seed_q, seed_qsha, hid),
+            )
+            qt_obj = _safe_json_loads(sd["qt"], {}) if sd["qt"] else {}
+            if isinstance(qt_obj, dict):
+                for lang, txt in qt_obj.items():
+                    if isinstance(txt, str) and txt:
+                        conn.execute(
+                            """INSERT OR IGNORE INTO translations(quote_sha256, lang, text, kind, updated_at)
+                               VALUES(?,?,?, 'qt', ?)""",
+                            (seed_qsha, str(lang), txt, now),
+                        )
+            tc_obj = _safe_json_loads(sd["tc"], {}) if sd["tc"] else {}
+            if isinstance(tc_obj, dict):
+                for lang, txt in tc_obj.items():
+                    if isinstance(txt, str) and txt:
+                        conn.execute(
+                            """INSERT OR IGNORE INTO translations(quote_sha256, lang, text, kind, updated_at)
+                               VALUES(?,?,?, 'tc', ?)""",
+                            (seed_qsha, str(lang), txt, now),
+                        )
+            qt_langs = {
+                str(lr[0]).lower()
+                for lr in conn.execute(
+                    "SELECT DISTINCT lang FROM translations WHERE quote_sha256=? AND kind='qt'", (seed_qsha,)
+                )
+            }
+            if all(tl in qt_langs for tl in TARGET_LANGS):
+                conn.execute(
+                    """INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at)
+                       VALUES(?, 'translations', 'ok', 'f4_restore', ?, ?)""",
+                    (hid, f"langs={len(qt_langs)}", now),
+                )
+                tr_ok += 1
+            restored += 1
+
+        summary = {
+            "checked_candidates": len(cands),
+            "restored": restored,
+            "skipped_not_verbatim_or_invalid": skipped,
+            "translations_marked_ok": tr_ok,
+        }
+        if run_id:
+            conn.execute(
+                """INSERT OR REPLACE INTO runs(run_id, job, started_at, finished_at, expected, processed, status, summary_json)
+                   VALUES(?, 'f4_restore', ?, ?, ?, ?, 'done', ?)""",
+                (run_id, started, _now_iso(), len(cands), restored, json.dumps(summary)),
+            )
+        conn.commit()
+        return summary
+    finally:
+        conn.close()
+
+
 def _cli() -> None:
     ap = argparse.ArgumentParser(prog="gfcore.master")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -1602,6 +1740,12 @@ def _cli() -> None:
 
     p_sc = sub.add_parser("sync-checks")
     p_sc.add_argument("--master", required=True)
+
+    p_f4 = sub.add_parser("restore-f4")
+    p_f4.add_argument("--master", required=True)
+    p_f4.add_argument("--seed-sqlite", required=True)
+    p_f4.add_argument("--packets-zst", required=True)
+    p_f4.add_argument("--run-id", default="")
 
     args = ap.parse_args()
     if args.cmd == "import":
@@ -1678,7 +1822,7 @@ def _cli() -> None:
                         take = True
                         reasons_cnt["a12_fetch_status"] += 1
                     elif args.include_a13 and st in ("hold", "review", "rejected") and (
-                        dec_by == "no_evidence" or sst in ("partial", "temporary")
+                        (dec_by == "no_evidence" and sst != "dead") or sst in ("partial", "temporary")
                     ):
                         take = True
                         reasons_cnt["a13_no_evidence"] += 1
@@ -1851,6 +1995,11 @@ def _cli() -> None:
             conn.commit()
         finally:
             conn.close()
+        print(json.dumps(res), flush=True)
+    elif args.cmd == "restore-f4":
+        res = restore_f4_quotes(
+            args.master, args.seed_sqlite, args.packets_zst, run_id=args.run_id
+        )
         print(json.dumps(res), flush=True)
 
 

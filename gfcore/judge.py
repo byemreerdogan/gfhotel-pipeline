@@ -1100,17 +1100,27 @@ def judge_items(
                 cap_codes = sorted(set(p_reasons) | set(s_reasons)) or ["model_disagreement"]
 
             ev_pkt = _pick_evidence_packet(pkts, ground["quote"])
+            out_q = ground["quote"]
+            out_ev_url = ev_pkt.page_url if ev_pkt else ""
+            if final_dec == "published":
+                from gfcore.rules import should_preserve_prior_quote
+
+                _pq = str(it.get("prior_quote") or "").strip()
+                if _pq and should_preserve_prior_quote(_pq, pkts):
+                    out_q = _pq
+                    _pq_pkt = _pick_evidence_packet([p for p in pkts if p.zone != "review"], _pq)
+                    out_ev_url = _pq_pkt.page_url if _pq_pkt else str(it.get("evidence_url") or out_ev_url)
             _emit({
                 "id": iid, "slug": it.get("slug", ""), "cohort": it.get("cohort", ""),
                 "decision": final_dec, "by": "primary+second", "primary_model": prim_model,
                 "second_model": sec_model, "flags": all_flags,
                 "reject_codes": cap_codes if final_dec != "published" else [],
                 "primary": p_res, "second": s_res, **meta,
-                "quote": ground["quote"], "quote_verbatim": ground["quote_verbatim"],
+                "quote": out_q, "quote_verbatim": ground["quote_verbatim"],
                 "quote_has_kw": ground["quote_has_kw"],
                 "cc": ground["cc"], "warning_quote": ground["warning_quote"],
                 "scope": ground["scope"], "scope_proof": ground["scope_proof"],
-                "evidence_url": ev_pkt.page_url if ev_pkt else "",
+                "evidence_url": out_ev_url,
                 "checked": str(it.get("prior_checked") or "") if it.get("used_prior_blocked") else datetime.date.today().isoformat(),
                 "used_prior_blocked": bool(it.get("used_prior_blocked")),
                 "drop_website": (p_res.get("evidence_type") == "hacked_spam") or (s_res.get("evidence_type") == "hacked_spam"),
@@ -1203,16 +1213,26 @@ def judge_items(
                 else:
                     final_dec = "review"
                 ev_pkt = _pick_evidence_packet(pkts, ground["quote"])
+                out_q = ground["quote"]
+                out_ev_url = ev_pkt.page_url if ev_pkt else ""
+                if final_dec == "published":
+                    from gfcore.rules import should_preserve_prior_quote
+
+                    _pq = str(it.get("prior_quote") or "").strip()
+                    if _pq and should_preserve_prior_quote(_pq, pkts):
+                        out_q = _pq
+                        _pq_pkt = _pick_evidence_packet([p for p in pkts if p.zone != "review"], _pq)
+                        out_ev_url = _pq_pkt.page_url if _pq_pkt else str(it.get("evidence_url") or out_ev_url)
                 _emit({
                     "id": iid, "slug": it.get("slug", ""), "cohort": it.get("cohort", ""),
                     "decision": final_dec, "by": out_by, "primary_model": prim_model,
                     "second_model": "", "flags": all_flags, "reject_codes": out_codes if final_dec != "published" else [],
                     "primary": p_res, **meta,
-                    "quote": ground["quote"], "quote_verbatim": ground["quote_verbatim"],
+                    "quote": out_q, "quote_verbatim": ground["quote_verbatim"],
                     "quote_has_kw": ground["quote_has_kw"],
                     "cc": ground["cc"], "warning_quote": ground["warning_quote"],
                     "scope": ground["scope"], "scope_proof": ground["scope_proof"],
-                    "evidence_url": ev_pkt.page_url if ev_pkt else "",
+                    "evidence_url": out_ev_url,
                     "checked": str(it.get("prior_checked") or "") if it.get("used_prior_blocked") else datetime.date.today().isoformat(),
                     "used_prior_blocked": bool(it.get("used_prior_blocked")),
                     "drop_website": p_res.get("evidence_type") == "hacked_spam",

@@ -821,6 +821,33 @@ def ensure_quote_has_kw(quote: str, packets: list[EvidencePacket]) -> tuple[str,
     return "", False
 
 
+def should_preserve_prior_quote(prior_quote: str, packets: list[EvidencePacket]) -> bool:
+    """F4: True iff prior_quote is complete, GF-keyworded, safe, and still verbatim in non-review packets."""
+    pq = _norm_ws(prior_quote)
+    if not is_complete_quote(pq):
+        return False
+    if not KW.search(pq):
+        return False
+    if NOT_SUITABLE_CELIAC_RE.search(pq):
+        return False
+    if GUEST_VOICE_RE.search(pq):
+        return False
+    if RECOMMENDED_MEMBER_RE.search(pq):
+        return False
+    if NEGATIVE_NO_OFFER_RE.search(pq) and not _has_pure_positive_gf(pq):
+        return False
+    non_review_texts: list[str] = []
+    for p in packets or []:
+        if p.zone == "review":
+            continue
+        non_review_texts.append(p.full_context_text())
+        if p.paragraph:
+            non_review_texts.append(p.paragraph)
+        if p.quote:
+            non_review_texts.append(p.quote)
+    return verify_verbatim_quote(pq, non_review_texts)
+
+
 def is_b13_verified_association(
     hotel: dict[str, Any],
     packets: list[EvidencePacket] | None = None,
