@@ -1,10 +1,10 @@
 # Master Database Status (Numeric Only)
 
-- Updated: `2026-12-23T06:14:38Z`
-- Total hotels: **14587** | Fully checked: **1042** | Any pending/retry: **13545**
-- Stage 5 core pending/retry (excl. photos): **12381** | Live open reviews (excl. photos): **1064** | Photos pending (separate): **9671**
-- Live drops: **793** / **3183** checked (**24.91%**) of 13239 baseline live
-- States: `{'hold': 1166, 'published': 12446, 'rejected': 388, 'review': 587}`
+- Updated: `2026-12-23T06:27:15Z`
+- Total hotels: **14587** | Fully checked: **981** | Any pending/retry: **13606**
+- Stage 5 core pending/retry (excl. photos): **12457** | Live open reviews (excl. photos): **992** | Photos pending (separate): **9671**
+- Live drops: **720** / **3107** checked (**23.17%**) of 13239 baseline live
+- States: `{'hold': 1166, 'published': 12519, 'rejected': 388, 'review': 514}`
 - Sites scanned: **13329** (`{'blocked': 508, 'dead': 40, 'no_gf': 439, 'partial': 371, 'read_ok': 11625, 'temporary': 346}`)
 - Pages: **153563** | Decisions locked: **1468** | Photos: **49351** | Links: **38355** | Translation quote keys: **13104**
 
@@ -13,7 +13,7 @@
 |---|---:|---:|---:|---:|---:|---:|---:|
 | `lodging` | 4127 | 0 | 80 | 0 | 9626 | 754 | 0 |
 | `identity` | 4007 | 0 | 59 | 163 | 9604 | 754 | 0 |
-| `evidence` | 2267 | 0 | 1041 | 690 | 10589 | 0 | 0 |
+| `evidence` | 2267 | 0 | 1041 | 614 | 10665 | 0 | 0 |
 | `location` | 14538 | 0 | 0 | 49 | 0 | 0 | 0 |
 | `website` | 13360 | 0 | 102 | 0 | 0 | 1125 | 0 |
 | `links` | 0 | 11645 | 2453 | 489 | 0 | 0 | 0 |
@@ -23,7 +23,7 @@
 ## Yayından Düşenler (Neden × Sayı)
 | Durum | Neden | Sayı | Uyarı |
 |---|---|---:|---|
-| `review` | `assoc_unverified` | 291 | >50 (10 örnek oku) |
+| `review` | `assoc_unverified` | 218 | >50 (10 örnek oku) |
 | `review` | `quote_not_verbatim` | 55 | >50 (10 örnek oku) |
 | `rejected` | `non_lodging` | 38 |  |
 | `review` | `b25_chain_other_branch` | 33 |  |
@@ -118,13 +118,13 @@
 ## Recent Runs
 | Run | Job | Expected | Processed | Live Drop | Status |
 |---|---|---:|---:|---:|---|
+| `enrich-51263952342-hash` | `translate_hash_check` | 14587 | 14587 | - | `done` |
+| `enrich-51263952342-det` | `photos_deterministic` | 14587 | 14587 | - | `done` |
+| `enrich-51263952342-assoc` | `enrich_assoc` | 758 | 758 | - | `done` |
+| `enrich-51263952342-links` | `enrich_links` | 14587 | 14587 | - | `done` |
+| `enrich-51263952342-places` | `enrich_places` | 14587 | 14587 | - | `done` |
 | `scan-51262449279` | `scan_retry` | 1011 | 1011 | - | `done` |
 | `enrich-51211877737-tr` | `translate_pending` | 1796 | 12 | - | `quota_wait` |
 | `enrich-51211877737-hash` | `translate_hash_check` | 14587 | 14587 | - | `done` |
 | `enrich-51211877737-assoc` | `enrich_assoc` | 758 | 758 | - | `done` |
 | `enrich-51211877737-det` | `photos_deterministic` | 14587 | 14587 | - | `done` |
-| `enrich-51211877737-places` | `enrich_places` | 14587 | 14587 | - | `done` |
-| `enrich-51211877737-links` | `enrich_links` | 14587 | 14587 | - | `done` |
-| `judge-51172333255` | `judge_merge` | 170 | 170 | - | `done` |
-| `judge-51146661422` | `judge_merge` | 2795 | 2795 | - | `done` |
-| `enrich-51137939277-hash` | `translate_hash_check` | 14587 | 14587 | - | `done` |
