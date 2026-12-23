@@ -841,8 +841,12 @@ def judge_items(
         badge = str(it.get("badge") or "")
         prior_checked = str(it.get("prior_checked") or "")
 
-        # B21 + §4.4: Legacy prior_quote fallback ONLY for existing live hotels whose site blocked us.
-        allow_prior = (fetch_status == "blocked") and bool(it.get("is_live_hotel", False))
+        # B21 + A12 + §4.4: Legacy prior_quote fallback for blocked live hotels, or temporary/partial live hotels after >=3 attempts.
+        site_attempts = int(it.get("site_attempts") or 1)
+        allow_prior = bool(it.get("is_live_hotel", False)) and (
+            fetch_status == "blocked"
+            or (fetch_status in ("temporary", "partial") and site_attempts >= 3)
+        )
         if allow_prior and it.get("prior_quote") and not pkts:
             pkts = packets_from_raw_snippets(
                 [{"url": str(it.get("evidence_url") or it.get("website") or ""), "snippet": str(it["prior_quote"])}],
@@ -962,11 +966,18 @@ def judge_items(
                     "drop_website": False, "reason": "Association/certified hotel lacks verified own-site evidence or B13 verification",
                 })
             elif fetch_status in ("temporary", "partial"):
-                _emit({
-                    "id": iid, "slug": it.get("slug", ""), "cohort": it.get("cohort", ""),
-                    "decision": "hold", "by": "fetch_status", "reject_codes": [fetch_status],
-                    "drop_website": False, "reason": f"Site status {fetch_status}; retry later",
-                })
+                if it.get("is_live_hotel", False) and site_attempts < 3:
+                    _emit({
+                        "id": iid, "slug": it.get("slug", ""), "cohort": it.get("cohort", ""),
+                        "decision": "retry", "by": "fetch_status_retry", "reject_codes": [fetch_status],
+                        "drop_website": False, "reason": f"Live site {fetch_status} (attempt {site_attempts}/3); retry later",
+                    })
+                else:
+                    _emit({
+                        "id": iid, "slug": it.get("slug", ""), "cohort": it.get("cohort", ""),
+                        "decision": "hold", "by": "fetch_status", "reject_codes": [fetch_status],
+                        "drop_website": False, "reason": f"Site status {fetch_status}; retry later",
+                    })
             elif fetch_status == "blocked":
                 _emit({
                     "id": iid, "slug": it.get("slug", ""), "cohort": it.get("cohort", ""),

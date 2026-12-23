@@ -399,7 +399,7 @@ def run_vision_pending(
         # G13: Evidence judging ALWAYS runs first so free Gemini quota isn't spent on photos early!
         if require_evidence_done:
             ev_pending = int(
-                conn.execute("SELECT COUNT(*) FROM checks WHERE field='evidence' AND status='pending'").fetchone()[0]
+                conn.execute("SELECT COUNT(*) FROM checks WHERE field='evidence' AND status IN ('pending','retry')").fetchone()[0]
             )
             if ev_pending > 0:
                 ph_rem = int(

@@ -115,6 +115,7 @@ def run_translate_pending(
     max_minutes: float = 30.0,
     batch_size: int = 12,
     run_id: str = "",
+    require_evidence_done: bool = True,
 ) -> dict[str, Any]:
     """Translate ONLY quotes whose `checks.translations == 'pending'`. Exits cleanly on quota_wait."""
     t0 = time.monotonic()
@@ -128,6 +129,19 @@ def run_translate_pending(
                AND h.quote_sha256 IS NOT NULL AND h.quote_sha256 != ''"""
         ).fetchall()
         pending = [(str(r["quote_sha256"]), str(r["quote"])) for r in rows]
+        if require_evidence_done:
+            ev_pending = int(
+                conn.execute(
+                    "SELECT COUNT(*) FROM checks WHERE field='evidence' AND status IN ('pending','retry')"
+                ).fetchone()[0]
+            )
+            if ev_pending > 0:
+                return {
+                    "status": "waiting_for_evidence",
+                    "evidence_pending": ev_pending,
+                    "pending": len(pending),
+                    "translated": 0,
+                }
         if not pending:
             return {"status": "done", "pending": 0, "translated": 0}
         if not api_key:
@@ -195,6 +209,7 @@ def _cli() -> None:
     ap.add_argument("--master", required=True)
     ap.add_argument("--hash-check", action="store_true")
     ap.add_argument("--translate", action="store_true")
+    ap.add_argument("--force-translate", action="store_true")
     ap.add_argument("--max-minutes", type=float, default=30.0)
     ap.add_argument("--run-id", default="")
     args = ap.parse_args()
@@ -208,6 +223,7 @@ def _cli() -> None:
                 api_key=os.environ.get("GEMINI_API_KEY", "").strip(),
                 max_minutes=args.max_minutes,
                 run_id=f"{args.run_id}-tr" if args.run_id else "",
+                require_evidence_done=not args.force_translate,
             )
         except ApiFatalError as ex:
             print(f"FATAL: {ex}", file=sys.stderr, flush=True)

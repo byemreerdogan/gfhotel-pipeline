@@ -78,6 +78,28 @@ LOGIN_WALL_RE = re.compile(
     r"(?:<title>\s*(?:sign\s+in|log\s+in|login|member\s+login)\s*</title>)",
     re.I,
 )
+# A13: 14+ language HTTP-200 challenge / security-verification page titles (never bypassed, classified blocked).
+CHALLENGE_TITLE_RE = re.compile(
+    r"(?:storm\s+root|"
+    r"just\s+a\s+moment|attention\s+required|access\s+denied|checking\s+your\s+browser|"
+    r"security\s+(?:check|verification)|bot\s+verification|human\s+verification|are\s+you\s+a\s+robot|"
+    r"verify\s+you\s+are\s+human|please\s+wait|ddos[\s\-]?guard|captcha|cloudflare|"
+    r"v[ée]rification\s+de\s+s[ée]curit[ée]|contr[ôo]le\s+de\s+s[ée]curit[ée]|un\s+instant|"
+    r"sicherheits[üu]berpr[üu]fung|sicherheitspr[üu]fung|einen\s+moment|browser\s+[üu]berpr[üu]fung|"
+    r"verifica\s+di\s+sicurezza|controllo\s+di\s+sicurezza|un\s+attimo|verifica\s+del\s+browser|"
+    r"verificaci[óo]n\s+de\s+seguridad|comprobaci[óo]n\s+de\s+seguridad|un\s+momento|"
+    r"verifica[çc][ãa]o\s+de\s+seguran[çc]a|verificando\s+seu\s+navegador|"
+    r"beveiligingscontrole|veiligheidscontrole|een\s+ogenblik|"
+    r"weryfikacja|sprawdzanie\s+przegl[ąa]darki|kontrola\s+bezpiecze[ńn]stwa|"
+    r"g[üu]venlik\s+do[ğg]rulamas[ıi]|bir\s+dakika|robot\s+olmad[ıi][ğg][ıi]n[ıi]z[ıi]|"
+    r"s[äa]kerhetskontroll|s[äa]kerhetsverifiering|ett\s+[öo]gonblick|"
+    r"sikkerhetskontroll|sikkerhetssjekk|sikkerhedstjek|et\s+[øo]jeblik|"
+    r"turvallisuustarkistus|hetki\s+vain|"
+    r"bezpe[čc]nostn[íi]\s+kontrola|ov[ěe][řr]en[íi]\s+bezpe[čc]nosti|okam[žz]ik|"
+    r"проверка\s+безопасности|подождите|вы\s+не\s+робот|"
+    r"セキュリティ確認|しばらくお待ちください|安全验证|正在验证|请稍候)",
+    re.I,
+)
 SOFT_404_RE = re.compile(
     r"<title>[^<]{0,60}(?:404\s*(?:not\s+found|error)?|page\s+not\s+found|pagina\s+non\s+trovata|"
     r"seite\s+nicht\s+gefunden|page\s+non\s+trouv[ée]e|p[áa]gina\s+no\s+encontrada|sayfa\s+bulunamad)",
@@ -321,6 +343,37 @@ def _origin_of(url: str) -> str:
     return f"{p.scheme}://{p.netloc}"
 
 
+def _norm_final_url(url: str) -> str:
+    return (url or "").split("#", 1)[0].rstrip("/").lower()
+
+
+def _detect_dup_shell_and_thin(pages: list[PageRecord]) -> tuple[int, bool, list[PageRecord]]:
+    """A13 helper: return (readable_ok_count, dup_shell_detected, dup_html_pages)."""
+    readable_ok = 0
+    hash_urls: dict[str, set[str]] = {}
+    ok_html: list[PageRecord] = []
+    for p in pages:
+        if p.outcome != "ok":
+            continue
+        tlen = len(_norm_ws(p.clean_text))
+        if p.is_pdf:
+            if tlen >= 50:
+                readable_ok += 1
+        else:
+            ok_html.append(p)
+            if tlen >= SPA_MIN_TEXT_CHARS:
+                readable_ok += 1
+            h = (p.text_sha256 or "").strip()
+            if h:
+                nu = _norm_final_url(p.final_url or p.url)
+                if nu:
+                    hash_urls.setdefault(h, set()).add(nu)
+    dup_hashes = {h for h, us in hash_urls.items() if len(us) >= 2}
+    dup_shell = bool(dup_hashes)
+    dup_pages = [p for p in ok_html if (p.text_sha256 or "").strip() in dup_hashes] if dup_shell else []
+    return readable_ok, dup_shell, dup_pages
+
+
 def classify_site_status(
     *,
     robots_status: str,
@@ -333,17 +386,20 @@ def classify_site_status(
     has_any_gf_hit: bool,
     priority_incomplete: bool = False,
     evidence_outcome: str = "",
+    readable_ok: int | None = None,
+    dup_shell_detected: bool = False,
 ) -> str:
-    """Explicit A8/A11 state machine.
+    """Explicit A8/A11/A13 state machine.
 
     Rules:
     - `partial` and `temporary` NEVER become `no_gf`.
     - Robots disallow with 0 read pages -> `blocked`.
     - Robots 5xx/timeout/network failure -> `temporary`.
     - Any successful page with a GF hit -> `read_ok` (even if other subpages failed/truncated).
-    - Zero GF hits with recorded evidence_url unreadable (A11):
+    - Zero GF hits with recorded evidence_url unreadable (A11/A13):
         - evidence_outcome == 'blocked' -> `blocked` (never `no_gf`).
-        - evidence_outcome in ('temporary', 'dead') -> `partial` (never `no_gf`).
+        - evidence_outcome in ('temporary', 'dead', 'cross_domain_redirect', 'thin') -> `partial` (never `no_gf`).
+    - Zero GF hits with duplicate-hash shell across 2+ distinct final URLs or 0 readable pages -> `partial` (A13).
     - Zero GF hits with ANY truncated page, temporary failure, or unfinished priority pages -> `partial`.
     - Zero GF hits with zero read pages:
         - if any temporary failure -> `temporary`
@@ -365,7 +421,9 @@ def classify_site_status(
         return "dead"
     if evidence_outcome == "blocked":
         return "blocked"
-    if evidence_outcome in ("temporary", "dead"):
+    if evidence_outcome in ("temporary", "dead", "cross_domain_redirect", "thin"):
+        return "partial"
+    if dup_shell_detected or (readable_ok is not None and readable_ok == 0):
         return "partial"
     if pages_truncated > 0 or pages_failed_temp > 0 or priority_incomplete:
         return "partial"
@@ -1115,6 +1173,72 @@ async def default_playwright_spa_renderer(url: str, user_agent: str = USER_AGENT
         return None
 
 
+class PlaywrightSpaPool:
+    """Single lazy Chromium browser pool reused across a shard (A14, max 2 concurrent pages)."""
+
+    def __init__(self, max_concurrency: int = 2, timeout_ms: int = 20000) -> None:
+        self._sem = asyncio.Semaphore(max(1, int(max_concurrency)))
+        self._timeout_ms = int(timeout_ms)
+        self._lock = asyncio.Lock()
+        self._pw: Any = None
+        self._browser: Any = None
+        self._unavailable = False
+
+    async def _ensure_browser(self) -> Any:
+        if self._browser is not None:
+            return self._browser
+        if self._unavailable:
+            return None
+        async with self._lock:
+            if self._browser is not None:
+                return self._browser
+            if self._unavailable:
+                return None
+            try:
+                from playwright.async_api import async_playwright
+
+                self._pw = await async_playwright().start()
+                self._browser = await self._pw.chromium.launch(headless=True)
+                return self._browser
+            except Exception:
+                self._unavailable = True
+                return None
+
+    async def render(self, url: str, user_agent: str = USER_AGENT) -> str | None:
+        async with self._sem:
+            browser = await self._ensure_browser()
+            if browser is None:
+                return None
+            ctx = None
+            try:
+                ctx = await browser.new_context(user_agent=user_agent)
+                page = await ctx.new_page()
+                await page.goto(url, wait_until="networkidle", timeout=self._timeout_ms)
+                return await page.content()
+            except Exception:
+                return None
+            finally:
+                if ctx is not None:
+                    try:
+                        await ctx.close()
+                    except Exception:
+                        pass
+
+    async def aclose(self) -> None:
+        if self._browser is not None:
+            try:
+                await self._browser.close()
+            except Exception:
+                pass
+            self._browser = None
+        if self._pw is not None:
+            try:
+                await self._pw.stop()
+            except Exception:
+                pass
+            self._pw = None
+
+
 async def fetch_page(
     session: aiohttp.ClientSession,
     url: str,
@@ -1125,7 +1249,7 @@ async def fetch_page(
     spa_renderer: SpaRenderer | None = None,
     allow_spa: bool = False,
 ) -> tuple[PageRecord, list[tuple[str, str]]]:
-    """Fetch a single HTML or PDF page politely, respecting robots.txt first (A1, A3, A4, A5)."""
+    """Fetch a single HTML or PDF page politely, respecting robots.txt first (A1, A3, A4, A5, A13)."""
     now = _utc_now()
     url = normalize_url(url)
     if not url:
@@ -1215,15 +1339,24 @@ async def fetch_page(
                 ), []
 
             title, lang, headings, json_ld, blocks, clean_text, links = parse_html_page(html, final_url)
+            if title and CHALLENGE_TITLE_RE.search(title):
+                return PageRecord(
+                    url=url, final_url=final_url, http_status=200, outcome="blocked",
+                    content_type=ct, title=title, error="challenge_title", fetched_at=now,
+                ), []
             via = "live"
 
-            # A4: SPA fallback ONLY when HTTP 200, robots explicitly allowed, not blocked, and visible text < 300 chars.
+            # A4/A14: SPA fallback ONLY when HTTP 200, robots explicitly allowed, not blocked, and visible text < 300 chars.
             if allow_spa and spa_renderer is not None and len(clean_text) < SPA_MIN_TEXT_CHARS:
-                # Re-verify robots for redirected final_url before launching headless renderer.
                 if final_url == url or await robots.can_fetch(session, final_url) == "allow":
                     rendered = await spa_renderer(final_url, USER_AGENT)
                     if rendered and not BLOCK_BODY_RE.search(rendered[:25000]):
                         r_title, r_lang, r_heads, r_ld, r_blocks, r_text, r_links = parse_html_page(rendered, final_url)
+                        if r_title and CHALLENGE_TITLE_RE.search(r_title):
+                            return PageRecord(
+                                url=url, final_url=final_url, http_status=200, outcome="blocked",
+                                content_type=ct, title=r_title, error="challenge_title", fetched_at=now,
+                            ), []
                         if len(r_text) > len(clean_text):
                             title, lang, headings, json_ld, blocks, clean_text, links = (
                                 r_title, r_lang, r_heads, r_ld, r_blocks, r_text, r_links
@@ -1497,6 +1630,70 @@ async def fetch_site(
 
     rec.pages = pages
     rec.hits = extract_hits_from_pages(pages, country_code=country_code, limit=MAX_HITS_KEPT)
+
+    # A13: Cross-domain evidence redirect (e.g., mantrasharks -> all.accor.com) and thin evidence page
+    if rec.evidence_url:
+        ev_norm = normalize_url(rec.evidence_url)
+        ev_pg = next((p for p in pages if _norm_final_url(p.url) == _norm_final_url(ev_norm)), None)
+        if ev_pg is not None and ev_pg.outcome == "ok":
+            if _base_domain(_host_key(ev_pg.final_url)) != _base_domain(_host_key(ev_norm)):
+                rec.evidence_outcome = "cross_domain_redirect"
+            elif (not ev_pg.is_pdf) and len(_norm_ws(ev_pg.clean_text)) < SPA_MIN_TEXT_CHARS and not rec.hits:
+                rec.evidence_outcome = "thin"
+
+    readable_ok, dup_shell, dup_pages = _detect_dup_shell_and_thin(pages)
+
+    # A14: If duplicate-hash shell detected with 0 GF hits, try SPA on up to 2 robots-allowed priority URLs.
+    if allow_spa and spa_renderer is not None and not rec.hits and dup_shell and dup_pages:
+        spa_targets: list[PageRecord] = []
+        seen_t: set[str] = set()
+        for cand_u in (rec.evidence_url, home_url):
+            if not cand_u:
+                continue
+            cn = _norm_final_url(cand_u)
+            pg = next((p for p in dup_pages if _norm_final_url(p.url) == cn or _norm_final_url(p.final_url) == cn), None)
+            if pg is not None and cn not in seen_t:
+                seen_t.add(cn)
+                spa_targets.append(pg)
+        for pg in dup_pages:
+            if len(spa_targets) >= 2:
+                break
+            pn = _norm_final_url(pg.final_url or pg.url)
+            if pn not in seen_t:
+                seen_t.add(pn)
+                spa_targets.append(pg)
+        for pg in spa_targets[:2]:
+            target_url = pg.final_url or pg.url
+            if await rb.can_fetch(session, target_url) != "allow":
+                continue
+            rendered = await spa_renderer(target_url, USER_AGENT)
+            if not rendered or BLOCK_BODY_RE.search(rendered[:25000]):
+                continue
+            r_title, r_lang, r_heads, r_ld, r_blocks, r_text, _ = parse_html_page(rendered, target_url)
+            if r_title and CHALLENGE_TITLE_RE.search(r_title):
+                pg.outcome = "blocked"
+                pg.title = r_title
+                pg.error = "challenge_title"
+                blocked_fails += 1
+                rec.pages_read = max(0, rec.pages_read - 1)
+                continue
+            if len(_norm_ws(r_text)) >= SPA_MIN_TEXT_CHARS and _sha256_text(r_text) != pg.text_sha256:
+                pg.title = r_title
+                pg.lang = r_lang
+                pg.headings = r_heads
+                pg.json_ld = r_ld
+                pg.blocks = r_blocks
+                pg.clean_text = r_text
+                pg.text_sha256 = _sha256_text(r_text)
+                pg.via = "spa"
+        rec.hits = extract_hits_from_pages(pages, country_code=country_code, limit=MAX_HITS_KEPT)
+        readable_ok, dup_shell, _ = _detect_dup_shell_and_thin(pages)
+        if rec.evidence_url and rec.evidence_outcome == "thin":
+            ev_norm = normalize_url(rec.evidence_url)
+            ev_pg = next((p for p in pages if _norm_final_url(p.url) == _norm_final_url(ev_norm)), None)
+            if ev_pg is not None and ev_pg.outcome == "ok" and len(_norm_ws(ev_pg.clean_text)) >= SPA_MIN_TEXT_CHARS:
+                rec.evidence_outcome = "ok"
+
     pages_ok = rec.pages_read + rec.pdfs_read
     has_non_rev = any(h.zone != "review" for h in rec.hits)
     rec.status = classify_site_status(
@@ -1510,6 +1707,8 @@ async def fetch_site(
         has_any_gf_hit=bool(rec.hits),
         priority_incomplete=priority_incomplete,
         evidence_outcome=rec.evidence_outcome,
+        readable_ok=readable_ok,
+        dup_shell_detected=dup_shell,
     )
     if not rec.final_url:
         rec.final_url = home_url
@@ -1517,7 +1716,7 @@ async def fetch_site(
 
 
 def reevaluate_site_record(rec: SiteRecord) -> SiteRecord:
-    """Re-run hit extraction and status classification from stored pages with 0 HTTP requests (A7, A11)."""
+    """Re-run hit extraction and status classification from stored pages with 0 HTTP requests (A7, A11, A13)."""
     rec.hits = extract_hits_from_pages(rec.pages, country_code=rec.country_code, limit=MAX_HITS_KEPT)
     pages_ok = sum(1 for p in rec.pages if p.outcome == "ok")
     temp_fails = sum(1 for p in rec.pages if p.outcome == "temporary")
@@ -1525,6 +1724,17 @@ def reevaluate_site_record(rec: SiteRecord) -> SiteRecord:
     dead_fails = sum(1 for p in rec.pages if p.outcome == "dead")
     trunc = sum(1 for p in rec.pages if p.outcome == "ok" and p.truncated)
     rec.pages_truncated = trunc
+    ev_out = rec.evidence_outcome
+    if rec.evidence_url:
+        ev_norm = normalize_url(rec.evidence_url)
+        ev_pg = next((p for p in rec.pages if _norm_final_url(p.url) == _norm_final_url(ev_norm)), None)
+        if ev_pg is not None and ev_pg.outcome == "ok":
+            if _base_domain(_host_key(ev_pg.final_url)) != _base_domain(_host_key(ev_norm)):
+                ev_out = "cross_domain_redirect"
+            elif (not ev_pg.is_pdf) and len(_norm_ws(ev_pg.clean_text)) < SPA_MIN_TEXT_CHARS and not rec.hits:
+                ev_out = "thin"
+            rec.evidence_outcome = ev_out
+    readable_ok, dup_shell, _ = _detect_dup_shell_and_thin(rec.pages)
     rec.status = classify_site_status(
         robots_status=rec.robots_status or ("allow" if pages_ok > 0 else "temporary"),
         pages_ok=pages_ok,
@@ -1534,7 +1744,9 @@ def reevaluate_site_record(rec: SiteRecord) -> SiteRecord:
         pages_dead=dead_fails,
         has_non_review_gf_hit=any(h.zone != "review" for h in rec.hits),
         has_any_gf_hit=bool(rec.hits),
-        evidence_outcome=rec.evidence_outcome,
+        evidence_outcome=ev_out,
+        readable_ok=readable_ok,
+        dup_shell_detected=dup_shell,
     )
     return rec
 

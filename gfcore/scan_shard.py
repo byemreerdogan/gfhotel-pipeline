@@ -21,13 +21,14 @@ import aiohttp
 import zstandard
 
 from gfcore.extract import build_evidence_packets, extract_site_addresses, extract_site_identity
-from gfcore.fetch import USER_AGENT, RobotsCache, SiteRecord, fetch_site
+from gfcore.fetch import USER_AGENT, PlaywrightSpaPool, RobotsCache, SiteRecord, fetch_site
 
 
 def _compact_record(hotel: dict[str, Any], sr: SiteRecord) -> dict[str, Any]:
     pkts = build_evidence_packets(sr, hotel)
     addrs = extract_site_addresses(sr)
     ident = extract_site_identity(sr)
+    spa_pages = sum(1 for pg in sr.pages if pg.outcome == "ok" and pg.via == "spa")
     pages_meta = [
         {
             "url": pg.url,
@@ -38,6 +39,7 @@ def _compact_record(hotel: dict[str, Any], sr: SiteRecord) -> dict[str, Any]:
             "truncated": pg.truncated,
             "http_status": pg.http_status,
             "outcome": pg.outcome,
+            "via": pg.via,
         }
         for pg in sr.pages
     ]
@@ -60,6 +62,8 @@ def _compact_record(hotel: dict[str, Any], sr: SiteRecord) -> dict[str, Any]:
         "status": sr.status,
         "pages_read": sr.pages_read,
         "pdfs_read": sr.pdfs_read,
+        "spa_pages": spa_pages,
+        "evidence_outcome": sr.evidence_outcome,
         "packets": [p.to_dict() for p in pkts],
         "site_addresses": addrs,
         "site_identity": ident,
@@ -73,6 +77,8 @@ async def _scan_pass(
     concurrency: int = 12,
     max_pages: int = 12,
     max_pdfs: int = 3,
+    allow_spa: bool = False,
+    spa_renderer: Any = None,
 ) -> dict[str, SiteRecord]:
     rb = RobotsCache()
     conn = aiohttp.TCPConnector(limit=concurrency * 2, limit_per_host=2, ssl=False, ttl_dns_cache=300)
@@ -97,7 +103,8 @@ async def _scan_pass(
                         max_pages=max_pages,
                         max_pdfs=max_pdfs,
                         robots=rb,
-                        allow_spa=False,
+                        spa_renderer=spa_renderer,
+                        allow_spa=allow_spa,
                     )
                 except Exception as ex:
                     sr = SiteRecord(
@@ -118,18 +125,43 @@ async def scan_items(
     max_pages: int = 12,
     max_pdfs: int = 3,
     retry_temp: bool = True,
+    allow_spa: bool = False,
+    spa_renderer: Any = None,
 ) -> list[dict[str, Any]]:
-    records = await _scan_pass(items, concurrency=concurrency, max_pages=max_pages, max_pdfs=max_pdfs)
-    if retry_temp:
-        retry_list = [h for h in items if records.get(str(h["id"])) and records[str(h["id"])].status in ("temporary", "partial")]
-        if retry_list:
-            await asyncio.sleep(2.0)
-            retried = await _scan_pass(retry_list, concurrency=max(4, concurrency // 2), max_pages=max_pages, max_pdfs=max_pdfs)
-            for hid, sr2 in retried.items():
-                if sr2.status not in ("temporary",) or records[hid].status == "temporary":
-                    if sr2.pages_read >= records[hid].pages_read:
-                        records[hid] = sr2
-    return [_compact_record(h, records[str(h["id"])]) for h in items]
+    spa_pool: PlaywrightSpaPool | None = None
+    eff_renderer = spa_renderer
+    if allow_spa and eff_renderer is None:
+        spa_pool = PlaywrightSpaPool(max_concurrency=2)
+        eff_renderer = spa_pool.render
+    try:
+        records = await _scan_pass(
+            items,
+            concurrency=concurrency,
+            max_pages=max_pages,
+            max_pdfs=max_pdfs,
+            allow_spa=allow_spa,
+            spa_renderer=eff_renderer,
+        )
+        if retry_temp:
+            retry_list = [h for h in items if records.get(str(h["id"])) and records[str(h["id"])].status in ("temporary", "partial")]
+            if retry_list:
+                await asyncio.sleep(2.0)
+                retried = await _scan_pass(
+                    retry_list,
+                    concurrency=max(4, concurrency // 2),
+                    max_pages=max_pages,
+                    max_pdfs=max_pdfs,
+                    allow_spa=allow_spa,
+                    spa_renderer=eff_renderer,
+                )
+                for hid, sr2 in retried.items():
+                    if sr2.status not in ("temporary",) or records[hid].status == "temporary":
+                        if sr2.pages_read >= records[hid].pages_read:
+                            records[hid] = sr2
+        return [_compact_record(h, records[str(h["id"])]) for h in items]
+    finally:
+        if spa_pool is not None:
+            await spa_pool.aclose()
 
 
 def _cli() -> None:
@@ -140,6 +172,7 @@ def _cli() -> None:
     ap.add_argument("--concurrency", type=int, default=12)
     ap.add_argument("--max-pages", type=int, default=12)
     ap.add_argument("--max-pdfs", type=int, default=3)
+    ap.add_argument("--allow-spa", action="store_true")
     ap.add_argument("--no-retry", action="store_true")
     args = ap.parse_args()
 
@@ -151,6 +184,7 @@ def _cli() -> None:
         max_pages=args.max_pages,
         max_pdfs=args.max_pdfs,
         retry_temp=not args.no_retry,
+        allow_spa=args.allow_spa,
     ))
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     cctx = zstandard.ZstdCompressor(level=6)
@@ -162,11 +196,18 @@ def _cli() -> None:
         tw.detach()
 
     st_counts = collections.Counter(r["fetch_status"] for r in results)
+    via_counts: collections.Counter[str] = collections.Counter()
+    for r in results:
+        for pm in r.get("pages_meta") or []:
+            if pm.get("outcome") == "ok":
+                via_counts[str(pm.get("via") or "live")] += 1
     pkt_hotels = sum(1 for r in results if r["packets"])
     summary = {
         "total": len(results),
         "with_packets": pkt_hotels,
         "statuses": dict(st_counts),
+        "via_counts": dict(via_counts),
+        "spa_hotels": sum(1 for r in results if int(r.get("spa_pages") or 0) > 0),
         "elapsed_sec": round(time.monotonic() - t0, 1),
     }
     if args.summary:

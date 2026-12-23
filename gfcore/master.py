@@ -42,7 +42,7 @@ CHECK_FIELDS = (
 )
 
 VALID_STATES = frozenset({"candidate", "published", "review", "hold", "rejected"})
-VALID_CHECK_STATUSES = frozenset({"ok", "format_ok", "hide", "review", "pending", "blocked"})
+VALID_CHECK_STATUSES = frozenset({"ok", "format_ok", "hide", "review", "pending", "blocked", "retry"})
 LINK_FLAG_KEYS = frozenset({"hv", "av", "ev", "bmis", "bok"})
 TARGET_LANGS = ("de", "es", "fr", "it", "nl", "pt", "tr")
 
@@ -96,6 +96,8 @@ CREATE TABLE IF NOT EXISTS hotels (
     raw_assoc_json TEXT,
     raw_quote_sha256 TEXT,
     links_flags_json TEXT,
+    assoc_verified INTEGER NOT NULL DEFAULT 0,
+    assoc_match_json TEXT,
     dirty_mask INTEGER NOT NULL DEFAULT 0,
     imported_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
@@ -239,7 +241,7 @@ CREATE TABLE IF NOT EXISTS adjudications (
 CREATE TABLE IF NOT EXISTS checks (
     hotel_id TEXT NOT NULL,
     field TEXT NOT NULL,
-    status TEXT NOT NULL CHECK (status IN ('ok','format_ok','hide','review','pending','blocked')),
+    status TEXT NOT NULL CHECK (status IN ('ok','format_ok','hide','review','pending','blocked','retry')),
     rule_no TEXT,
     detail TEXT,
     checked_at TEXT,
@@ -320,10 +322,14 @@ def file_sha256(path: str) -> str:
 
 
 def _migrate_master_schema(conn: sqlite3.Connection) -> None:
-    """Idempotent migration for existing master.sqlite snapshots (D9/D10/G10/G11/G12)."""
+    """Idempotent migration for existing master.sqlite snapshots (D9/D10/G10/G11/G12/G16/A12/B27)."""
     h_cols = {r[1] for r in conn.execute("PRAGMA table_info(hotels)").fetchall()}
     if "links_flags_json" not in h_cols:
         conn.execute("ALTER TABLE hotels ADD COLUMN links_flags_json TEXT")
+    if "assoc_verified" not in h_cols:
+        conn.execute("ALTER TABLE hotels ADD COLUMN assoc_verified INTEGER NOT NULL DEFAULT 0")
+    if "assoc_match_json" not in h_cols:
+        conn.execute("ALTER TABLE hotels ADD COLUMN assoc_match_json TEXT")
 
     l_cols = {r[1] for r in conn.execute("PRAGMA table_info(links)").fetchall()}
     if "raw_is_int" not in l_cols:
@@ -343,14 +349,14 @@ def _migrate_master_schema(conn: sqlite3.Connection) -> None:
 
     chk_ddl_row = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='checks'").fetchone()
     chk_ddl = str(chk_ddl_row[0] or "") if chk_ddl_row else ""
-    if chk_ddl and "format_ok" not in chk_ddl:
+    if chk_ddl and ("format_ok" not in chk_ddl or "'retry'" not in chk_ddl):
         conn.execute("BEGIN IMMEDIATE")
         try:
             conn.execute(
                 """CREATE TABLE checks__new (
                     hotel_id TEXT NOT NULL,
                     field TEXT NOT NULL,
-                    status TEXT NOT NULL CHECK (status IN ('ok','format_ok','hide','review','pending','blocked')),
+                    status TEXT NOT NULL CHECK (status IN ('ok','format_ok','hide','review','pending','blocked','retry')),
                     rule_no TEXT,
                     detail TEXT,
                     checked_at TEXT,
@@ -1062,35 +1068,97 @@ def apply_human_decisions(
         conn.close()
 
 
+def merge_packets_zst(base_zst: str, updates_zst: str, out_zst: str) -> dict[str, int]:
+    """Merge retry packet records into existing stage5_packets.jsonl.zst (replacing only updated IDs)."""
+    import io
+    import zstandard
+
+    updates: dict[str, str] = {}
+    dctx = zstandard.ZstdDecompressor()
+    with open(updates_zst, "rb") as f, dctx.stream_reader(f, read_across_frames=True) as r:
+        for line in io.TextIOWrapper(r, encoding="utf-8"):
+            if not line.strip():
+                continue
+            obj = json.loads(line)
+            oid = str(obj.get("id") or obj.get("site_key") or "")
+            if oid:
+                updates[oid] = line.rstrip("\n")
+
+    os.makedirs(os.path.dirname(os.path.abspath(out_zst)), exist_ok=True)
+    kept = 0
+    replaced = 0
+    seen_upd: set[str] = set()
+    cctx = zstandard.ZstdCompressor(level=6)
+    with open(out_zst, "wb") as fout, cctx.stream_writer(fout) as zw:
+        tw = io.TextIOWrapper(zw, encoding="utf-8")
+        if base_zst and os.path.exists(base_zst):
+            with open(base_zst, "rb") as fb, dctx.stream_reader(fb, read_across_frames=True) as rb:
+                for line in io.TextIOWrapper(rb, encoding="utf-8"):
+                    if not line.strip():
+                        continue
+                    obj = json.loads(line)
+                    oid = str(obj.get("id") or obj.get("site_key") or "")
+                    if oid in updates:
+                        tw.write(updates[oid] + "\n")
+                        seen_upd.add(oid)
+                        replaced += 1
+                    else:
+                        tw.write(line.rstrip("\n") + "\n")
+                        kept += 1
+        appended = 0
+        for oid, uline in updates.items():
+            if oid not in seen_upd:
+                tw.write(uline + "\n")
+                appended += 1
+        tw.flush()
+        tw.detach()
+    return {"kept": kept, "replaced": replaced, "appended": appended, "total": kept + replaced + appended}
+
+
 def merge_scan_results(
     master_path: str,
     scan_records: list[dict[str, Any]],
     *,
     pack_file: str = "",
     run_id: str = "",
+    mode: str = "full",
 ) -> dict[str, int]:
-    """Single-writer merge of scan shard site/page metadata into master.sqlite."""
+    """Single-writer merge of scan shard site/page metadata into master.sqlite (A12/A13/A14)."""
     conn = connect_master(master_path)
     started = _now_iso()
     now = started
+    today = now[:10]
+    tomorrow = (datetime.date.fromisoformat(today) + datetime.timedelta(days=1)).isoformat()
     sites_up = 0
     pages_up = 0
+    recovered_to_pending = 0
+    spa_pages_total = 0
+    bumped_domains: set[str] = set()
     try:
         for idx, rec in enumerate(scan_records):
             hid = str(rec.get("site_key") or rec.get("id") or "")
             dom = _norm_domain(rec.get("final_url") or rec.get("website") or "")
+            web_dom = _norm_domain(rec.get("website") or "")
             st = str(rec.get("status") or "unknown")
             furl = str(rec.get("final_url") or "")
             pread = int(rec.get("pages_read") or 0)
-            if dom:
+            spa_pages_total += int(rec.get("spa_pages") or 0)
+            for target_dom in {d for d in (dom, web_dom) if d}:
+                cur_s = conn.execute("SELECT attempts FROM sites WHERE domain=?", (target_dom,)).fetchone()
+                if target_dom in bumped_domains:
+                    new_att = int(cur_s["attempts"] or 1) if cur_s else 1
+                else:
+                    new_att = (int(cur_s["attempts"] or 0) + 1) if cur_s else 1
+                    bumped_domains.add(target_dom)
+                nxt = tomorrow if (st in ("temporary", "partial") and new_att < 3) else None
                 conn.execute(
                     """INSERT INTO sites(domain, last_read, status, attempts, next_try_at, final_url, pages_read)
-                       VALUES(?,?,?,1,NULL,?,?)
+                       VALUES(?,?,?,?,?,?,?)
                        ON CONFLICT(domain) DO UPDATE SET
                          last_read=excluded.last_read, status=excluded.status,
-                         attempts=sites.attempts+1, final_url=excluded.final_url,
-                         pages_read=excluded.pages_read""",
-                    (dom, now[:10], st, furl, pread),
+                         attempts=excluded.attempts, next_try_at=excluded.next_try_at,
+                         final_url=excluded.final_url, pages_read=excluded.pages_read""",
+                    (target_dom, today, st, new_att, nxt, furl, pread),
                 )
                 sites_up += 1
             for pg in rec.get("pages_meta") or []:
@@ -1110,26 +1178,79 @@ def merge_scan_results(
                     (
                         dom or _norm_domain(u), u, str(pg.get("final_url") or u), str(pg.get("lang") or ""),
                         str(pg.get("heading_chain") or ""), str(pg.get("text_sha256") or ""),
-                        pack_file, idx, now[:10], 1 if pg.get("truncated") else 0,
+                        pack_file, idx, today, 1 if pg.get("truncated") else 0,
                         pg.get("http_status"), str(pg.get("outcome") or ""),
                     ),
                 )
                 pages_up += 1
-            # Mark blocked sites on website check when blocked/dns_dead
+            # Mark blocked sites on website check when blocked/robots_disallow
             if hid and st in ("blocked", "robots_disallow"):
                 conn.execute(
                     """INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at)
                        VALUES(?, 'website', 'blocked', 'scan', ?, ?)""",
                     (hid, st, now),
                 )
+            elif hid and st in ("read_ok", "no_gf", "partial"):
+                wrow = conn.execute("SELECT status FROM checks WHERE hotel_id=? AND field='website'", (hid,)).fetchone()
+                if wrow and str(wrow["status"]) == "blocked":
+                    conn.execute(
+                        """INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at)
+                           VALUES(?, 'website', 'ok', 'scan_retry', ?, ?)""",
+                        (hid, st, now),
+                    )
+            # In retry mode, restore non-G3-locked live hotels dropped due to technical/fetch/A13/B28-B29 reasons -> pending
+            if mode == "retry" and hid:
+                hrow = conn.execute("SELECT state, baseline_state FROM hotels WHERE id=?", (hid,)).fetchone()
+                if hrow and str(hrow["baseline_state"] or "") == "published":
+                    lock_s = _has_human_decision(conn, hid, "state")
+                    lock_e = _has_human_decision(conn, hid, "evidence")
+                    hard_locked = (
+                        (lock_s and int(lock_s["liftable"] or 0) == 0 and str(lock_s["decision"] or "").lower() in ("hold", "rejected"))
+                        or (lock_e and int(lock_e["liftable"] or 0) == 0 and str(lock_e["decision"] or "").lower() in ("hold", "rejected"))
+                    )
+                    if not hard_locked:
+                        ev_row = conn.execute(
+                            "SELECT decision, decision_by, reject_codes_json FROM evidence WHERE hotel_id=? AND is_current=1",
+                            (hid,),
+                        ).fetchone()
+                        chk_row = conn.execute("SELECT status FROM checks WHERE hotel_id=? AND field='evidence'", (hid,)).fetchone()
+                        chk_st = str(chk_row["status"] or "") if chk_row else ""
+                        dec_by = str(ev_row["decision_by"] or "") if ev_row else ""
+                        rc_list = _safe_json_loads(ev_row["reject_codes_json"], []) if ev_row else []
+                        rc_set = {str(x) for x in rc_list} if isinstance(rc_list, list) else set()
+                        elig_b28_b29 = bool(rc_set) and rc_set <= {"nearby_distance", "guest_review", "blog_or_event_url", "tiny_quote"}
+                        if chk_st in ("retry", "pending") or dec_by in ("fetch_status", "fetch_status_retry", "no_evidence") or elig_b28_b29:
+                            conn.execute(
+                                """UPDATE hotels SET state='published', hold_reason=NULL, held_at=NULL,
+                                          dirty_mask=dirty_mask|?, updated_at=? WHERE id=?""",
+                                (DIRTY_CORE, now, hid),
+                            )
+                            conn.execute(
+                                """INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at)
+                                   VALUES(?, 'evidence', 'pending', 'scan_retry', ?, NULL)""",
+                                (hid, f"mode=retry;st={st}"[:100]),
+                            )
+                            recovered_to_pending += 1
+        summary = {
+            "sites": sites_up,
+            "pages": pages_up,
+            "recovered_to_pending": recovered_to_pending,
+            "spa_pages_total": spa_pages_total,
+            "mode": mode,
+        }
         if run_id:
             conn.execute(
                 """INSERT OR REPLACE INTO runs(run_id, job, started_at, finished_at, expected, processed, status, summary_json)
-                   VALUES(?, 'scan_merge', ?, ?, ?, ?, 'done', ?)""",
-                (run_id, started, _now_iso(), len(scan_records), len(scan_records), json.dumps({"sites": sites_up, "pages": pages_up})),
+                   VALUES(?, ?, ?, ?, ?, ?, 'done', ?)""",
+                (run_id, "scan_retry" if mode == "retry" else "scan_merge", started, _now_iso(), len(scan_records), len(scan_records), json.dumps(summary)),
             )
         conn.commit()
-        return {"sites_updated": sites_up, "pages_updated": pages_up}
+        return {
+            "sites_updated": sites_up,
+            "pages_updated": pages_up,
+            "recovered_to_pending": recovered_to_pending,
+            "spa_pages_total": spa_pages_total,
+        }
     finally:
         conn.close()
 
@@ -1144,21 +1265,29 @@ def merge_judge_results(
     conn = connect_master(master_path)
     started = _now_iso()
     now = started
+    tomorrow = (datetime.date.fromisoformat(now[:10]) + datetime.timedelta(days=1)).isoformat()
     updated = 0
     overridden = 0
     stale_tr = 0
+    retried = 0
+    live_processed = 0
+    live_dropped = 0
     try:
         for rec in judge_records:
             hid = str(rec.get("id") or "")
             if "::" in hid:
                 hid = hid.split("::", 1)[1]
             hrow = conn.execute(
-                "SELECT id, state, website, quote_sha256, raw_quote_sha256 FROM hotels WHERE id=?", (hid,)
+                "SELECT id, state, baseline_state, website, quote_sha256, raw_quote_sha256 FROM hotels WHERE id=?", (hid,)
             ).fetchone()
             if not hrow:
                 continue
+            is_base_live = str(hrow["baseline_state"] or "") == "published"
+            if is_base_live:
+                live_processed += 1
             dec = str(rec.get("decision") or "review").lower()
-            if dec not in VALID_STATES:
+            is_retry = dec == "retry"
+            if not is_retry and dec not in VALID_STATES:
                 dec = "review"
             new_q = str(rec.get("quote") or "")
             new_qsha = quote_sha256(new_q) if new_q else str(hrow["quote_sha256"] or "")
@@ -1247,7 +1376,29 @@ def merge_judge_results(
                        VALUES(?, 'evidence', ?, 'g3_locked', ?, ?)""",
                     (hid, chk_st, f"judge={dec};locked={lr_dec}", now),
                 )
+            elif is_retry:
+                # A12: temporary/partial on live hotels is NOT a final decision; keep published & retry next day.
+                retried += 1
+                if is_base_live and str(hrow["state"] or "") != "published":
+                    conn.execute(
+                        """UPDATE hotels SET state='published', hold_reason=NULL, held_at=NULL,
+                                  dirty_mask=dirty_mask|?, updated_at=? WHERE id=?""",
+                        (DIRTY_CORE, now, hid),
+                    )
+                conn.execute(
+                    """INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at)
+                       VALUES(?, 'evidence', 'retry', 'a12_retry', ?, ?)""",
+                    (hid, ",".join(rec.get("reject_codes") or [])[:200], now),
+                )
+                wdom = _norm_domain(str(hrow["website"] or ""))
+                if wdom:
+                    conn.execute(
+                        """UPDATE sites SET next_try_at=? WHERE domain=?""",
+                        (tomorrow, wdom),
+                    )
             else:
+                if is_base_live and dec != "published":
+                    live_dropped += 1
                 old_qsha = str(hrow["raw_quote_sha256"] or hrow["quote_sha256"] or "")
                 q_changed = bool(new_q and new_qsha and new_qsha != old_qsha)
                 clear_hold = bool(lift_allowed and dec == "published")
@@ -1326,14 +1477,24 @@ def merge_judge_results(
             updated += 1
 
         sync_derived_checks(conn, now=now)
+        drop_pct = round(100.0 * live_dropped / live_processed, 2) if live_processed else 0.0
+        summary = {
+            "updated": updated,
+            "g3_locked": overridden,
+            "f1_stale_tr": stale_tr,
+            "a12_retried": retried,
+            "live_processed": live_processed,
+            "live_dropped": live_dropped,
+            "live_drop_rate_pct": drop_pct,
+        }
         if run_id:
             conn.execute(
                 """INSERT OR REPLACE INTO runs(run_id, job, started_at, finished_at, expected, processed, status, summary_json)
                    VALUES(?, 'judge_merge', ?, ?, ?, ?, 'done', ?)""",
-                (run_id, started, _now_iso(), len(judge_records), updated, json.dumps({"updated": updated, "g3_locked": overridden, "f1_stale_tr": stale_tr})),
+                (run_id, started, _now_iso(), len(judge_records), updated, json.dumps(summary)),
             )
         conn.commit()
-        return {"updated": updated, "g3_locked": overridden, "f1_stale_tr": stale_tr}
+        return summary
     finally:
         conn.close()
 
@@ -1345,7 +1506,7 @@ def sync_derived_checks(conn: sqlite3.Connection, *, now: str = "") -> dict[str,
         """SELECT h.id, e.decision_by, e.reject_codes_json,
                   cl.status AS lodging_st, ci.status AS identity_st
            FROM hotels h
-           JOIN checks ce ON ce.hotel_id = h.id AND ce.field = 'evidence' AND ce.status != 'pending'
+           JOIN checks ce ON ce.hotel_id = h.id AND ce.field = 'evidence' AND ce.status NOT IN ('pending', 'retry')
            LEFT JOIN evidence e ON e.hotel_id = h.id AND e.is_current = 1
            LEFT JOIN checks cl ON cl.hotel_id = h.id AND cl.field = 'lodging'
            LEFT JOIN checks ci ON ci.hotel_id = h.id AND ci.field = 'identity'
@@ -1411,12 +1572,23 @@ def _cli() -> None:
     p_es.add_argument("--master", required=True)
     p_es.add_argument("--out-dir", required=True)
     p_es.add_argument("--shards", type=int, default=20)
+    p_es.add_argument("--mode", choices=("full", "retry"), default="full")
+    p_es.add_argument("--include-a13", action="store_true")
+    p_es.add_argument("--include-b28-b29", action="store_true")
+    p_es.add_argument("--force-retry", action="store_true")
+    p_es.add_argument("--packets-zst", default="")
+
+    p_mp = sub.add_parser("merge-packets")
+    p_mp.add_argument("--base-zst", default="")
+    p_mp.add_argument("--updates-zst", required=True)
+    p_mp.add_argument("--out-zst", required=True)
 
     p_ms = sub.add_parser("merge-scan")
     p_ms.add_argument("--master", required=True)
     p_ms.add_argument("--in-zst", required=True)
     p_ms.add_argument("--pack-file", default="stage5_packets.jsonl.zst.age")
     p_ms.add_argument("--run-id", default="")
+    p_ms.add_argument("--mode", choices=("full", "retry"), default="full")
 
     p_ej = sub.add_parser("export-judge-input")
     p_ej.add_argument("--master", required=True)
@@ -1453,13 +1625,68 @@ def _cli() -> None:
         print(json.dumps(res), flush=True)
     elif args.cmd == "export-scan-shards":
         os.makedirs(args.out_dir, exist_ok=True)
+        today = _now_iso()[:10]
         conn = connect_master(args.master)
         try:
-            rows = conn.execute(
-                """SELECT id, slug, name, city, country_code, website, badge, raw_assoc_json,
-                          evidence_url, quote, checked, baseline_state
-                   FROM hotels ORDER BY id"""
-            ).fetchall()
+            if args.mode == "full":
+                rows = conn.execute(
+                    """SELECT id, slug, name, city, country_code, website, badge, raw_assoc_json,
+                              evidence_url, quote, checked, baseline_state
+                       FROM hotels ORDER BY id"""
+                ).fetchall()
+            else:
+                sites_map = {
+                    str(sr["domain"]): (int(sr["attempts"] or 0), str(sr["next_try_at"] or ""), str(sr["status"] or ""))
+                    for sr in conn.execute("SELECT domain, attempts, next_try_at, status FROM sites")
+                }
+                cand_rows = conn.execute(
+                    """SELECT h.id, h.slug, h.name, h.city, h.country_code, h.website, h.badge, h.raw_assoc_json,
+                              h.evidence_url, h.quote, h.checked, h.baseline_state, h.state,
+                              ce.status AS ev_chk, e.decision_by, e.reject_codes_json
+                       FROM hotels h
+                       LEFT JOIN checks ce ON ce.hotel_id = h.id AND ce.field = 'evidence'
+                       LEFT JOIN evidence e ON e.hotel_id = h.id AND e.is_current = 1
+                       WHERE h.baseline_state = 'published' AND COALESCE(TRIM(h.website), '') != ''
+                       ORDER BY h.id"""
+                ).fetchall()
+                hard_locked_ids: set[str] = set()
+                for dr in conn.execute(
+                    """SELECT hotel_id FROM decisions
+                       WHERE field IN ('state', 'evidence') AND COALESCE(liftable, 0) = 0
+                         AND LOWER(decision) IN ('hold', 'rejected')"""
+                ):
+                    hard_locked_ids.add(str(dr["hotel_id"]))
+                b28_codes = {"nearby_distance", "guest_review", "blog_or_event_url", "tiny_quote"}
+                rows = []
+                reasons_cnt: dict[str, int] = {"a12_retry": 0, "a12_fetch_status": 0, "a13_no_evidence": 0, "b28_b29": 0}
+                for r in cand_rows:
+                    hid = str(r["id"])
+                    if hid in hard_locked_ids:
+                        continue
+                    dom = _norm_domain(str(r["website"] or ""))
+                    _att, nxt, sst = sites_map.get(dom, (0, "", ""))
+                    ev_chk = str(r["ev_chk"] or "")
+                    dec_by = str(r["decision_by"] or "")
+                    st = str(r["state"] or "")
+                    rc_raw = _safe_json_loads(r["reject_codes_json"], [])
+                    rc_set = {str(x) for x in rc_raw} if isinstance(rc_raw, list) else set()
+                    take = False
+                    if ev_chk == "retry" and (args.force_retry or not nxt or nxt <= today):
+                        take = True
+                        reasons_cnt["a12_retry"] += 1
+                    elif st in ("hold", "review", "rejected") and dec_by in ("fetch_status", "fetch_status_retry"):
+                        take = True
+                        reasons_cnt["a12_fetch_status"] += 1
+                    elif args.include_a13 and st in ("hold", "review", "rejected") and (
+                        dec_by == "no_evidence" or sst in ("partial", "temporary")
+                    ):
+                        take = True
+                        reasons_cnt["a13_no_evidence"] += 1
+                    elif args.include_b28_b29 and st in ("hold", "review", "rejected") and bool(rc_set) and rc_set <= b28_codes:
+                        take = True
+                        reasons_cnt["b28_b29"] += 1
+                    if take:
+                        rows.append(r)
         finally:
             conn.close()
         nshards = max(1, int(args.shards))
@@ -1485,7 +1712,13 @@ def _cli() -> None:
         finally:
             for f in files:
                 f.close()
-        print(json.dumps({"total": len(rows), "shards": nshards}), flush=True)
+        meta_out: dict[str, Any] = {"total": len(rows), "shards": nshards, "mode": args.mode}
+        if args.mode == "retry":
+            meta_out["reasons"] = reasons_cnt
+        print(json.dumps(meta_out), flush=True)
+    elif args.cmd == "merge-packets":
+        res = merge_packets_zst(args.base_zst, args.updates_zst, args.out_zst)
+        print(json.dumps(res), flush=True)
     elif args.cmd == "merge-scan":
         import io
         import zstandard
@@ -1496,24 +1729,37 @@ def _cli() -> None:
             for line in io.TextIOWrapper(r, encoding="utf-8"):
                 if line.strip():
                     recs.append(json.loads(line))
-        res = merge_scan_results(args.master, recs, pack_file=args.pack_file, run_id=args.run_id)
+        res = merge_scan_results(args.master, recs, pack_file=args.pack_file, run_id=args.run_id, mode=args.mode)
         print(json.dumps({"records": len(recs), **res}), flush=True)
     elif args.cmd == "export-judge-input":
         import collections
         import io
         import zstandard
-        from gfcore.rules import g15_priority_key, sort_items_g15
+        from gfcore.rules import g15_priority_key
 
+        today = _now_iso()[:10]
         conn = connect_master(args.master)
         try:
-            pending_rows = conn.execute(
+            cand_rows = conn.execute(
                 """SELECT h.id, h.slug, h.name, h.city, h.city_slug, h.country_code, h.website, h.badge,
-                          h.raw_assoc_json, h.evidence_url, h.quote, h.checked, h.baseline_state, h.state
+                          h.raw_assoc_json, h.evidence_url, h.quote, h.checked, h.baseline_state, h.state,
+                          h.assoc_verified, h.assoc_match_json, c.status AS ev_chk
                    FROM hotels h
                    JOIN checks c ON c.hotel_id = h.id AND c.field = 'evidence'
-                   WHERE c.status = 'pending'
+                   WHERE c.status IN ('pending', 'retry')
                    ORDER BY CASE WHEN h.baseline_state='published' THEN 0 ELSE 1 END, h.id"""
             ).fetchall()
+            sites_map = {
+                str(sr["domain"]): (int(sr["attempts"] or 0), str(sr["next_try_at"] or ""))
+                for sr in conn.execute("SELECT domain, attempts, next_try_at FROM sites")
+            }
+            pending_rows = []
+            for r in cand_rows:
+                dom = _norm_domain(str(r["website"] or ""))
+                _att, nxt = sites_map.get(dom, (0, ""))
+                if str(r["ev_chk"]) == "retry" and nxt and nxt > today:
+                    continue
+                pending_rows.append((r, _att))
             city_counts: dict[tuple[str, str], int] = {}
             for cr in conn.execute(
                 """SELECT UPPER(COALESCE(country_code,'')), LOWER(COALESCE(NULLIF(city_slug,''), city, '')), COUNT(*)
@@ -1530,7 +1776,7 @@ def _cli() -> None:
             }
         finally:
             conn.close()
-        pending_ids = {str(r["id"]) for r in pending_rows}
+        pending_ids = {str(r["id"]) for r, _ in pending_rows}
         pkts_by_id: dict[str, dict[str, Any]] = {}
         if os.path.exists(args.packets_zst):
             dctx = zstandard.ZstdDecompressor()
@@ -1544,10 +1790,11 @@ def _cli() -> None:
                         pkts_by_id[oid] = obj
         items: list[dict[str, Any]] = []
         tier_counts: collections.Counter[str] = collections.Counter()
-        for r in pending_rows:
+        for r, site_att in pending_rows:
             hid = str(r["id"])
             p = pkts_by_id.get(hid) or {}
             assoc = _safe_json_loads(r["raw_assoc_json"], [])
+            assoc_match = _safe_json_loads(r["assoc_match_json"], None)
             cc_up = str(r["country_code"] or "").strip().upper()
             c_key = (str(r["city_slug"] or "").strip() or str(r["city"] or "").strip()).lower()
             item = {
@@ -1564,11 +1811,14 @@ def _cli() -> None:
                 "final_url": str(p.get("final_url") or ""),
                 "badge": str(r["badge"] or ""),
                 "assoc": assoc if isinstance(assoc, list) else [],
+                "assoc_verified": bool(int(r["assoc_verified"] or 0)),
+                "assoc_match": assoc_match if isinstance(assoc_match, dict) else {},
                 "evidence_url": str(r["evidence_url"] or ""),
                 "prior_quote": str(r["quote"] or ""),
                 "prior_checked": str(r["checked"] or ""),
                 "prior_decision": str(r["baseline_state"] or ""),
                 "is_live_hotel": str(r["baseline_state"] or "") == "published",
+                "site_attempts": site_att,
                 "fetch_status": str(p.get("fetch_status") or p.get("status") or ""),
                 "packets": p.get("packets") or [],
                 "site_addresses": p.get("site_addresses") or [],
