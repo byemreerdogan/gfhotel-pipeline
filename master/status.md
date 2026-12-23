@@ -1,8 +1,8 @@
 # Master Database Status (Numeric Only)
 
-- Updated: `2026-12-23T06:27:15Z`
-- Total hotels: **14587** | Fully checked: **981** | Any pending/retry: **13606**
-- Stage 5 core pending/retry (excl. photos): **12457** | Live open reviews (excl. photos): **992** | Photos pending (separate): **9671**
+- Updated: `2026-12-23T06:28:46Z`
+- Total hotels: **14587** | Fully checked: **1292** | Any pending/retry: **13295**
+- Stage 5 core pending/retry (excl. photos): **11343** | Live open reviews (excl. photos): **992** | Photos pending (separate): **9671**
 - Live drops: **720** / **3107** checked (**23.17%**) of 13239 baseline live
 - States: `{'hold': 1166, 'published': 12519, 'rejected': 388, 'review': 514}`
 - Sites scanned: **13329** (`{'blocked': 508, 'dead': 40, 'no_gf': 439, 'partial': 371, 'read_ok': 11625, 'temporary': 346}`)
@@ -18,7 +18,7 @@
 | `website` | 13360 | 0 | 102 | 0 | 0 | 1125 | 0 |
 | `links` | 0 | 11645 | 2453 | 489 | 0 | 0 | 0 |
 | `photos` | 2862 | 0 | 2011 | 0 | 9671 | 43 | 0 |
-| `translations` | 12623 | 0 | 156 | 0 | 1808 | 0 | 0 |
+| `translations` | 13737 | 0 | 156 | 0 | 694 | 0 | 0 |
 
 ## Yayından Düşenler (Neden × Sayı)
 | Durum | Neden | Sayı | Uyarı |
@@ -118,6 +118,8 @@
 ## Recent Runs
 | Run | Job | Expected | Processed | Live Drop | Status |
 |---|---|---:|---:|---:|---|
+| `f4-hash-51266019213-hash` | `translate_hash_check` | 14587 | 14587 | - | `done` |
+| `f4-51266019213` | `f4_restore` | 1524 | 1126 | - | `done` |
 | `enrich-51263952342-hash` | `translate_hash_check` | 14587 | 14587 | - | `done` |
 | `enrich-51263952342-det` | `photos_deterministic` | 14587 | 14587 | - | `done` |
 | `enrich-51263952342-assoc` | `enrich_assoc` | 758 | 758 | - | `done` |
@@ -126,5 +128,3 @@
 | `scan-51262449279` | `scan_retry` | 1011 | 1011 | - | `done` |
 | `enrich-51211877737-tr` | `translate_pending` | 1796 | 12 | - | `quota_wait` |
 | `enrich-51211877737-hash` | `translate_hash_check` | 14587 | 14587 | - | `done` |
-| `enrich-51211877737-assoc` | `enrich_assoc` | 758 | 758 | - | `done` |
-| `enrich-51211877737-det` | `photos_deterministic` | 14587 | 14587 | - | `done` |

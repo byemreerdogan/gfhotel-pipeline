@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-23T06:27:15Z",
+  "generated_at": "2026-12-23T06:28:46Z",
   "total_hotels": 14587,
   "by_state": {
     "hold": 1166,
@@ -66,13 +66,13 @@
     },
     "translations": {
       "hide": 156,
-      "ok": 12623,
-      "pending": 1808
+      "ok": 13737,
+      "pending": 694
     }
   },
-  "pending_any_hotels": 13606,
-  "fully_checked_hotels": 981,
-  "stage5_core_pending_hotels": 12457,
+  "pending_any_hotels": 13295,
+  "fully_checked_hotels": 1292,
+  "stage5_core_pending_hotels": 11343,
   "live_open_reviews": 992,
   "photos_pending_hotels": 9671,
   "live_drops": {
@@ -646,6 +646,24 @@
   "links_total": 38355,
   "recent_runs": [
     {
+      "run_id": "f4-hash-51266019213-hash",
+      "job": "translate_hash_check",
+      "started_at": "2026-12-23T06:28:45Z",
+      "finished_at": "2026-12-23T06:28:46Z",
+      "expected": 14587,
+      "processed": 14587,
+      "status": "done"
+    },
+    {
+      "run_id": "f4-51266019213",
+      "job": "f4_restore",
+      "started_at": "2026-12-23T06:28:42Z",
+      "finished_at": "2026-12-23T06:28:43Z",
+      "expected": 1524,
+      "processed": 1126,
+      "status": "done"
+    },
+    {
       "run_id": "enrich-51263952342-hash",
       "job": "translate_hash_check",
       "started_at": "2026-12-23T06:27:14Z",
@@ -712,24 +730,6 @@
       "run_id": "enrich-51211877737-hash",
       "job": "translate_hash_check",
       "started_at": "2026-12-23T00:49:03Z",
-      "finished_at": "2026-12-23T00:49:03Z",
-      "expected": 14587,
-      "processed": 14587,
-      "status": "done"
-    },
-    {
-      "run_id": "enrich-51211877737-assoc",
-      "job": "enrich_assoc",
-      "started_at": "2026-12-23T00:49:02Z",
-      "finished_at": "2026-12-23T00:49:02Z",
-      "expected": 758,
-      "processed": 758,
-      "status": "done"
-    },
-    {
-      "run_id": "enrich-51211877737-det",
-      "job": "photos_deterministic",
-      "started_at": "2026-12-23T00:49:02Z",
       "finished_at": "2026-12-23T00:49:03Z",
       "expected": 14587,
       "processed": 14587,
