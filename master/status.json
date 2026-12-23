@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-22T21:25:28Z",
+  "generated_at": "2026-12-23T00:49:26Z",
   "total_hotels": 14587,
   "by_state": {
     "hold": 1571,
@@ -66,13 +66,13 @@
     },
     "translations": {
       "hide": 156,
-      "ok": 12610,
-      "pending": 1821
+      "ok": 12623,
+      "pending": 1808
     }
   },
-  "pending_any_hotels": 13135,
-  "fully_checked_hotels": 1452,
-  "stage5_core_pending_hotels": 11431,
+  "pending_any_hotels": 13132,
+  "fully_checked_hotels": 1455,
+  "stage5_core_pending_hotels": 11418,
   "live_open_reviews": 1173,
   "photos_pending_hotels": 9671,
   "adjudications": {},
@@ -87,10 +87,64 @@
   },
   "pages_total": 151385,
   "decisions_total": 1468,
-  "translation_quote_keys": 13092,
+  "translation_quote_keys": 13104,
   "photos_total": 49351,
   "links_total": 38355,
   "recent_runs": [
+    {
+      "run_id": "enrich-51211877737-tr",
+      "job": "translate_pending",
+      "started_at": "2026-12-23T00:49:04Z",
+      "finished_at": "2026-12-23T00:49:26Z",
+      "expected": 1796,
+      "processed": 12,
+      "status": "quota_wait"
+    },
+    {
+      "run_id": "enrich-51211877737-hash",
+      "job": "translate_hash_check",
+      "started_at": "2026-12-23T00:49:03Z",
+      "finished_at": "2026-12-23T00:49:03Z",
+      "expected": 14587,
+      "processed": 14587,
+      "status": "done"
+    },
+    {
+      "run_id": "enrich-51211877737-assoc",
+      "job": "enrich_assoc",
+      "started_at": "2026-12-23T00:49:02Z",
+      "finished_at": "2026-12-23T00:49:02Z",
+      "expected": 758,
+      "processed": 758,
+      "status": "done"
+    },
+    {
+      "run_id": "enrich-51211877737-det",
+      "job": "photos_deterministic",
+      "started_at": "2026-12-23T00:49:02Z",
+      "finished_at": "2026-12-23T00:49:03Z",
+      "expected": 14587,
+      "processed": 14587,
+      "status": "done"
+    },
+    {
+      "run_id": "enrich-51211877737-places",
+      "job": "enrich_places",
+      "started_at": "2026-12-23T00:49:00Z",
+      "finished_at": "2026-12-23T00:49:00Z",
+      "expected": 14587,
+      "processed": 14587,
+      "status": "done"
+    },
+    {
+      "run_id": "enrich-51211877737-links",
+      "job": "enrich_links",
+      "started_at": "2026-12-23T00:49:00Z",
+      "finished_at": "2026-12-23T00:49:01Z",
+      "expected": 14587,
+      "processed": 14587,
+      "status": "done"
+    },
     {
       "run_id": "judge-51172333255",
       "job": "judge_merge",
@@ -123,60 +177,6 @@
       "job": "enrich_assoc",
       "started_at": "2026-12-22T18:36:51Z",
       "finished_at": "2026-12-22T18:36:51Z",
-      "expected": 758,
-      "processed": 758,
-      "status": "done"
-    },
-    {
-      "run_id": "enrich-51137939277-det",
-      "job": "photos_deterministic",
-      "started_at": "2026-12-22T18:36:51Z",
-      "finished_at": "2026-12-22T18:36:53Z",
-      "expected": 14587,
-      "processed": 14587,
-      "status": "done"
-    },
-    {
-      "run_id": "enrich-51137939277-links",
-      "job": "enrich_links",
-      "started_at": "2026-12-22T18:36:50Z",
-      "finished_at": "2026-12-22T18:36:51Z",
-      "expected": 14587,
-      "processed": 14587,
-      "status": "done"
-    },
-    {
-      "run_id": "enrich-51137939277-places",
-      "job": "enrich_places",
-      "started_at": "2026-12-22T18:36:49Z",
-      "finished_at": "2026-12-22T18:36:50Z",
-      "expected": 14587,
-      "processed": 14587,
-      "status": "done"
-    },
-    {
-      "run_id": "judge-51101663637",
-      "job": "judge_merge",
-      "started_at": "2026-12-22T17:25:04Z",
-      "finished_at": "2026-12-22T17:25:05Z",
-      "expected": 1724,
-      "processed": 1724,
-      "status": "done"
-    },
-    {
-      "run_id": "enrich-51093672050-hash",
-      "job": "translate_hash_check",
-      "started_at": "2026-12-22T15:18:49Z",
-      "finished_at": "2026-12-22T15:18:50Z",
-      "expected": 14587,
-      "processed": 14587,
-      "status": "done"
-    },
-    {
-      "run_id": "enrich-51093672050-assoc",
-      "job": "enrich_assoc",
-      "started_at": "2026-12-22T15:18:48Z",
-      "finished_at": "2026-12-22T15:18:48Z",
       "expected": 758,
       "processed": 758,
       "status": "done"
