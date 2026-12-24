@@ -1,11 +1,11 @@
 {
-  "generated_at": "2026-12-24T17:05:55Z",
+  "generated_at": "2026-12-24T22:04:05Z",
   "total_hotels": 14587,
   "by_state": {
     "hold": 1165,
-    "published": 11863,
-    "rejected": 726,
-    "review": 833
+    "published": 11606,
+    "rejected": 801,
+    "review": 1015
   },
   "by_baseline_state": {
     "hold": 1348,
@@ -20,31 +20,31 @@
     },
     "published": {
       "hold": 26,
-      "published": 11862,
-      "rejected": 582,
-      "review": 769
+      "published": 11605,
+      "rejected": 657,
+      "review": 951
     }
   },
   "checks": {
     "lodging": {
-      "blocked": 416,
-      "hide": 132,
-      "ok": 9738,
-      "pending": 4301
+      "blocked": 389,
+      "hide": 155,
+      "ok": 12120,
+      "pending": 1923
     },
     "identity": {
-      "blocked": 416,
-      "hide": 99,
-      "ok": 9484,
-      "pending": 4279,
-      "review": 309
+      "blocked": 389,
+      "hide": 122,
+      "ok": 11817,
+      "pending": 1901,
+      "review": 358
     },
     "evidence": {
-      "hide": 1391,
-      "ok": 7606,
-      "pending": 4453,
+      "hide": 1470,
+      "ok": 9773,
+      "pending": 1971,
       "retry": 26,
-      "review": 1111
+      "review": 1347
     },
     "location": {
       "ok": 14540,
@@ -68,22 +68,28 @@
     },
     "translations": {
       "hide": 144,
-      "ok": 12456,
-      "pending": 1987
+      "ok": 11984,
+      "pending": 2459
     }
   },
-  "pending_any_hotels": 11585,
-  "fully_checked_hotels": 3002,
-  "stage5_core_pending_hotels": 6451,
-  "live_open_reviews": 1477,
+  "pending_any_hotels": 10895,
+  "fully_checked_hotels": 3692,
+  "stage5_core_pending_hotels": 4441,
+  "live_open_reviews": 1710,
   "photos_pending_hotels": 9671,
   "live_drops": {
     "live_total": 13239,
-    "live_checked": 9290,
-    "live_dropped_total": 1377,
-    "live_drop_rate_pct": 14.82
+    "live_checked": 11772,
+    "live_dropped_total": 1634,
+    "live_drop_rate_pct": 13.88
   },
   "live_drops_by_reason": [
+    {
+      "state": "review",
+      "reason": "quote_not_verbatim",
+      "count": 156,
+      "over_50_alert": true
+    },
     {
       "state": "rejected",
       "reason": "no_gf",
@@ -92,20 +98,26 @@
     },
     {
       "state": "review",
-      "reason": "quote_not_verbatim",
-      "count": 124,
-      "over_50_alert": true
-    },
-    {
-      "state": "review",
       "reason": "b25_chain_other_branch",
-      "count": 103,
+      "count": 131,
       "over_50_alert": true
     },
     {
       "state": "rejected",
       "reason": "commitment+evidence_type+offers_gf_no",
-      "count": 78,
+      "count": 91,
+      "over_50_alert": true
+    },
+    {
+      "state": "review",
+      "reason": "b25_name_not_on_site",
+      "count": 73,
+      "over_50_alert": true
+    },
+    {
+      "state": "review",
+      "reason": "b24_url",
+      "count": 67,
       "over_50_alert": true
     },
     {
@@ -115,16 +127,28 @@
       "over_50_alert": true
     },
     {
-      "state": "review",
-      "reason": "b25_name_not_on_site",
-      "count": 60,
-      "over_50_alert": true
+      "state": "rejected",
+      "reason": "commitment+evidence_type+is_this_hotel_no",
+      "count": 47,
+      "over_50_alert": false
     },
     {
       "state": "review",
-      "reason": "b24_url",
-      "count": 52,
-      "over_50_alert": true
+      "reason": "nearby_or_local_heading",
+      "count": 44,
+      "over_50_alert": false
+    },
+    {
+      "state": "rejected",
+      "reason": "is_lodging_no",
+      "count": 43,
+      "over_50_alert": false
+    },
+    {
+      "state": "rejected",
+      "reason": "provider",
+      "count": 42,
+      "over_50_alert": false
     },
     {
       "state": "rejected",
@@ -133,57 +157,63 @@
       "over_50_alert": false
     },
     {
-      "state": "review",
-      "reason": "nearby_or_local_heading",
-      "count": 38,
-      "over_50_alert": false
-    },
-    {
       "state": "rejected",
-      "reason": "commitment+evidence_type+is_this_hotel_no",
-      "count": 36,
-      "over_50_alert": false
-    },
-    {
-      "state": "rejected",
-      "reason": "provider",
-      "count": 34,
-      "over_50_alert": false
-    },
-    {
-      "state": "rejected",
-      "reason": "is_lodging_no",
+      "reason": "offers_gf_no",
       "count": 33,
       "over_50_alert": false
     },
     {
       "state": "rejected",
       "reason": "commitment+evidence_type+is_lodging_no",
-      "count": 27,
-      "over_50_alert": false
-    },
-    {
-      "state": "rejected",
-      "reason": "offers_gf_no",
-      "count": 26,
+      "count": 31,
       "over_50_alert": false
     },
     {
       "state": "review",
       "reason": "incomplete_quote",
-      "count": 26,
+      "count": 30,
       "over_50_alert": false
     },
     {
       "state": "rejected",
       "reason": "page_kind",
-      "count": 24,
+      "count": 28,
+      "over_50_alert": false
+    },
+    {
+      "state": "review",
+      "reason": "commitment+commitment_invalid",
+      "count": 28,
+      "over_50_alert": false
+    },
+    {
+      "state": "review",
+      "reason": "country_mismatch",
+      "count": 28,
+      "over_50_alert": false
+    },
+    {
+      "state": "review",
+      "reason": "page_kind+page_kind_invalid",
+      "count": 27,
       "over_50_alert": false
     },
     {
       "state": "rejected",
       "reason": "commitment+offers_gf_no",
-      "count": 23,
+      "count": 26,
+      "over_50_alert": false
+    },
+    {
+      "state": "rejected",
+      "reason": "commitment+is_lodging_no+is_this_hotel_no",
+      "count": 25,
+      "over_50_alert": false
+    },
+    {
+      "state": "review",
+      "reason": "commitment+evidence_type+offers_gf_no",
+      "count": 24,
       "over_50_alert": false
     },
     {
@@ -194,26 +224,26 @@
     },
     {
       "state": "review",
-      "reason": "commitment+commitment_invalid",
+      "reason": "offers_gf_no",
+      "count": 22,
+      "over_50_alert": false
+    },
+    {
+      "state": "review",
+      "reason": "commitment+commitment_invalid+offers_gf_no",
       "count": 21,
       "over_50_alert": false
     },
     {
       "state": "review",
-      "reason": "country_mismatch",
-      "count": 21,
-      "over_50_alert": false
-    },
-    {
-      "state": "rejected",
-      "reason": "commitment+is_lodging_no+is_this_hotel_no",
-      "count": 19,
-      "over_50_alert": false
-    },
-    {
-      "state": "review",
-      "reason": "commitment+evidence_type+offers_gf_no",
+      "reason": "commitment+commitment_invalid+offers_gf_unclear",
       "count": 18,
+      "over_50_alert": false
+    },
+    {
+      "state": "review",
+      "reason": "b24_holiday",
+      "count": 17,
       "over_50_alert": false
     },
     {
@@ -224,14 +254,8 @@
     },
     {
       "state": "review",
-      "reason": "b24_holiday",
-      "count": 16,
-      "over_50_alert": false
-    },
-    {
-      "state": "review",
-      "reason": "page_kind+page_kind_invalid",
-      "count": 16,
+      "reason": "commitment+commitment_invalid+evidence_type",
+      "count": 17,
       "over_50_alert": false
     },
     {
@@ -242,26 +266,20 @@
     },
     {
       "state": "review",
-      "reason": "commitment+commitment_invalid+offers_gf_unclear",
-      "count": 13,
+      "reason": "b25_restaurant_ld_only",
+      "count": 14,
       "over_50_alert": false
     },
     {
       "state": "review",
-      "reason": "commitment+commitment_invalid+evidence_type",
-      "count": 12,
+      "reason": "quote_missing_kw",
+      "count": 11,
       "over_50_alert": false
     },
     {
-      "state": "review",
-      "reason": "commitment+commitment_invalid+offers_gf_no",
-      "count": 12,
-      "over_50_alert": false
-    },
-    {
-      "state": "review",
-      "reason": "offers_gf_no",
-      "count": 12,
+      "state": "rejected",
+      "reason": "evidence_type",
+      "count": 10,
       "over_50_alert": false
     },
     {
@@ -272,19 +290,13 @@
     },
     {
       "state": "review",
-      "reason": "b25_restaurant_ld_only",
-      "count": 10,
-      "over_50_alert": false
-    },
-    {
-      "state": "review",
-      "reason": "quote_missing_kw",
+      "reason": "commitment+evidence_type+is_this_hotel_no",
       "count": 10,
       "over_50_alert": false
     },
     {
       "state": "rejected",
-      "reason": "evidence_type",
+      "reason": "commitment",
       "count": 9,
       "over_50_alert": false
     },
@@ -296,19 +308,19 @@
     },
     {
       "state": "review",
-      "reason": "commitment+evidence_type+is_this_hotel_no",
+      "reason": "commitment+is_lodging_no+is_this_hotel_no",
       "count": 9,
       "over_50_alert": false
     },
     {
       "state": "rejected",
-      "reason": "commitment",
+      "reason": "faq_unanswered",
       "count": 8,
       "over_50_alert": false
     },
     {
       "state": "rejected",
-      "reason": "faq_unanswered",
+      "reason": "is_lodging_no+is_this_hotel_no",
       "count": 8,
       "over_50_alert": false
     },
@@ -320,7 +332,7 @@
     },
     {
       "state": "review",
-      "reason": "commitment+is_lodging_no+is_this_hotel_no",
+      "reason": "is_lodging_no",
       "count": 8,
       "over_50_alert": false
     },
@@ -331,6 +343,18 @@
       "over_50_alert": false
     },
     {
+      "state": "review",
+      "reason": "b24_holiday+b24_url",
+      "count": 7,
+      "over_50_alert": false
+    },
+    {
+      "state": "review",
+      "reason": "page_kind",
+      "count": 7,
+      "over_50_alert": false
+    },
+    {
       "state": "rejected",
       "reason": "beer_only",
       "count": 6,
@@ -338,43 +362,37 @@
     },
     {
       "state": "rejected",
-      "reason": "is_lodging_no+is_this_hotel_no",
-      "count": 6,
-      "over_50_alert": false
-    },
-    {
-      "state": "review",
-      "reason": "b24_holiday+b24_url",
-      "count": 6,
-      "over_50_alert": false
-    },
-    {
-      "state": "review",
-      "reason": "is_lodging_no",
-      "count": 6,
-      "over_50_alert": false
-    },
-    {
-      "state": "review",
-      "reason": "page_kind",
-      "count": 6,
-      "over_50_alert": false
-    },
-    {
-      "state": "rejected",
       "reason": "evidence_type+page_kind",
-      "count": 5,
+      "count": 6,
       "over_50_alert": false
     },
     {
       "state": "rejected",
       "reason": "evidence_type+page_kind+provider",
-      "count": 5,
+      "count": 6,
       "over_50_alert": false
     },
     {
       "state": "review",
       "reason": "b28_blog_news_post",
+      "count": 6,
+      "over_50_alert": false
+    },
+    {
+      "state": "rejected",
+      "reason": "evidence_type+offers_gf_no",
+      "count": 5,
+      "over_50_alert": false
+    },
+    {
+      "state": "review",
+      "reason": "b24_template",
+      "count": 5,
+      "over_50_alert": false
+    },
+    {
+      "state": "review",
+      "reason": "commitment+offers_gf_no",
       "count": 5,
       "over_50_alert": false
     },
@@ -393,12 +411,6 @@
     {
       "state": "rejected",
       "reason": "dead",
-      "count": 4,
-      "over_50_alert": false
-    },
-    {
-      "state": "rejected",
-      "reason": "evidence_type+offers_gf_no",
       "count": 4,
       "over_50_alert": false
     },
@@ -441,12 +453,6 @@
     {
       "state": "review",
       "reason": "commitment+is_this_hotel_no+page_kind",
-      "count": 3,
-      "over_50_alert": false
-    },
-    {
-      "state": "review",
-      "reason": "commitment+offers_gf_no",
       "count": 3,
       "over_50_alert": false
     },
@@ -500,13 +506,13 @@
     },
     {
       "state": "review",
-      "reason": "b24_template",
+      "reason": "commitment+is_lodging_no+offers_gf_no",
       "count": 2,
       "over_50_alert": false
     },
     {
       "state": "review",
-      "reason": "commitment+is_lodging_no+offers_gf_no",
+      "reason": "evidence_type+offers_gf_no",
       "count": 2,
       "over_50_alert": false
     },
@@ -632,6 +638,12 @@
     },
     {
       "state": "rejected",
+      "reason": "commitment+evidence_type+page_kind",
+      "count": 1,
+      "over_50_alert": false
+    },
+    {
+      "state": "rejected",
       "reason": "commitment+is_this_hotel_no+offers_gf_no",
       "count": 1,
       "over_50_alert": false
@@ -645,6 +657,12 @@
     {
       "state": "rejected",
       "reason": "evidence_type+is_this_hotel_no+page_kind",
+      "count": 1,
+      "over_50_alert": false
+    },
+    {
+      "state": "rejected",
+      "reason": "is_lodging_no+page_kind",
       "count": 1,
       "over_50_alert": false
     },
@@ -669,6 +687,12 @@
     {
       "state": "rejected",
       "reason": "page_kind+provider",
+      "count": 1,
+      "over_50_alert": false
+    },
+    {
+      "state": "review",
+      "reason": "b24_review_sig+b24_url",
       "count": 1,
       "over_50_alert": false
     },
@@ -716,6 +740,12 @@
     },
     {
       "state": "review",
+      "reason": "commitment+commitment_invalid+menu_items_contrad",
+      "count": 1,
+      "over_50_alert": false
+    },
+    {
+      "state": "review",
       "reason": "commitment+evidence_type+is_lodging_no",
       "count": 1,
       "over_50_alert": false
@@ -734,7 +764,13 @@
     },
     {
       "state": "review",
-      "reason": "evidence_type+offers_gf_no",
+      "reason": "country_mismatch+nearby_or_local_heading",
+      "count": 1,
+      "over_50_alert": false
+    },
+    {
+      "state": "review",
+      "reason": "is_lodging_no+is_this_hotel_no",
       "count": 1,
       "over_50_alert": false
     },
@@ -753,6 +789,12 @@
     {
       "state": "review",
       "reason": "is_this_hotel_no+location_match+location_match_i",
+      "count": 1,
+      "over_50_alert": false
+    },
+    {
+      "state": "review",
+      "reason": "is_this_hotel_no+page_kind",
       "count": 1,
       "over_50_alert": false
     },
@@ -779,6 +821,18 @@
   "photos_total": 49351,
   "links_total": 38355,
   "recent_runs": [
+    {
+      "run_id": "judge-51667587542",
+      "job": "judge_merge",
+      "started_at": "2026-12-24T22:04:05Z",
+      "finished_at": "2026-12-24T22:04:05Z",
+      "expected": 2482,
+      "processed": 2482,
+      "status": "done",
+      "live_processed": 2482,
+      "live_dropped": 257,
+      "live_drop_rate_pct": 10.35
+    },
     {
       "run_id": "judge-51615678007",
       "job": "judge_merge",
@@ -868,15 +922,6 @@
       "live_processed": 1862,
       "live_dropped": 318,
       "live_drop_rate_pct": 17.08
-    },
-    {
-      "run_id": "enrich-51268225884-hash",
-      "job": "translate_hash_check",
-      "started_at": "2026-12-23T06:47:53Z",
-      "finished_at": "2026-12-23T06:47:53Z",
-      "expected": 14587,
-      "processed": 14587,
-      "status": "done"
     }
   ]
 }
