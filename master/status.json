@@ -1,11 +1,11 @@
 {
-  "generated_at": "2026-12-23T22:20:18Z",
+  "generated_at": "2026-12-24T00:59:06Z",
   "total_hotels": 14587,
   "by_state": {
     "hold": 1165,
-    "published": 12084,
+    "published": 12085,
     "rejected": 678,
-    "review": 660
+    "review": 659
   },
   "by_baseline_state": {
     "hold": 1348,
@@ -20,9 +20,9 @@
     },
     "published": {
       "hold": 26,
-      "published": 12083,
+      "published": 12084,
       "rejected": 534,
-      "review": 596
+      "review": 595
     }
   },
   "checks": {
@@ -42,13 +42,13 @@
     "evidence": {
       "hide": 1341,
       "ok": 5899,
-      "pending": 6115,
+      "pending": 6116,
       "retry": 346,
-      "review": 886
+      "review": 885
     },
     "location": {
-      "ok": 14538,
-      "review": 49
+      "ok": 14540,
+      "review": 47
     },
     "website": {
       "blocked": 1125,
@@ -68,20 +68,20 @@
     },
     "translations": {
       "hide": 144,
-      "ok": 12785,
-      "pending": 1658
+      "ok": 12790,
+      "pending": 1653
     }
   },
-  "pending_any_hotels": 12186,
-  "fully_checked_hotels": 2401,
-  "stage5_core_pending_hotels": 8104,
-  "live_open_reviews": 1257,
+  "pending_any_hotels": 12182,
+  "fully_checked_hotels": 2405,
+  "stage5_core_pending_hotels": 8100,
+  "live_open_reviews": 1256,
   "photos_pending_hotels": 9671,
   "live_drops": {
     "live_total": 13239,
-    "live_checked": 7308,
-    "live_dropped_total": 1156,
-    "live_drop_rate_pct": 15.82
+    "live_checked": 7307,
+    "live_dropped_total": 1155,
+    "live_drop_rate_pct": 15.81
   },
   "live_drops_by_reason": [
     {
@@ -111,7 +111,7 @@
     {
       "state": "review",
       "reason": "assoc_unverified",
-      "count": 61,
+      "count": 60,
       "over_50_alert": true
     },
     {
@@ -762,6 +762,51 @@
   "links_total": 38355,
   "recent_runs": [
     {
+      "run_id": "enrich-51477627104-hash",
+      "job": "translate_hash_check",
+      "started_at": "2026-12-24T00:59:05Z",
+      "finished_at": "2026-12-24T00:59:06Z",
+      "expected": 14587,
+      "processed": 14587,
+      "status": "done"
+    },
+    {
+      "run_id": "enrich-51477627104-det",
+      "job": "photos_deterministic",
+      "started_at": "2026-12-24T00:59:04Z",
+      "finished_at": "2026-12-24T00:59:05Z",
+      "expected": 14587,
+      "processed": 14587,
+      "status": "done"
+    },
+    {
+      "run_id": "enrich-51477627104-assoc",
+      "job": "enrich_assoc",
+      "started_at": "2026-12-24T00:56:57Z",
+      "finished_at": "2026-12-24T00:59:04Z",
+      "expected": 758,
+      "processed": 758,
+      "status": "done"
+    },
+    {
+      "run_id": "enrich-51477627104-links",
+      "job": "enrich_links",
+      "started_at": "2026-12-24T00:56:56Z",
+      "finished_at": "2026-12-24T00:56:57Z",
+      "expected": 14587,
+      "processed": 14587,
+      "status": "done"
+    },
+    {
+      "run_id": "enrich-51477627104-places",
+      "job": "enrich_places",
+      "started_at": "2026-12-24T00:56:55Z",
+      "finished_at": "2026-12-24T00:56:55Z",
+      "expected": 14587,
+      "processed": 14587,
+      "status": "done"
+    },
+    {
       "run_id": "judge-51438654998",
       "job": "judge_merge",
       "started_at": "2026-12-23T22:20:17Z",
@@ -810,51 +855,6 @@
       "finished_at": "2026-12-23T06:47:50Z",
       "expected": 758,
       "processed": 758,
-      "status": "done"
-    },
-    {
-      "run_id": "enrich-51268225884-links",
-      "job": "enrich_links",
-      "started_at": "2026-12-23T06:41:44Z",
-      "finished_at": "2026-12-23T06:41:46Z",
-      "expected": 14587,
-      "processed": 14587,
-      "status": "done"
-    },
-    {
-      "run_id": "enrich-51268225884-places",
-      "job": "enrich_places",
-      "started_at": "2026-12-23T06:41:43Z",
-      "finished_at": "2026-12-23T06:41:44Z",
-      "expected": 14587,
-      "processed": 14587,
-      "status": "done"
-    },
-    {
-      "run_id": "f4-hash-51266019213-hash",
-      "job": "translate_hash_check",
-      "started_at": "2026-12-23T06:28:45Z",
-      "finished_at": "2026-12-23T06:28:46Z",
-      "expected": 14587,
-      "processed": 14587,
-      "status": "done"
-    },
-    {
-      "run_id": "f4-51266019213",
-      "job": "f4_restore",
-      "started_at": "2026-12-23T06:28:42Z",
-      "finished_at": "2026-12-23T06:28:43Z",
-      "expected": 1524,
-      "processed": 1126,
-      "status": "done"
-    },
-    {
-      "run_id": "enrich-51263952342-hash",
-      "job": "translate_hash_check",
-      "started_at": "2026-12-23T06:27:14Z",
-      "finished_at": "2026-12-23T06:27:14Z",
-      "expected": 14587,
-      "processed": 14587,
       "status": "done"
     }
   ]
