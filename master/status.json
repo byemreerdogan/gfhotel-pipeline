@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-24T00:59:06Z",
+  "generated_at": "2026-12-24T13:47:30Z",
   "total_hotels": 14587,
   "by_state": {
     "hold": 1165,
@@ -40,10 +40,9 @@
       "review": 270
     },
     "evidence": {
-      "hide": 1341,
+      "hide": 1340,
       "ok": 5899,
-      "pending": 6116,
-      "retry": 346,
+      "pending": 6463,
       "review": 885
     },
     "location": {
@@ -51,9 +50,9 @@
       "review": 47
     },
     "website": {
-      "blocked": 1125,
+      "blocked": 1129,
       "hide": 102,
-      "ok": 13360
+      "ok": 13356
     },
     "links": {
       "format_ok": 11645,
@@ -74,12 +73,12 @@
   },
   "pending_any_hotels": 12182,
   "fully_checked_hotels": 2405,
-  "stage5_core_pending_hotels": 8100,
+  "stage5_core_pending_hotels": 8101,
   "live_open_reviews": 1256,
   "photos_pending_hotels": 9671,
   "live_drops": {
     "live_total": 13239,
-    "live_checked": 7307,
+    "live_checked": 7306,
     "live_dropped_total": 1155,
     "live_drop_rate_pct": 15.81
   },
@@ -748,19 +747,28 @@
   "adjudications": {},
   "sites_total": 13329,
   "site_statuses": {
-    "blocked": 508,
+    "blocked": 512,
     "dead": 40,
-    "no_gf": 439,
-    "partial": 371,
-    "read_ok": 11625,
-    "temporary": 346
+    "no_gf": 440,
+    "partial": 360,
+    "read_ok": 11643,
+    "temporary": 334
   },
-  "pages_total": 153563,
+  "pages_total": 153790,
   "decisions_total": 1468,
   "translation_quote_keys": 13104,
   "photos_total": 49351,
   "links_total": 38355,
   "recent_runs": [
+    {
+      "run_id": "scan-51596932981",
+      "job": "scan_retry",
+      "started_at": "2026-12-24T13:47:28Z",
+      "finished_at": "2026-12-24T13:47:28Z",
+      "expected": 376,
+      "processed": 376,
+      "status": "done"
+    },
     {
       "run_id": "enrich-51477627104-hash",
       "job": "translate_hash_check",
@@ -846,15 +854,6 @@
       "finished_at": "2026-12-23T06:47:52Z",
       "expected": 14587,
       "processed": 14587,
-      "status": "done"
-    },
-    {
-      "run_id": "enrich-51268225884-assoc",
-      "job": "enrich_assoc",
-      "started_at": "2026-12-23T06:41:47Z",
-      "finished_at": "2026-12-23T06:47:50Z",
-      "expected": 758,
-      "processed": 758,
       "status": "done"
     }
   ]
