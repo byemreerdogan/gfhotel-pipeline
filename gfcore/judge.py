@@ -778,6 +778,25 @@ def _pick_evidence_packet(pkts: list[EvidencePacket], quote: str) -> EvidencePac
     return pkts[0]
 
 
+def _prefer_prior_quote(ground: dict[str, Any], it: dict[str, Any], pkts: list[EvidencePacket]) -> dict[str, Any]:
+    """B30: model said yes but its own quote is unusable -> fall back to the still-verbatim prior quote.
+
+    Only for existing live hotels and never when a not-suitable statement was found.
+    """
+    if ground["not_suitable_celiac"] or not it.get("is_live_hotel"):
+        return ground
+    if ground["quote_verbatim"] and ground["quote_has_kw"] and ground["quote_complete"]:
+        return ground
+    from gfcore.rules import should_preserve_prior_quote
+
+    pq = str(it.get("prior_quote") or "").strip()
+    if not pq or not should_preserve_prior_quote(pq, pkts):
+        return ground
+    out = dict(ground)
+    out.update(quote=pq, quote_verbatim=True, quote_has_kw=True, quote_complete=True)
+    return out
+
+
 def _apply_b24_b25_gate(
     it: dict[str, Any],
     pkts: list[EvidencePacket],
@@ -1029,6 +1048,8 @@ def judge_items(
             p_cls, p_reasons = _classify_llm_verdict(p_res)
             s_cls, s_reasons = _classify_llm_verdict(s_res)
             ground = _apply_grounding(p_res if p_cls == "publish_candidate" else s_res, pkts)
+            if p_cls == "publish_candidate" and s_cls == "publish_candidate":
+                ground = _prefer_prior_quote(ground, it, pkts)
             meta = _structured_meta(p_res)
             cap_codes: list[str] = []
 
@@ -1143,6 +1164,8 @@ def judge_items(
                 p_res = by_id[iid]
                 p_cls, p_reasons = _classify_llm_verdict(p_res)
                 ground = _apply_grounding(p_res, pkts)
+                if p_cls == "publish_candidate":
+                    ground = _prefer_prior_quote(ground, it, pkts)
                 all_flags = sorted(set(pre_flags) | set(collect_second_opinion_flags(it, pkts, primary_res=p_res)))
                 meta = _structured_meta(p_res)
 

@@ -12,6 +12,9 @@ Workflow (§4.3 item 5 + G12):
 5. When `first_decision == 'rejected'` AND blind distinct model also rejects (`agreed_hold`),
    write `hotels.state='hold'`, `hold_reason`, `held_at`, `DIRTY_CORE`, and `checks.evidence='hide'`
    directly into master.sqlite (unless locked by a human `decisions` row per G3!).
+   G18: when the first pass said YES and only a technical/identity gate held the hotel back, and the
+   blind model independently says YES for this hotel with a verbatim quote -> `agreed_publish`.
+   G18: `no_gf` hotels whose evidence page was really re-read (or moved) -> `agreed_hold`, no quota.
 6. Export all unresolved rows (`disagreement`, `review_open`, `no_packets_review`) from `adjudications`
    to `adjudication_queue.jsonl` (age-encrypted in Actions).
 """
@@ -27,22 +30,104 @@ import time
 from typing import Any
 
 from gfcore.judge import (
+    NON_OVERRIDABLE_REVIEW_FLAGS,
     DailyQuotaError,
     JudgePool,
     ModelCooldownWait,
+    _apply_b24_b25_gate,
+    _apply_grounding,
     _call_batch_with_split,
     _classify_llm_verdict,
+    _pick_evidence_packet,
+    _prefer_prior_quote,
     _probe_models_ex,
 )
+from gfcore.extract import EvidencePacket, packets_from_raw_snippets
 from gfcore.master import (
     DIRTY_CORE,
     _has_human_decision,
     _now_iso,
     _safe_json_loads,
     connect_master,
+    load_known_cities,
+    merge_judge_results,
+    record_page_urls,
 )
+from gfcore.rules import build_branch_ctx
 
 DEFAULT_BATCH_SIZE = 5
+
+# G18(b): the first pass approved the hotel; only these gates kept it in review.
+# `b25_name_not_on_site` is deliberately NOT here: both models trust the website field, so a wrong website
+# (another hotel's site) would pass. Those rows go to manual reading.
+G18_FIRST_YES_BY = frozenset({"verbatim_check", "quote_incomplete", "quote_missing_kw", "b24_b25_gate", "primary+second"})
+G18_SOFT_CODES = frozenset({
+    "quote_not_verbatim", "incomplete_quote", "quote_missing_kw", "b25_chain_other_branch",
+})
+GONE_REASON = "ifade artik bulunamadi"
+
+
+def _code_base(code: str) -> str:
+    return str(code).split(":", 1)[0]
+
+
+def _norm_url(u: str) -> str:
+    u = str(u or "").split("#", 1)[0].strip().lower()
+    for pre in ("https://", "http://"):
+        if u.startswith(pre):
+            u = u[len(pre):]
+    return (u[4:] if u.startswith("www.") else u).rstrip("/")
+
+
+def _evidence_page_seen(rec: dict[str, Any], evidence_url: str) -> bool:
+    """True iff the recorded evidence page itself was fetched OK in the last scan (possibly redirected)."""
+    want = _norm_url(evidence_url)
+    return bool(want) and any(
+        _norm_url(p.get("url")) == want and int(p.get("http_status") or 0) == 200 and str(p.get("outcome") or "ok") == "ok"
+        for p in (rec.get("pages_meta") or [])
+        if isinstance(p, dict)
+    )
+
+
+def packets_or_prior(pkt_rec: dict[str, Any], decision_by: str, prior_quote: str, evidence_url: str, name: str) -> tuple[list[Any], bool]:
+    """Packets of the last scan; for an unreachable site rebuild the prior-quote packet the first pass really judged (B21)."""
+    pkts = pkt_rec.get("packets") or []
+    if pkts:
+        return pkts, False
+    unreachable = str(pkt_rec.get("fetch_status") or "") in ("blocked", "temporary", "partial")
+    if not unreachable or not prior_quote or decision_by in ("no_evidence", "fetch_status", "rules", "rules_technical"):
+        return [], False
+    return [p.to_dict() for p in packets_from_raw_snippets([{"url": evidence_url, "snippet": prior_quote}], name=name)], True
+
+
+def blind_publish_record(c: dict[str, Any], b_res: dict[str, Any], b_cls: str, blind_model: str) -> dict[str, Any] | None:
+    """G18(b): judge-format `published` record when first pass AND blind model both say yes, else None."""
+    codes = {_code_base(x) for x in (c.get("reject_codes") or [])}
+    if c.get("first_decision") != "review" or b_cls != "publish_candidate":
+        return None
+    if c.get("first_by") not in G18_FIRST_YES_BY or not codes or not codes <= G18_SOFT_CODES:
+        return None
+    if set(c.get("flags") or []) & NON_OVERRIDABLE_REVIEW_FLAGS:
+        return None
+    if str(b_res.get("provider") or "") != "this_hotel" or str(b_res.get("is_this_hotel") or "") != "yes":
+        return None
+    pkts = [p if isinstance(p, EvidencePacket) else EvidencePacket.from_dict(p) for p in (c.get("packets") or [])]
+    g = _prefer_prior_quote(_apply_grounding(b_res, pkts), {"is_live_hotel": True, "prior_quote": c.get("prior_quote")}, pkts)
+    if g["not_suitable_celiac"] or not (g["quote_verbatim"] and g["quote_has_kw"] and g["quote_complete"]):
+        return None
+    if _apply_b24_b25_gate(c, pkts, g["quote"], "blind"):
+        return None
+    ev = _pick_evidence_packet(pkts, g["quote"])
+    return {
+        "id": c["id"], "decision": "published", "by": "blind_publish", "reject_codes": [],
+        "primary_model": c.get("primary_model") or "", "second_model": blind_model, "primary": b_res,
+        "flags": c.get("flags") or [], "quote": g["quote"], "cc": g["cc"], "warning_quote": g["warning_quote"],
+        "scope": g["scope"], "evidence_url": ev.page_url if ev else str(c.get("evidence_url") or ""),
+        "page_kind": b_res.get("page_kind"), "provider": b_res.get("provider"),
+        "commitment": b_res.get("commitment"), "location_match": b_res.get("location_match"),
+        "used_prior_blocked": bool(c.get("used_prior_blocked")),
+        "checked": (c.get("prior_checked") if c.get("used_prior_blocked") else "") or datetime.date.today().isoformat(),
+    }
 
 
 def collect_adjudication_candidates(
@@ -57,7 +142,8 @@ def collect_adjudication_candidates(
         rows = conn.execute(
             f"""SELECT h.id, h.slug, h.name, h.city, h.country_code, h.website, h.state,
                        e.decision AS ev_decision, e.decision_by, e.primary_model,
-                       e.reject_codes_json, e.quote, e.page_url
+                       e.reject_codes_json, e.quote, e.page_url, e.rule_flags_json,
+                       h.quote AS hotel_quote, h.evidence_url AS hotel_evidence_url
                 FROM hotels h
                 JOIN evidence e ON e.hotel_id = h.id AND e.is_current = 1
                 LEFT JOIN decisions d ON d.hotel_id = h.id AND d.field IN ('state', 'evidence')
@@ -68,10 +154,14 @@ def collect_adjudication_candidates(
                   {done_clause}
                 ORDER BY h.id"""
         ).fetchall()
+        known_cities = load_known_cities(conn)
         out: list[dict[str, Any]] = []
         for r in rows:
             hid = str(r["id"])
             pkt_rec = packets_by_id.get(hid) or {}
+            pkts, used_prior = packets_or_prior(
+                pkt_rec, str(r["decision_by"] or ""), str(r["hotel_quote"] or ""), str(r["hotel_evidence_url"] or ""), str(r["name"] or "")
+            )
             out.append({
                 "id": hid,
                 "slug": str(r["slug"] or ""),
@@ -81,13 +171,21 @@ def collect_adjudication_candidates(
                 "website": str(r["website"] or ""),
                 "final_url": str(pkt_rec.get("final_url") or ""),
                 "site_addresses": pkt_rec.get("site_addresses") or [],
-                "packets": pkt_rec.get("packets") or [],
+                "packets": pkts,
+                "used_prior_blocked": used_prior,
+                "prior_checked": str(pkt_rec.get("prior_checked") or ""),
                 "first_decision": str(r["ev_decision"] or ""),
                 "first_by": str(r["decision_by"] or ""),
                 "primary_model": str(r["primary_model"] or ""),
                 "reject_codes": _safe_json_loads(r["reject_codes_json"], []),
                 "first_quote": str(r["quote"] or ""),
                 "evidence_url": str(r["page_url"] or ""),
+                "flags": _safe_json_loads(r["rule_flags_json"], []),
+                "prior_quote": str(r["hotel_quote"] or ""),
+                "site_identity": pkt_rec.get("site_identity") or {},
+                "branch_ctx": build_branch_ctx(record_page_urls(pkt_rec), known_cities),
+                "gone": str(r["decision_by"] or "") == "no_evidence"
+                and _evidence_page_seen(pkt_rec, str(r["hotel_evidence_url"] or "")),
             })
         return out
     finally:
@@ -170,17 +268,20 @@ def run_blind_adjudication(
         no_pkt_count = 0
         for cand in candidates:
             if not (cand.get("packets") or []):
-                _save_adjudication_row(
+                gone = bool(cand.get("gone"))
+                np_bucket = "agreed_hold" if gone else "no_packets_review"
+                np_applied = _save_adjudication_row(
                     conn,
                     cand,
                     blind_model="",
                     blind_cls="no_packets",
-                    blind_reasons=[],
+                    blind_reasons=[GONE_REASON] if gone else [],
                     blind_verdict={},
-                    bucket="no_packets_review",
+                    bucket=np_bucket,
                     now=_now_iso(),
                 )
-                stats["no_packets_review"] += 1
+                stats[np_bucket] += 1
+                stats["holds_written"] += int(np_applied)
                 no_pkt_count += 1
             else:
                 with_pkts[str(cand.get("primary_model") or "")].append(cand)
@@ -230,10 +331,23 @@ def run_blind_adjudication(
                     break
 
                 now = _now_iso()
+                # G18(b): publish first (own transaction). If we crash before the row below is saved the hotel is
+                # simply published and never re-selected, so nothing is lost.
+                pub = {}
+                for c in chunk:
+                    b_res = by_id[str(c["id"])]
+                    rec = blind_publish_record(c, b_res, _classify_llm_verdict(b_res)[0], blind_model)
+                    if rec:
+                        pub[str(c["id"])] = rec
+                if pub:
+                    conn.commit()
+                    merge_judge_results(master_path, list(pub.values()))
                 for c in chunk:
                     b_res = by_id[str(c["id"])]
                     b_cls, b_reasons = _classify_llm_verdict(b_res)
-                    if c["first_decision"] == "rejected" and b_cls == "rejected":
+                    if str(c["id"]) in pub:
+                        bucket = "agreed_publish"
+                    elif c["first_decision"] == "rejected" and b_cls == "rejected":
                         bucket = "agreed_hold"
                     elif c["first_decision"] == "rejected":
                         bucket = "disagreement"
@@ -272,10 +386,10 @@ def run_blind_adjudication(
         return {
             "status": status,
             "candidates_input": len(candidates),
-            "processed_now": sum(stats[k] for k in ("agreed_hold", "disagreement", "review_open", "no_packets_review")),
+            "processed_now": sum(stats[k] for k in ("agreed_hold", "agreed_publish", "disagreement", "review_open", "no_packets_review")),
             "remaining_unadjudicated": rem,
             "deferred": deferred,
-            "buckets": {k: stats[k] for k in ("agreed_hold", "disagreement", "review_open", "no_packets_review") if stats[k]},
+            "buckets": {k: stats[k] for k in ("agreed_hold", "agreed_publish", "disagreement", "review_open", "no_packets_review") if stats[k]},
             "holds_written": stats["holds_written"],
         }
     finally:
@@ -332,6 +446,8 @@ def export_adjudication_queues(
                 "adj_bucket": str(r["bucket"] or ""),
                 "checked_at": str(r["checked_at"] or ""),
             }
+            if r["bucket"] == "agreed_publish":
+                continue
             if r["bucket"] == "agreed_hold":
                 agreed_recs.append(obj)
             else:

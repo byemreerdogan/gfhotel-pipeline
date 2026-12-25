@@ -13,6 +13,7 @@ import datetime
 import hashlib
 import json
 import os
+import re
 import sqlite3
 import sys
 from typing import Any
@@ -233,7 +234,7 @@ CREATE TABLE IF NOT EXISTS adjudications (
     blind_cls TEXT NOT NULL,
     blind_reasons_json TEXT,
     blind_verdict_json TEXT,
-    bucket TEXT NOT NULL CHECK (bucket IN ('agreed_hold','disagreement','review_open','no_packets_review')),
+    bucket TEXT NOT NULL CHECK (bucket IN ('agreed_hold','disagreement','review_open','no_packets_review','agreed_publish')),
     checked_at TEXT NOT NULL,
     FOREIGN KEY(hotel_id) REFERENCES hotels(id)
 );
@@ -372,6 +373,24 @@ def _migrate_master_schema(conn: sqlite3.Connection) -> None:
         except Exception:
             conn.execute("ROLLBACK")
             raise
+    # G18: adjudications gains the 'agreed_publish' bucket
+    adj_row = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='adjudications'").fetchone()
+    adj_ddl = str(adj_row[0] or "") if adj_row else ""
+    if adj_ddl and "agreed_publish" not in adj_ddl:
+        cols = ",".join(r[1] for r in conn.execute("PRAGMA table_info(adjudications)").fetchall())
+        new_ddl = adj_ddl.replace("'no_packets_review'", "'no_packets_review','agreed_publish'")
+        new_ddl = re.sub(r"(?i)^CREATE TABLE (?:IF NOT EXISTS )?\"?adjudications\"?", "CREATE TABLE adjudications__new", new_ddl, count=1)
+        conn.commit()
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            conn.execute(new_ddl)
+            conn.execute(f"INSERT INTO adjudications__new({cols}) SELECT {cols} FROM adjudications")
+            conn.execute("DROP TABLE adjudications")
+            conn.execute("ALTER TABLE adjudications__new RENAME TO adjudications")
+            conn.execute("COMMIT")
+        except Exception:
+            conn.execute("ROLLBACK")
+            raise
     conn.commit()
 
 
@@ -382,6 +401,25 @@ def connect_master(path: str) -> sqlite3.Connection:
     conn.executescript(MASTER_SCHEMA_SQL)
     _migrate_master_schema(conn)
     return conn
+
+
+def load_known_cities(conn: sqlite3.Connection) -> set[str]:
+    """B31: folded names of every known city (>= 4 letters, so short words never look like a branch)."""
+    from gfcore.rules import _fold_ascii
+
+    return {
+        c
+        for r in conn.execute("SELECT DISTINCT name FROM places WHERE place_type IN ('city','city_hold') AND name IS NOT NULL")
+        if len(c := _fold_ascii(str(r[0])).strip()) >= 4
+    }
+
+
+def record_page_urls(rec: dict[str, Any]) -> list[str]:
+    """Every page URL known for a stored scan record (visited pages + evidence packets)."""
+    urls = [str(p.get("url") or "") for p in (rec.get("pages_meta") or []) if isinstance(p, dict)]
+    urls += [str(p.get("final_url") or "") for p in (rec.get("pages_meta") or []) if isinstance(p, dict)]
+    urls += [str(p.get("page_url") or "") for p in (rec.get("packets") or []) if isinstance(p, dict)]
+    return [u for u in dict.fromkeys(urls) if u]
 
 
 def _norm_domain(url: str | None) -> str:
@@ -1919,7 +1957,7 @@ def _cli() -> None:
         import collections
         import io
         import zstandard
-        from gfcore.rules import g15_priority_key
+        from gfcore.rules import build_branch_ctx, g15_priority_key
 
         today = _now_iso()[:10]
         conn = connect_master(args.master)
@@ -1952,6 +1990,7 @@ def _cli() -> None:
             ):
                 if cr[1]:
                     city_counts[(str(cr[0]), str(cr[1]))] = int(cr[2])
+            known_cities = load_known_cities(conn)
             id_loc_review_ids = {
                 str(rr[0])
                 for rr in conn.execute(
@@ -2007,6 +2046,7 @@ def _cli() -> None:
                 "packets": p.get("packets") or [],
                 "site_addresses": p.get("site_addresses") or [],
                 "site_identity": p.get("site_identity") or {},
+                "branch_ctx": build_branch_ctx(record_page_urls(p), known_cities),
             }
             items.append(item)
         keyed = [(g15_priority_key(it, city_counts=city_counts), idx, it) for idx, it in enumerate(items)]

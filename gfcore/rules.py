@@ -1482,6 +1482,50 @@ B25_STD_SUBPAGES = frozenset({
 _LOCALE_SEG_RE = re.compile(r"^[a-z]{2}(?:[-_][a-z]{2})?$", re.I)
 
 
+_LOCALE3 = frozenset({"eng", "deu", "ger", "ita", "fra", "fre", "esp", "spa", "nld", "pol", "rus", "por"})
+# A facility of the same hotel (its bistro, spa...) is never a sister branch.
+_FACILITY_SEG_RE = re.compile(r"bistro|restaurant|ristorante|brasserie|trattoria|osteria|gasthof|cafe|caffe|wellness|-spa$|^spa-|bem-estar|bienestar", re.I)
+
+
+def _branch_segs(url: str) -> tuple[str, str, str]:
+    """(locale, first path segment, standard sub-page) of `url`, or ("", "", "") (B31)."""
+    try:
+        segs = [s.lower() for s in (urllib.parse.urlparse(url).path or "").split("/") if s]
+    except Exception:
+        return "", "", ""
+    loc: list[str] = []
+    while segs and (_LOCALE_SEG_RE.match(segs[0]) or segs[0] in _LOCALE3):
+        loc.append(segs[0])
+        segs = segs[1:]
+    if len(segs) < 2:
+        return "", "", ""
+    seg1, seg2 = segs[0], segs[1].split(".")[0]
+    if seg1 in B25_GENERIC_URL_SEGS or seg1.isdigit() or seg2 not in B25_STD_SUBPAGES:
+        return "", "", ""
+    if _FACILITY_SEG_RE.search(seg1):
+        return "", "", ""
+    return "/".join(loc), seg1, seg2
+
+
+def build_branch_ctx(page_urls: list[str], known_cities: set[str] | frozenset[str]) -> dict[str, list[str]]:
+    """B31: which first path segments of this site really look like a branch.
+
+    `other_city`: segment is a known city name. `siblings`: >=2 different first segments carry the SAME sub-page
+    within the same language version (`/uebers-x/faq` and `/en/about-us/faq` are one page in two languages).
+    """
+    by_sub: dict[tuple[str, str], set[str]] = {}
+    cities: set[str] = set()
+    for u in page_urls:
+        loc, s1, s2 = _branch_segs(u)
+        if not s1:
+            continue
+        by_sub.setdefault((loc, s2), set()).add(s1)
+        if _fold_ascii(s1).strip() in known_cities:
+            cities.add(s1)
+    sib = {s for group in by_sub.values() if len(group) >= 2 for s in group}
+    return {"other_city": sorted(cities), "siblings": sorted(sib)}
+
+
 def check_b25_identity_gate(
     hotel: dict[str, Any],
     packets: list[EvidencePacket],
@@ -1576,7 +1620,13 @@ def check_b25_identity_gate(
             e_segs = e_segs[1:]
         if (not w_path) and len(e_segs) >= 2:
             seg1, seg2 = e_segs[0], e_segs[1].split(".")[0]
-            if seg1 not in B25_GENERIC_URL_SEGS and seg2 in B25_STD_SUBPAGES and not seg1.isdigit():
+            # B31: an unknown word is not a branch. Needs a known other city or sibling branches on the same site.
+            # Without a computed context (legacy callers) the stricter old behaviour is kept.
+            bctx = hotel.get("branch_ctx")
+            looks_branch = True
+            if isinstance(bctx, dict):
+                looks_branch = seg1 in (bctx.get("other_city") or []) or seg1 in (bctx.get("siblings") or [])
+            if looks_branch and seg1 not in B25_GENERIC_URL_SEGS and seg2 in B25_STD_SUBPAGES and not seg1.isdigit():
                 f_seg1 = _fold_ascii(seg1)
                 self_hay = _fold_ascii(f"{name} {city} {hotel.get('slug') or ''}")
                 if f_seg1 and f_seg1 not in self_hay and f_seg1.replace(" ", "") not in self_hay.replace(" ", ""):
