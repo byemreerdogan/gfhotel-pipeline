@@ -1,11 +1,11 @@
 {
-  "generated_at": "2026-12-25T00:55:41Z",
+  "generated_at": "2026-12-25T11:21:01Z",
   "total_hotels": 14587,
   "by_state": {
     "hold": 1165,
-    "published": 11606,
+    "published": 11791,
     "rejected": 801,
-    "review": 1015
+    "review": 830
   },
   "by_baseline_state": {
     "hold": 1348,
@@ -20,9 +20,9 @@
     },
     "published": {
       "hold": 26,
-      "published": 11605,
+      "published": 11790,
       "rejected": 657,
-      "review": 951
+      "review": 766
     }
   },
   "checks": {
@@ -35,16 +35,16 @@
     "identity": {
       "blocked": 389,
       "hide": 122,
-      "ok": 11817,
+      "ok": 11946,
       "pending": 1901,
-      "review": 358
+      "review": 229
     },
     "evidence": {
       "hide": 1470,
-      "ok": 9773,
+      "ok": 9958,
       "pending": 1971,
       "retry": 26,
-      "review": 1347
+      "review": 1162
     },
     "location": {
       "ok": 14540,
@@ -75,21 +75,15 @@
   "pending_any_hotels": 10894,
   "fully_checked_hotels": 3693,
   "stage5_core_pending_hotels": 4435,
-  "live_open_reviews": 1710,
+  "live_open_reviews": 1530,
   "photos_pending_hotels": 9671,
   "live_drops": {
     "live_total": 13239,
     "live_checked": 11772,
-    "live_dropped_total": 1634,
-    "live_drop_rate_pct": 13.88
+    "live_dropped_total": 1449,
+    "live_drop_rate_pct": 12.31
   },
   "live_drops_by_reason": [
-    {
-      "state": "review",
-      "reason": "quote_not_verbatim",
-      "count": 156,
-      "over_50_alert": true
-    },
     {
       "state": "rejected",
       "reason": "no_gf",
@@ -98,8 +92,8 @@
     },
     {
       "state": "review",
-      "reason": "b25_chain_other_branch",
-      "count": 131,
+      "reason": "quote_not_verbatim",
+      "count": 100,
       "over_50_alert": true
     },
     {
@@ -506,6 +500,12 @@
     },
     {
       "state": "review",
+      "reason": "b25_chain_other_branch",
+      "count": 2,
+      "over_50_alert": false
+    },
+    {
+      "state": "review",
       "reason": "commitment+is_lodging_no+offers_gf_no",
       "count": 2,
       "over_50_alert": false
@@ -822,6 +822,27 @@
   "links_total": 38355,
   "recent_runs": [
     {
+      "run_id": "reeval-hash-51776937063-hash",
+      "job": "translate_hash_check",
+      "started_at": "2026-12-25T11:21:01Z",
+      "finished_at": "2026-12-25T11:21:01Z",
+      "expected": 14587,
+      "processed": 14587,
+      "status": "done"
+    },
+    {
+      "run_id": "reeval-51776937063",
+      "job": "judge_merge",
+      "started_at": "2026-12-25T11:21:00Z",
+      "finished_at": "2026-12-25T11:21:00Z",
+      "expected": 185,
+      "processed": 185,
+      "status": "done",
+      "live_processed": 185,
+      "live_dropped": 0,
+      "live_drop_rate_pct": 0.0
+    },
+    {
       "run_id": "enrich-51697170039-hash",
       "job": "translate_hash_check",
       "started_at": "2026-12-25T00:55:40Z",
@@ -897,24 +918,6 @@
       "finished_at": "2026-12-24T13:47:28Z",
       "expected": 376,
       "processed": 376,
-      "status": "done"
-    },
-    {
-      "run_id": "enrich-51477627104-hash",
-      "job": "translate_hash_check",
-      "started_at": "2026-12-24T00:59:05Z",
-      "finished_at": "2026-12-24T00:59:06Z",
-      "expected": 14587,
-      "processed": 14587,
-      "status": "done"
-    },
-    {
-      "run_id": "enrich-51477627104-det",
-      "job": "photos_deterministic",
-      "started_at": "2026-12-24T00:59:04Z",
-      "finished_at": "2026-12-24T00:59:05Z",
-      "expected": 14587,
-      "processed": 14587,
       "status": "done"
     }
   ]
