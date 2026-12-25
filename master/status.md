@@ -1,8 +1,8 @@
 # Master Database Status (Numeric Only)
 
-- Updated: `2026-12-24T22:04:05Z`
-- Total hotels: **14587** | Fully checked: **3692** | Any pending/retry: **10895**
-- Stage 5 core pending/retry (excl. photos): **4441** | Live open reviews (excl. photos): **1710** | Photos pending (separate): **9671**
+- Updated: `2026-12-25T00:55:41Z`
+- Total hotels: **14587** | Fully checked: **3693** | Any pending/retry: **10894**
+- Stage 5 core pending/retry (excl. photos): **4435** | Live open reviews (excl. photos): **1710** | Photos pending (separate): **9671**
 - Live drops: **1634** / **11772** checked (**13.88%**) of 13239 baseline live
 - States: `{'hold': 1165, 'published': 11606, 'rejected': 801, 'review': 1015}`
 - Sites scanned: **13329** (`{'blocked': 512, 'dead': 40, 'no_gf': 440, 'partial': 360, 'read_ok': 11643, 'temporary': 334}`)
@@ -18,7 +18,7 @@
 | `website` | 13356 | 0 | 102 | 0 | 0 | 1129 | 0 |
 | `links` | 0 | 11645 | 2453 | 489 | 0 | 0 | 0 |
 | `photos` | 2862 | 0 | 2011 | 0 | 9671 | 43 | 0 |
-| `translations` | 11984 | 0 | 144 | 0 | 2459 | 0 | 0 |
+| `translations` | 11990 | 0 | 144 | 0 | 2453 | 0 | 0 |
 
 ## Yayından Düşenler (Neden × Sayı)
 | Durum | Neden | Sayı | Uyarı |
@@ -147,13 +147,13 @@
 ## Recent Runs
 | Run | Job | Expected | Processed | Live Drop | Status |
 |---|---|---:|---:|---:|---|
+| `enrich-51697170039-hash` | `translate_hash_check` | 14587 | 14587 | - | `done` |
+| `enrich-51697170039-det` | `photos_deterministic` | 14587 | 14587 | - | `done` |
+| `enrich-51697170039-assoc` | `enrich_assoc` | 758 | 758 | - | `done` |
+| `enrich-51697170039-links` | `enrich_links` | 14587 | 14587 | - | `done` |
+| `enrich-51697170039-places` | `enrich_places` | 14587 | 14587 | - | `done` |
 | `judge-51667587542` | `judge_merge` | 2482 | 2482 | 257/2482 (10.35%) | `done` |
 | `judge-51615678007` | `judge_merge` | 2010 | 2010 | 222/2010 (11.04%) | `done` |
 | `scan-51596932981` | `scan_retry` | 376 | 376 | - | `done` |
 | `enrich-51477627104-hash` | `translate_hash_check` | 14587 | 14587 | - | `done` |
 | `enrich-51477627104-det` | `photos_deterministic` | 14587 | 14587 | - | `done` |
-| `enrich-51477627104-assoc` | `enrich_assoc` | 758 | 758 | - | `done` |
-| `enrich-51477627104-links` | `enrich_links` | 14587 | 14587 | - | `done` |
-| `enrich-51477627104-places` | `enrich_places` | 14587 | 14587 | - | `done` |
-| `judge-51438654998` | `judge_merge` | 2852 | 2852 | 275/2852 (9.64%) | `done` |
-| `judge-51371013753` | `judge_merge` | 1865 | 1865 | 318/1862 (17.08%) | `done` |

@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-24T22:04:05Z",
+  "generated_at": "2026-12-25T00:55:41Z",
   "total_hotels": 14587,
   "by_state": {
     "hold": 1165,
@@ -68,13 +68,13 @@
     },
     "translations": {
       "hide": 144,
-      "ok": 11984,
-      "pending": 2459
+      "ok": 11990,
+      "pending": 2453
     }
   },
-  "pending_any_hotels": 10895,
-  "fully_checked_hotels": 3692,
-  "stage5_core_pending_hotels": 4441,
+  "pending_any_hotels": 10894,
+  "fully_checked_hotels": 3693,
+  "stage5_core_pending_hotels": 4435,
   "live_open_reviews": 1710,
   "photos_pending_hotels": 9671,
   "live_drops": {
@@ -822,6 +822,51 @@
   "links_total": 38355,
   "recent_runs": [
     {
+      "run_id": "enrich-51697170039-hash",
+      "job": "translate_hash_check",
+      "started_at": "2026-12-25T00:55:40Z",
+      "finished_at": "2026-12-25T00:55:40Z",
+      "expected": 14587,
+      "processed": 14587,
+      "status": "done"
+    },
+    {
+      "run_id": "enrich-51697170039-det",
+      "job": "photos_deterministic",
+      "started_at": "2026-12-25T00:55:38Z",
+      "finished_at": "2026-12-25T00:55:39Z",
+      "expected": 14587,
+      "processed": 14587,
+      "status": "done"
+    },
+    {
+      "run_id": "enrich-51697170039-assoc",
+      "job": "enrich_assoc",
+      "started_at": "2026-12-25T00:52:38Z",
+      "finished_at": "2026-12-25T00:55:38Z",
+      "expected": 758,
+      "processed": 758,
+      "status": "done"
+    },
+    {
+      "run_id": "enrich-51697170039-links",
+      "job": "enrich_links",
+      "started_at": "2026-12-25T00:52:36Z",
+      "finished_at": "2026-12-25T00:52:38Z",
+      "expected": 14587,
+      "processed": 14587,
+      "status": "done"
+    },
+    {
+      "run_id": "enrich-51697170039-places",
+      "job": "enrich_places",
+      "started_at": "2026-12-25T00:52:33Z",
+      "finished_at": "2026-12-25T00:52:34Z",
+      "expected": 14587,
+      "processed": 14587,
+      "status": "done"
+    },
+    {
       "run_id": "judge-51667587542",
       "job": "judge_merge",
       "started_at": "2026-12-24T22:04:05Z",
@@ -871,57 +916,6 @@
       "expected": 14587,
       "processed": 14587,
       "status": "done"
-    },
-    {
-      "run_id": "enrich-51477627104-assoc",
-      "job": "enrich_assoc",
-      "started_at": "2026-12-24T00:56:57Z",
-      "finished_at": "2026-12-24T00:59:04Z",
-      "expected": 758,
-      "processed": 758,
-      "status": "done"
-    },
-    {
-      "run_id": "enrich-51477627104-links",
-      "job": "enrich_links",
-      "started_at": "2026-12-24T00:56:56Z",
-      "finished_at": "2026-12-24T00:56:57Z",
-      "expected": 14587,
-      "processed": 14587,
-      "status": "done"
-    },
-    {
-      "run_id": "enrich-51477627104-places",
-      "job": "enrich_places",
-      "started_at": "2026-12-24T00:56:55Z",
-      "finished_at": "2026-12-24T00:56:55Z",
-      "expected": 14587,
-      "processed": 14587,
-      "status": "done"
-    },
-    {
-      "run_id": "judge-51438654998",
-      "job": "judge_merge",
-      "started_at": "2026-12-23T22:20:17Z",
-      "finished_at": "2026-12-23T22:20:17Z",
-      "expected": 2852,
-      "processed": 2852,
-      "status": "done",
-      "live_processed": 2852,
-      "live_dropped": 275,
-      "live_drop_rate_pct": 9.64
-    },
-    {
-      "run_id": "judge-51371013753",
-      "job": "judge_merge",
-      "started_at": "2026-12-23T17:10:03Z",
-      "finished_at": "2026-12-23T17:10:04Z",
-      "expected": 1865,
-      "processed": 1865,
-      "status": "done",
-      "live_processed": 1862,
-      "live_dropped": 318,
-      "live_drop_rate_pct": 17.08
     }
   ]
 }
