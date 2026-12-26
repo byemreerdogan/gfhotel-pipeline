@@ -1,20 +1,20 @@
 # Master Database Status (Numeric Only)
 
-- Updated: `2026-12-26T07:15:12Z`
-- Total hotels: **14587** | Fully checked: **4087** | Any pending/retry: **10500**
-- Stage 5 core pending/retry (excl. photos): **3009** | Live open reviews (excl. photos): **1544** | Photos pending (separate): **9671**
-- Live drops: **1488** / **13213** checked (**11.26%**) of 13239 baseline live
-- States: `{'hold': 1275, 'published': 12011, 'rejected': 432, 'review': 869}`
+- Updated: `2026-12-26T07:21:50Z`
+- Total hotels: **14587** | Fully checked: **4098** | Any pending/retry: **10489**
+- Stage 5 core pending/retry (excl. photos): **2983** | Live open reviews (excl. photos): **1546** | Photos pending (separate): **9671**
+- Live drops: **1491** / **13239** checked (**11.26%**) of 13239 baseline live
+- States: `{'hold': 1276, 'published': 12008, 'rejected': 432, 'review': 871}`
 - Sites scanned: **13329** (`{'blocked': 512, 'dead': 40, 'no_gf': 440, 'partial': 360, 'read_ok': 11643, 'temporary': 334}`)
 - Pages: **153790** | Decisions locked: **1468** | Photos: **49351** | Links: **38355** | Translation quote keys: **13104**
-- Adjudications: `{'agreed_hold': 444, 'agreed_publish': 93, 'disagreement': 234, 'no_packets_review': 65, 'review_open': 719}`
+- Adjudications: `{'agreed_hold': 445, 'agreed_publish': 93, 'disagreement': 234, 'no_packets_review': 65, 'review_open': 721}`
 
 ## Checks by Field
 | Field | ok | format_ok | hide | review | pending | blocked | retry |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| `lodging` | 14037 | 0 | 177 | 0 | 0 | 373 | 0 |
-| `identity` | 13823 | 0 | 148 | 243 | 0 | 373 | 0 |
-| `evidence` | 11592 | 0 | 1717 | 1252 | 26 | 0 | 0 |
+| `lodging` | 14043 | 0 | 177 | 0 | 0 | 367 | 0 |
+| `identity` | 13828 | 0 | 148 | 244 | 0 | 367 | 0 |
+| `evidence` | 11615 | 0 | 1718 | 1254 | 0 | 0 | 0 |
 | `location` | 14538 | 0 | 0 | 49 | 0 | 0 | 0 |
 | `website` | 13356 | 0 | 102 | 0 | 0 | 1129 | 0 |
 | `links` | 0 | 11645 | 2453 | 489 | 0 | 0 | 0 |
@@ -25,7 +25,7 @@
 | Durum | Neden | Sayı | Uyarı |
 |---|---|---:|---|
 | `hold` | `no_gf` | 125 | >50 (10 örnek oku) |
-| `review` | `b24_url` | 78 | >50 (10 örnek oku) |
+| `review` | `b24_url` | 79 | >50 (10 örnek oku) |
 | `review` | `b25_name_not_on_site` | 77 | >50 (10 örnek oku) |
 | `hold` | `commitment+evidence_type+offers_gf_no` | 73 | >50 (10 örnek oku) |
 | `review` | `assoc_unverified` | 60 | >50 (10 örnek oku) |
@@ -47,13 +47,13 @@
 | `hold` | `commitment+evidence_type+is_lodging_no` | 20 |  |
 | `review` | `commitment+commitment_invalid+offers_gf_unclear` | 20 |  |
 | `review` | `quote_not_verbatim` | 20 |  |
+| `hold` | `commitment+offers_gf_no` | 18 |  |
 | `hold` | `is_lodging_no` | 18 |  |
 | `rejected` | `commitment+evidence_type+is_lodging_no` | 18 |  |
 | `review` | `b24_holiday` | 18 |  |
+| `review` | `b25_restaurant_ld_only` | 18 |  |
 | `review` | `commitment+commitment_invalid+evidence_type` | 18 |  |
-| `hold` | `commitment+offers_gf_no` | 17 |  |
 | `hold` | `non_lodging` | 17 |  |
-| `review` | `b25_restaurant_ld_only` | 17 |  |
 | `review` | `b25_restaurant_name` | 17 |  |
 | `hold` | `commitment+is_lodging_no+is_this_hotel_no` | 16 |  |
 | `hold` | `offers_gf_no` | 16 |  |
@@ -174,6 +174,7 @@
 ## Recent Runs
 | Run | Job | Expected | Processed | Live Drop | Status |
 |---|---|---:|---:|---:|---|
+| `judge-51914405403` | `judge_merge` | 26 | 26 | 3/26 (11.54%) | `done` |
 | `scan-51913796064` | `scan_retry` | 26 | 26 | - | `done` |
 | `enrich-51872156229-hash` | `translate_hash_check` | 14587 | 14587 | - | `done` |
 | `enrich-51872156229-det` | `photos_deterministic` | 14587 | 14587 | - | `done` |
@@ -183,4 +184,3 @@
 | `judge-51803300915` | `judge_merge` | 210 | 210 | - | `done` |
 | `judge-51777096522` | `judge_merge` | 1787 | 1787 | 132/1467 (9.0%) | `done` |
 | `reeval-hash-51776937063-hash` | `translate_hash_check` | 14587 | 14587 | - | `done` |
-| `reeval-51776937063` | `judge_merge` | 185 | 185 | 0/185 (0.0%) | `done` |

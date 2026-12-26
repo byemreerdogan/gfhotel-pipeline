@@ -1,11 +1,11 @@
 {
-  "generated_at": "2026-12-26T07:15:12Z",
+  "generated_at": "2026-12-26T07:21:50Z",
   "total_hotels": 14587,
   "by_state": {
-    "hold": 1275,
-    "published": 12011,
+    "hold": 1276,
+    "published": 12008,
     "rejected": 432,
-    "review": 869
+    "review": 871
   },
   "by_baseline_state": {
     "hold": 1348,
@@ -19,29 +19,28 @@
       "review": 113
     },
     "published": {
-      "hold": 470,
-      "published": 11751,
+      "hold": 471,
+      "published": 11748,
       "rejected": 262,
-      "review": 756
+      "review": 758
     }
   },
   "checks": {
     "lodging": {
-      "blocked": 373,
+      "blocked": 367,
       "hide": 177,
-      "ok": 14037
+      "ok": 14043
     },
     "identity": {
-      "blocked": 373,
+      "blocked": 367,
       "hide": 148,
-      "ok": 13823,
-      "review": 243
+      "ok": 13828,
+      "review": 244
     },
     "evidence": {
-      "hide": 1717,
-      "ok": 11592,
-      "pending": 26,
-      "review": 1252
+      "hide": 1718,
+      "ok": 11615,
+      "review": 1254
     },
     "location": {
       "ok": 14538,
@@ -69,15 +68,15 @@
       "pending": 2983
     }
   },
-  "pending_any_hotels": 10500,
-  "fully_checked_hotels": 4087,
-  "stage5_core_pending_hotels": 3009,
-  "live_open_reviews": 1544,
+  "pending_any_hotels": 10489,
+  "fully_checked_hotels": 4098,
+  "stage5_core_pending_hotels": 2983,
+  "live_open_reviews": 1546,
   "photos_pending_hotels": 9671,
   "live_drops": {
     "live_total": 13239,
-    "live_checked": 13213,
-    "live_dropped_total": 1488,
+    "live_checked": 13239,
+    "live_dropped_total": 1491,
     "live_drop_rate_pct": 11.26
   },
   "live_drops_by_reason": [
@@ -90,7 +89,7 @@
     {
       "state": "review",
       "reason": "b24_url",
-      "count": 78,
+      "count": 79,
       "over_50_alert": true
     },
     {
@@ -221,6 +220,12 @@
     },
     {
       "state": "hold",
+      "reason": "commitment+offers_gf_no",
+      "count": 18,
+      "over_50_alert": false
+    },
+    {
+      "state": "hold",
       "reason": "is_lodging_no",
       "count": 18,
       "over_50_alert": false
@@ -239,25 +244,19 @@
     },
     {
       "state": "review",
+      "reason": "b25_restaurant_ld_only",
+      "count": 18,
+      "over_50_alert": false
+    },
+    {
+      "state": "review",
       "reason": "commitment+commitment_invalid+evidence_type",
       "count": 18,
       "over_50_alert": false
     },
     {
       "state": "hold",
-      "reason": "commitment+offers_gf_no",
-      "count": 17,
-      "over_50_alert": false
-    },
-    {
-      "state": "hold",
       "reason": "non_lodging",
-      "count": 17,
-      "over_50_alert": false
-    },
-    {
-      "state": "review",
-      "reason": "b25_restaurant_ld_only",
       "count": 17,
       "over_50_alert": false
     },
@@ -959,11 +958,11 @@
     }
   ],
   "adjudications": {
-    "agreed_hold": 444,
+    "agreed_hold": 445,
     "agreed_publish": 93,
     "disagreement": 234,
     "no_packets_review": 65,
-    "review_open": 719
+    "review_open": 721
   },
   "sites_total": 13329,
   "site_statuses": {
@@ -980,6 +979,18 @@
   "photos_total": 49351,
   "links_total": 38355,
   "recent_runs": [
+    {
+      "run_id": "judge-51914405403",
+      "job": "judge_merge",
+      "started_at": "2026-12-26T07:19:09Z",
+      "finished_at": "2026-12-26T07:19:09Z",
+      "expected": 26,
+      "processed": 26,
+      "status": "done",
+      "live_processed": 26,
+      "live_dropped": 3,
+      "live_drop_rate_pct": 11.54
+    },
     {
       "run_id": "scan-51913796064",
       "job": "scan_retry",
@@ -1066,18 +1077,6 @@
       "expected": 14587,
       "processed": 14587,
       "status": "done"
-    },
-    {
-      "run_id": "reeval-51776937063",
-      "job": "judge_merge",
-      "started_at": "2026-12-25T11:21:00Z",
-      "finished_at": "2026-12-25T11:21:00Z",
-      "expected": 185,
-      "processed": 185,
-      "status": "done",
-      "live_processed": 185,
-      "live_dropped": 0,
-      "live_drop_rate_pct": 0.0
     }
   ]
 }
