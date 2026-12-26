@@ -1,9 +1,9 @@
 {
-  "generated_at": "2026-12-26T07:42:24Z",
+  "generated_at": "2026-12-26T07:43:07Z",
   "total_hotels": 14587,
   "by_state": {
-    "hold": 1749,
-    "published": 12454,
+    "hold": 1730,
+    "published": 12473,
     "rejected": 198,
     "review": 186
   },
@@ -19,8 +19,8 @@
       "review": 113
     },
     "published": {
-      "hold": 944,
-      "published": 12194,
+      "hold": 925,
+      "published": 12213,
       "rejected": 28,
       "review": 73
     }
@@ -38,8 +38,8 @@
       "review": 186
     },
     "evidence": {
-      "hide": 1957,
-      "ok": 12061,
+      "hide": 1938,
+      "ok": 12080,
       "review": 569
     },
     "location": {
@@ -68,16 +68,16 @@
       "pending": 2979
     }
   },
-  "pending_any_hotels": 10262,
-  "fully_checked_hotels": 4325,
+  "pending_any_hotels": 10263,
+  "fully_checked_hotels": 4324,
   "stage5_core_pending_hotels": 2979,
   "live_open_reviews": 940,
   "photos_pending_hotels": 9387,
   "live_drops": {
     "live_total": 13239,
     "live_checked": 13239,
-    "live_dropped_total": 1045,
-    "live_drop_rate_pct": 7.89
+    "live_dropped_total": 1026,
+    "live_drop_rate_pct": 7.75
   },
   "live_drops_by_reason": [
     {
@@ -95,7 +95,7 @@
     {
       "state": "hold",
       "reason": "commitment+evidence_type+offers_gf_no",
-      "count": 73,
+      "count": 69,
       "over_50_alert": true
     },
     {
@@ -112,25 +112,19 @@
     },
     {
       "state": "hold",
-      "reason": "provider",
-      "count": 27,
-      "over_50_alert": false
-    },
-    {
-      "state": "hold",
       "reason": "commitment+evidence_type+is_lodging_no",
       "count": 20,
       "over_50_alert": false
     },
     {
       "state": "hold",
-      "reason": "commitment+offers_gf_no",
+      "reason": "is_lodging_no",
       "count": 18,
       "over_50_alert": false
     },
     {
       "state": "hold",
-      "reason": "is_lodging_no",
+      "reason": "provider",
       "count": 18,
       "over_50_alert": false
     },
@@ -143,6 +137,12 @@
     {
       "state": "hold",
       "reason": "commitment+is_lodging_no+is_this_hotel_no",
+      "count": 16,
+      "over_50_alert": false
+    },
+    {
+      "state": "hold",
+      "reason": "commitment+offers_gf_no",
       "count": 16,
       "over_50_alert": false
     },
@@ -165,15 +165,15 @@
       "over_50_alert": false
     },
     {
-      "state": "hold",
-      "reason": "evidence_type",
-      "count": 10,
-      "over_50_alert": false
-    },
-    {
       "state": "rejected",
       "reason": "no_gf",
       "count": 9,
+      "over_50_alert": false
+    },
+    {
+      "state": "hold",
+      "reason": "evidence_type",
+      "count": 8,
       "over_50_alert": false
     },
     {
@@ -232,12 +232,6 @@
     },
     {
       "state": "hold",
-      "reason": "commitment",
-      "count": 3,
-      "over_50_alert": false
-    },
-    {
-      "state": "hold",
       "reason": "commitment+is_this_hotel_no+page_kind",
       "count": 3,
       "over_50_alert": false
@@ -252,6 +246,12 @@
       "state": "hold",
       "reason": "site",
       "count": 3,
+      "over_50_alert": false
+    },
+    {
+      "state": "hold",
+      "reason": "commitment",
+      "count": 2,
       "over_50_alert": false
     },
     {
@@ -311,12 +311,6 @@
     {
       "state": "hold",
       "reason": "breakfast+not",
-      "count": 1,
-      "over_50_alert": false
-    },
-    {
-      "state": "hold",
-      "reason": "commitment+evidence_type",
       "count": 1,
       "over_50_alert": false
     },
@@ -506,6 +500,27 @@
   "links_total": 38355,
   "recent_runs": [
     {
+      "run_id": "manual-hash-51916378017-hash",
+      "job": "translate_hash_check",
+      "started_at": "2026-12-26T07:43:06Z",
+      "finished_at": "2026-12-26T07:43:07Z",
+      "expected": 14587,
+      "processed": 14587,
+      "status": "done"
+    },
+    {
+      "run_id": "manual-51916378017",
+      "job": "judge_merge",
+      "started_at": "2026-12-26T07:43:03Z",
+      "finished_at": "2026-12-26T07:43:03Z",
+      "expected": 19,
+      "processed": 19,
+      "status": "done",
+      "live_processed": 19,
+      "live_dropped": 0,
+      "live_drop_rate_pct": 0.0
+    },
+    {
       "run_id": "enrich-51915135297-tr",
       "job": "translate_pending",
       "started_at": "2026-12-26T07:41:25Z",
@@ -576,30 +591,6 @@
       "expected": 14587,
       "processed": 14587,
       "status": "done"
-    },
-    {
-      "run_id": "manual-51914985499",
-      "job": "judge_merge",
-      "started_at": "2026-12-26T07:23:24Z",
-      "finished_at": "2026-12-26T07:23:24Z",
-      "expected": 921,
-      "processed": 921,
-      "status": "done",
-      "live_processed": 921,
-      "live_dropped": 473,
-      "live_drop_rate_pct": 51.36
-    },
-    {
-      "run_id": "judge-51914405403",
-      "job": "judge_merge",
-      "started_at": "2026-12-26T07:19:09Z",
-      "finished_at": "2026-12-26T07:19:09Z",
-      "expected": 26,
-      "processed": 26,
-      "status": "done",
-      "live_processed": 26,
-      "live_dropped": 3,
-      "live_drop_rate_pct": 11.54
     }
   ]
 }
