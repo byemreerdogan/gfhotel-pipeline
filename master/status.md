@@ -1,6 +1,6 @@
 # Master Database Status (Numeric Only)
 
-- Updated: `2026-12-26T07:49:00Z`
+- Updated: `2026-12-26T07:51:09Z`
 - Total hotels: **14587** | Fully checked: **4351** | Any pending/retry: **10236**
 - Stage 5 core pending/retry (excl. photos): **2895** | Live open reviews (excl. photos): **940** | Photos pending (separate): **9387**
 - Live drops: **1026** / **13239** checked (**7.75%**) of 13239 baseline live
