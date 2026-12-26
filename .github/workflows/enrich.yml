@@ -85,14 +85,15 @@ jobs:
             python3 -m gfcore.master sync-checks --master "$WORK/master.sqlite"
           fi
 
-          if [ "$SCOPE" = "photos_vision" ] || [ "$SCOPE" = "all" ]; then
-            echo "[enrich] photos vision (resumable, quota_wait rc=0)"
-            python3 -m gfcore.photos --master "$WORK/master.sqlite" --vision --max-minutes "$MAX_MIN" --run-id "$RUN_ID"
-          fi
-
+          # Translations block the release, photo checks do not: translations get the free daily quota first.
           if [ "$SCOPE" = "translate" ] || [ "$SCOPE" = "all" ]; then
             echo "[enrich] translate changed/missing quotes (F1-F2, quota_wait rc=0)"
             python3 -m gfcore.translate --master "$WORK/master.sqlite" --translate --max-minutes "$MAX_MIN" --run-id "$RUN_ID"
+          fi
+
+          if [ "$SCOPE" = "photos_vision" ] || [ "$SCOPE" = "all" ]; then
+            echo "[enrich] photos vision (resumable, quota_wait rc=0)"
+            python3 -m gfcore.photos --master "$WORK/master.sqlite" --vision --max-minutes "$MAX_MIN" --run-id "$RUN_ID"
           fi
 
           python3 -m gfcore.status --master "$WORK/master.sqlite" --out-json "$WORK/status.json" --out-md "$WORK/status.md"

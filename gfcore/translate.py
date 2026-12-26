@@ -22,6 +22,8 @@ from gfcore.judge import DAILY_QUOTA_RE, ApiFatalError, _is_daily_quota_text, _p
 from gfcore.master import DIRTY_QT, _now_iso, connect_master, quote_sha256
 
 SITE_LANGS = ("en", "tr", "de", "fr", "es", "it", "nl", "pt", "pl", "ru", "ar", "sv", "ja", "zh")
+COOLDOWN_S = 45.0
+CALL_GAP_S = 4.0
 GEMINI_API = "https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent"
 
 
@@ -74,11 +76,12 @@ def _call_translate_batch(model: str, api_key: str, quotes: list[tuple[str, str]
         "Keep exact factual meaning (do not invent certifications or drop cross-contamination warnings). "
         "Return JSON array: [{\"id\": \"<id>\", \"t\": {\"en\": \"...\", ...}}]."
     )
-    user_txt = "\n\n".join(f"id={qsha}\nquote={q[:600]}" for qsha, q in quotes)
+    ids = {str(n): qsha for n, (qsha, _q) in enumerate(quotes, 1)}  # short ids: models garble 64-char hashes
+    user_txt = "\n\n".join(f"id={n}\nquote={q[:600]}" for n, (_s, q) in enumerate(quotes, 1))
     body = {
         "systemInstruction": {"parts": [{"text": sys_prompt}]},
         "contents": [{"role": "user", "parts": [{"text": user_txt}]}],
-        "generationConfig": {"temperature": 0, "responseMimeType": "application/json"},
+        "generationConfig": {"temperature": 0, "responseMimeType": "application/json", "maxOutputTokens": 65536},
     }
     try:
         r = requests.post(GEMINI_API.format(m=model), params={"key": api_key}, json=body, timeout=120)
@@ -92,14 +95,14 @@ def _call_translate_batch(model: str, api_key: str, quotes: list[tuple[str, str]
             arr = json.loads(m.group(1) if m else txt)
             out: dict[str, dict[str, str]] = {}
             for obj in arr:
-                oid = str(obj.get("id") or "")
+                oid = ids.get(str(obj.get("id") or "").strip(), "")
                 tmap = obj.get("t") or {}
                 if oid and isinstance(tmap, dict):
                     out[oid] = {str(k): str(v) for k, v in tmap.items() if k in langs and str(v).strip()}
             return out, "ok"
         except Exception as ex:
             return None, f"BAD_JSON:{str(ex)[:60]}"
-    if r.status_code == 429 and (_is_daily_quota_text(r.text) or "RESOURCE_EXHAUSTED" in r.text):
+    if r.status_code == 429 and _is_daily_quota_text(r.text):
         return None, "DAILY_QUOTA"
     if r.status_code in (429, 500, 502, 503, 504):
         return None, f"TRANSIENT:HTTP_{r.status_code}"
@@ -126,7 +129,8 @@ def run_translate_pending(
             """SELECT DISTINCT h.quote_sha256, h.quote FROM hotels h
                JOIN checks c ON c.hotel_id=h.id AND c.field='translations'
                WHERE c.status='pending' AND h.quote IS NOT NULL AND TRIM(h.quote) != ''
-               AND h.quote_sha256 IS NOT NULL AND h.quote_sha256 != ''"""
+               AND h.quote_sha256 IS NOT NULL AND h.quote_sha256 != ''
+               GROUP BY h.quote_sha256 ORDER BY MIN(CASE h.state WHEN 'published' THEN 0 ELSE 1 END), h.quote_sha256"""
         ).fetchall()
         pending = [(str(r["quote_sha256"]), str(r["quote"])) for r in rows]
         if require_evidence_done:
@@ -150,25 +154,58 @@ def run_translate_pending(
         if pst == "daily_quota":
             return {"status": "quota_wait", "pending": len(pending), "translated": 0}
 
-        m_idx = 0
+        dead: set[str] = set()
+        cool: dict[str, float] = {}
+        strikes: collections.Counter[str] = collections.Counter()
+        errors: collections.Counter[str] = collections.Counter()
+        tries: collections.Counter[str] = collections.Counter()
+        deadline = t0 + max_minutes * 60.0
         translated = 0
         status = "done"
-        for i in range(0, len(pending), batch_size):
-            if (time.monotonic() - t0) >= max_minutes * 60.0:
+        queue = collections.deque(pending[i : i + batch_size] for i in range(0, len(pending), batch_size))
+        while queue:
+            now_m = time.monotonic()
+            if now_m >= deadline:
                 status = "time_budget"
                 break
-            chunk = pending[i : i + batch_size]
-            res = None
-            while m_idx < len(models):
-                res, st = _call_translate_batch(models[m_idx], api_key, chunk, SITE_LANGS)
-                if st == "ok" and res is not None:
-                    break
-                if st.startswith("FATAL_HTTP_"):
-                    raise ApiFatalError(f"Translation fatal error: {st}")
-                m_idx += 1
-            if res is None:
+            alive = [m for m in models if m not in dead]
+            if not alive:
                 status = "quota_wait"
                 break
+            ready = [m for m in alive if cool.get(m, 0.0) <= now_m]
+            if not ready:
+                time.sleep(max(0.05, min(cool[m] for m in alive) - now_m))
+                continue
+            model, chunk = ready[0], queue.popleft()
+            res, st = _call_translate_batch(model, api_key, chunk, SITE_LANGS)
+            if st.startswith("FATAL_HTTP_"):
+                raise ApiFatalError(f"Translation fatal error: {st}")
+            if st != "ok" or res is None:
+                errors[st.split(":EXC")[0][:24]] += 1
+                if st == "DAILY_QUOTA":
+                    dead.add(model)
+                    queue.appendleft(chunk)
+                elif st.startswith("BAD_JSON"):  # answer cut off or malformed: ask for fewer at a time
+                    if len(chunk) > 1:
+                        queue.extendleft([chunk[len(chunk) // 2 :], chunk[: len(chunk) // 2]])
+                    else:
+                        errors["dropped"] += 1
+                else:
+                    strikes[model] += 1
+                    cool[model] = time.monotonic() + COOLDOWN_S * min(strikes[model], 4)
+                    if strikes[model] >= 6:
+                        dead.add(model)
+                    queue.appendleft(chunk)
+                continue
+            strikes[model] = 0
+            # a language can be left out only once; never store a half-translated sentence as done
+            res = {k: v for k, v in res.items() if len(v) >= len(SITE_LANGS) - 1}
+            missing = [c for c in chunk if c[0] not in res]
+            for c in missing:
+                tries[c[0]] += 1
+            again = [c for c in missing if tries[c[0]] < 2]
+            if again:
+                queue.append(again)
             now = _now_iso()
             for qsha, tmap in res.items():
                 if not tmap:
@@ -190,7 +227,7 @@ def run_translate_pending(
                 )
                 translated += 1
             conn.commit()
-            time.sleep(2.0)
+            time.sleep(CALL_GAP_S)
 
         if run_id:
             conn.execute(
@@ -199,7 +236,7 @@ def run_translate_pending(
                 (run_id, started, _now_iso(), len(pending), translated, status, json.dumps({"translated": translated})),
             )
             conn.commit()
-        return {"status": status, "pending": len(pending), "translated": translated}
+        return {"status": status, "pending": len(pending), "translated": translated, "errors": dict(errors)}
     finally:
         conn.close()
 
