@@ -5,7 +5,7 @@ import sqlite3
 from pathlib import Path
 
 import gfcore.manual_read as mr
-from gfcore.rules import quote_is_messy, tidy_quote
+from gfcore.rules import NOT_SUITABLE_CELIAC_RE, quote_is_messy, tidy_quote
 from gfcore.tests.test_b30_b31_g18 import Q, _p
 
 
@@ -48,5 +48,19 @@ def test_manual_read_publish_hold_and_guard(tmp_path: Path, monkeypatch):
     c = sqlite3.connect(db)
     st = dict(c.execute("SELECT id, state FROM hotels").fetchall())
     assert (st["h-001"], st["h-002"]) == ("published", "hold")
+    page_q = "Our gluten-free breakfast is made in a separate corner."
+    packs["h-001"]["packets"].append(_p(page_q).to_dict())
+    more = [{"id": "h-001", "verdict": "quote", "quote": page_q}, {"id": "h-004", "verdict": "quote", "quote": "Invented gluten-free claim here."}]
+    assert mr.swap_quotes(db, "", more) == {"swapped": 1, "refused": 1}
+    assert c.execute("SELECT quote FROM hotels WHERE id='h-001'").fetchone()[0] == page_q
+    mr.run(db, "", [{"id": "h-001", "verdict": "hold"}])
+    assert c.execute("SELECT state FROM hotels WHERE id='h-001'").fetchone()[0] == "published"
+    mr.run(db, "", [{"id": "h-001", "verdict": "hold", "force": True}])
+    assert c.execute("SELECT state FROM hotels WHERE id='h-001'").fetchone()[0] == "hold"
     assert out["matched"] == 3 and c.execute("SELECT count(*) FROM decisions WHERE hotel_id='h-001'").fetchone()[0] == 0
     c.close()
+
+
+def test_pt_not_suitable_for_celiacs():
+    assert NOT_SUITABLE_CELIAC_RE.search("Não somos um estabelecimento apto à celíacos.")
+    assert not NOT_SUITABLE_CELIAC_RE.search("Somos um estabelecimento apto para celíacos.")

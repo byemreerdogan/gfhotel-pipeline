@@ -336,7 +336,7 @@ NOT_SUITABLE_CELIAC_RE = re.compile(
     r"\b(?:ne\s+convient\s+pas|n['’]est\s+pas\s+adapt[ée]s?|non\s+adapt[ée]s?|pas\s+adapt[ée]s?|d[ée]conseill[ée]s?)\s+(?:aux|pour\s+les)\s+c(?:œ|oe)liaq|"
     r"\bnicht\s+(?:f[üu]r\s+z[öo]liak\w*\s+geeignet|f[üu]r\s+z[öo]liak\w*\s+empfohlen|z[öo]liak\w*[\-\s]?geeignet)|"
     r"\bungeeignet\s+f[üu]r\s+z[öo]liak|"
-    r"\bn[aã]o\s+(?:[ée]\s+|s[aã]o\s+)?(?:adequado|adequada|indicado|indicada|apto|apta|recomendado|recomendada)\s+para\s+cel[ií]ac|"
+    r"\bn[aã]o\s+(?:[ée]\s+|s[aã]o\s+|somos\s+)?(?:um\s+estabelecimento\s+)?(?:adequado|adequada|indicado|indicada|apto|apta|recomendado|recomendada)\s+(?:para|a|à|aos)\s+cel[ií]ac|"
     r"\bniet\s+geschikt\s+voor\s+(?:mensen\s+met\s+)?coeliak|"
     r"\b[çc][öo]lyak\w*\s+(?:hastalar[ıi]\s+)?i[çc]in\s+uygun\s+de[ğg]il|"
     r"\b(?:nieodpowiedni\w*|nie\s+nadaje\s+si[ęe]|nie\s+zaleca\s+si[ęe])\s+dla\s+(?:os[óo]b\s+z\s+)?celiaki|"

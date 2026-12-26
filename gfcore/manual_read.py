@@ -3,6 +3,8 @@
 Input JSONL: {"id": ..., "verdict": "published"|"hold", "note": "..."}.
 "published" is still re-checked by code: the quote must be verbatim on the stored page, contain a gluten keyword and
 the page must not say "not suitable for coeliacs". Otherwise the hotel stays as it is. Prints numbers only.
+Already published hotels are touched only on request: {"verdict": "hold", "force": true} takes a wrong one down,
+{"verdict": "quote", "quote": "..."} swaps the shown sentence for another one that is verbatim on a stored page.
 """
 from __future__ import annotations
 
@@ -15,8 +17,8 @@ from typing import Any
 from gfcore.adjudicate import _load_packets_zst, packets_or_prior
 from gfcore.extract import EvidencePacket
 from gfcore.judge import _apply_grounding, _pick_evidence_packet, _prefer_prior_quote
-from gfcore.master import DIRTY_CORE, _now_iso, _safe_json_loads, connect_master, merge_judge_results, quote_sha256
-from gfcore.rules import quote_is_messy, tidy_quote
+from gfcore.master import DIRTY_CORE, DIRTY_QT, DIRTY_TC, _now_iso, _safe_json_loads, connect_master, merge_judge_results, quote_sha256
+from gfcore.rules import KW, _norm_ws, is_complete_quote, quote_is_messy, tidy_quote, verify_verbatim_quote
 
 
 def build_record(row: dict[str, Any], pkt_rec: dict[str, Any], note: str) -> tuple[dict[str, Any] | None, str]:
@@ -51,10 +53,10 @@ def run(master_path: str, packets_zst: str, verdicts: list[dict[str, Any]], *, r
         rows = [dict(r) for r in conn.execute(
             """SELECT h.id, h.name, h.state, h.quote AS prior_quote, h.evidence_url AS prior_url, e.decision_by, e.page_url,
                       a.primary_model, a.blind_model, a.blind_verdict_json
-               FROM adjudications a JOIN hotels h ON h.id=a.hotel_id
+               FROM hotels h LEFT JOIN adjudications a ON a.hotel_id=h.id
                JOIN evidence e ON e.hotel_id=h.id AND e.is_current=1
                LEFT JOIN decisions d ON d.hotel_id=h.id AND d.field IN ('state','evidence')
-               WHERE h.state IN ('review','rejected') AND d.id IS NULL"""
+               WHERE h.state IN ('review','rejected','published') AND d.id IS NULL"""
         )]
     finally:
         conn.close()
@@ -63,7 +65,7 @@ def run(master_path: str, packets_zst: str, verdicts: list[dict[str, Any]], *, r
     recs: list[dict[str, Any]] = []
     for r in rows:
         v = want.get(str(r["id"]))
-        if not v:
+        if not v or v["verdict"] == "quote" or (r["state"] == "published" and not v.get("force")):
             continue
         if v["verdict"] == "hold":
             recs.append({"id": r["id"], "decision": "hold", "by": "manual_read", "reject_codes": ["manual_read"],
@@ -77,6 +79,37 @@ def run(master_path: str, packets_zst: str, verdicts: list[dict[str, Any]], *, r
             recs.append(rec)
     merged = merge_judge_results(master_path, recs, run_id=run_id) if (apply and recs) else {}
     return {"verdicts": len(want), "matched": sum(stats.values()), "by_result": dict(sorted(stats.items())), "merge": merged}
+
+
+def _set_quote(conn: Any, hid: str, quote: str, now: str) -> None:
+    sha = quote_sha256(quote)
+    conn.execute(
+        """UPDATE hotels SET quote=?, quote_sha256=?, raw_qt_json=NULL, raw_tc_json=NULL,
+                  dirty_mask=dirty_mask|?, updated_at=? WHERE id=?""",
+        (quote, sha, DIRTY_CORE | DIRTY_QT | DIRTY_TC, now, hid),
+    )
+    conn.execute("UPDATE evidence SET quote=?, quote_sha256=? WHERE hotel_id=? AND is_current=1", (quote, sha, hid))
+
+
+def swap_quotes(master_path: str, packets_zst: str, verdicts: list[dict[str, Any]]) -> dict[str, int]:
+    want = {str(v["id"]): _norm_ws(str(v.get("quote") or "")) for v in verdicts if v["verdict"] == "quote"}
+    packs = _load_packets_zst(packets_zst) if want else {}
+    stats: collections.Counter[str] = collections.Counter()
+    conn = connect_master(master_path)
+    try:
+        now = _now_iso()
+        for hid, q in want.items():
+            texts = [t for p in (packs.get(hid) or {}).get("packets") or [] for t in (p.get("paragraph"), p.get("faq_answer")) if t]
+            live = conn.execute("SELECT 1 FROM hotels WHERE id=? AND state='published'", (hid,)).fetchone()
+            if live and KW.search(q) and is_complete_quote(q) and verify_verbatim_quote(q, texts):
+                _set_quote(conn, hid, q, now)
+                stats["swapped"] += 1
+            else:
+                stats["refused"] += 1
+        conn.commit()
+    finally:
+        conn.close()
+    return dict(stats)
 
 
 def tidy_pending(master_path: str, packets_zst: str) -> dict[str, int]:
@@ -101,12 +134,7 @@ def tidy_pending(master_path: str, packets_zst: str) -> dict[str, int]:
             if new == quote or quote_is_messy(new):
                 stats["left"] += 1
                 continue
-            sha = quote_sha256(new)
-            conn.execute(
-                "UPDATE hotels SET quote=?, quote_sha256=?, dirty_mask=dirty_mask|?, updated_at=? WHERE id=?",
-                (new, sha, DIRTY_CORE, now, r["id"]),
-            )
-            conn.execute("UPDATE evidence SET quote=?, quote_sha256=? WHERE hotel_id=? AND is_current=1", (new, sha, r["id"]))
+            _set_quote(conn, str(r["id"]), new, now)
             stats["tidied"] += 1
         conn.commit()
     finally:
@@ -126,6 +154,7 @@ def _cli() -> None:
         verdicts = [json.loads(x) for x in f if x.strip()]
     print(json.dumps(run(a.master, a.packets_zst, verdicts, run_id=a.run_id, apply=not a.dry_run)), flush=True)
     if not a.dry_run:
+        print(json.dumps({"quotes": swap_quotes(a.master, a.packets_zst, verdicts)}), flush=True)
         print(json.dumps({"tidy": tidy_pending(a.master, a.packets_zst)}), flush=True)
 
 
