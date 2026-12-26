@@ -4,6 +4,7 @@ Input JSONL: {"id": ..., "verdict": "published"|"hold", "note": "..."}.
 "published" is still re-checked by code: the quote must be verbatim on the stored page, contain a gluten keyword and
 the page must not say "not suitable for coeliacs". Otherwise the hotel stays as it is. Prints numbers only.
 Already published hotels are touched only on request: {"verdict": "hold", "force": true} takes a wrong one down,
+{"verdict": "published", "force": true, "quote": "..."} brings back a held one (locked decisions never move),
 {"verdict": "quote", "quote": "..."} swaps the shown sentence for another one that is verbatim on a stored page.
 """
 from __future__ import annotations
@@ -21,7 +22,7 @@ from gfcore.master import DIRTY_CORE, DIRTY_QT, DIRTY_TC, _now_iso, _safe_json_l
 from gfcore.rules import KW, _norm_ws, is_complete_quote, quote_is_messy, tidy_quote, verify_verbatim_quote
 
 
-def build_record(row: dict[str, Any], pkt_rec: dict[str, Any], note: str) -> tuple[dict[str, Any] | None, str]:
+def build_record(row: dict[str, Any], pkt_rec: dict[str, Any], note: str, quote: str = "") -> tuple[dict[str, Any] | None, str]:
     raw, used_prior = packets_or_prior(
         pkt_rec, str(row.get("decision_by") or ""), row.get("prior_quote") or "", row.get("prior_url") or "", row.get("name") or ""
     )
@@ -29,7 +30,11 @@ def build_record(row: dict[str, Any], pkt_rec: dict[str, Any], note: str) -> tup
     if not pkts:
         return None, "no_packets"
     verdict = _safe_json_loads(row.get("blind_verdict_json"), {})
-    g = _prefer_prior_quote(_apply_grounding(verdict, pkts), {"is_live_hotel": True, "prior_quote": row.get("prior_quote")}, pkts)
+    if quote:  # the reader picked the sentence: the models' reasons for "no" must not be stored on a published row
+        verdict = {"quote": quote, "page_kind": "hotel_dining", "provider": "this_hotel", "commitment": "offers", "location_match": "yes"}
+    g = _apply_grounding(verdict, pkts)
+    if not quote:
+        g = _prefer_prior_quote(g, {"is_live_hotel": True, "prior_quote": row.get("prior_quote")}, pkts)
     if g["not_suitable_celiac"]:
         return None, "not_suitable"
     if not (g["quote_verbatim"] and g["quote_has_kw"]):
@@ -56,7 +61,7 @@ def run(master_path: str, packets_zst: str, verdicts: list[dict[str, Any]], *, r
                FROM hotels h LEFT JOIN adjudications a ON a.hotel_id=h.id
                JOIN evidence e ON e.hotel_id=h.id AND e.is_current=1
                LEFT JOIN decisions d ON d.hotel_id=h.id AND d.field IN ('state','evidence')
-               WHERE h.state IN ('review','rejected','published') AND d.id IS NULL"""
+               WHERE h.state IN ('review','rejected','hold','published') AND d.id IS NULL"""
         )]
     finally:
         conn.close()
@@ -65,7 +70,7 @@ def run(master_path: str, packets_zst: str, verdicts: list[dict[str, Any]], *, r
     recs: list[dict[str, Any]] = []
     for r in rows:
         v = want.get(str(r["id"]))
-        if not v or v["verdict"] == "quote" or (r["state"] == "published" and not v.get("force")):
+        if not v or v["verdict"] == "quote" or (r["state"] in ("published", "hold") and not v.get("force")):
             continue
         if v["verdict"] == "hold":
             recs.append({"id": r["id"], "decision": "hold", "by": "manual_read", "reject_codes": ["manual_read"],
@@ -73,7 +78,7 @@ def run(master_path: str, packets_zst: str, verdicts: list[dict[str, Any]], *, r
                          "reason": str(v.get("note") or ""), "quote": ""})
             stats["hold"] += 1
             continue
-        rec, why = build_record(r, packs.get(str(r["id"])) or {}, str(v.get("note") or ""))
+        rec, why = build_record(r, packs.get(str(r["id"])) or {}, str(v.get("note") or ""), str(v.get("quote") or ""))
         stats[why] += 1
         if rec:
             recs.append(rec)

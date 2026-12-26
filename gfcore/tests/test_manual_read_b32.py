@@ -57,6 +57,12 @@ def test_manual_read_publish_hold_and_guard(tmp_path: Path, monkeypatch):
     assert c.execute("SELECT state FROM hotels WHERE id='h-001'").fetchone()[0] == "published"
     mr.run(db, "", [{"id": "h-001", "verdict": "hold", "force": True}])
     assert c.execute("SELECT state FROM hotels WHERE id='h-001'").fetchone()[0] == "hold"
+    mr.run(db, "", [{"id": "h-002", "verdict": "published", "quote": Q}])
+    assert c.execute("SELECT state FROM hotels WHERE id='h-002'").fetchone()[0] == "hold"
+    mr.run(db, "", [{"id": "h-002", "verdict": "published", "quote": "Made up gluten-free line that is absent.", "force": True}])
+    assert c.execute("SELECT state FROM hotels WHERE id='h-002'").fetchone()[0] == "hold"
+    mr.run(db, "", [{"id": "h-002", "verdict": "published", "quote": Q, "force": True}])
+    assert c.execute("SELECT state FROM hotels WHERE id='h-002'").fetchone()[0] == "published"
     assert out["matched"] == 3 and c.execute("SELECT count(*) FROM decisions WHERE hotel_id='h-001'").fetchone()[0] == 0
     c.close()
 
