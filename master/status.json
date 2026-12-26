@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-26T00:42:56Z",
+  "generated_at": "2026-12-26T07:15:12Z",
   "total_hotels": 14587,
   "by_state": {
     "hold": 1275,
@@ -40,7 +40,7 @@
     "evidence": {
       "hide": 1717,
       "ok": 11592,
-      "retry": 26,
+      "pending": 26,
       "review": 1252
     },
     "location": {
@@ -981,6 +981,15 @@
   "links_total": 38355,
   "recent_runs": [
     {
+      "run_id": "scan-51913796064",
+      "job": "scan_retry",
+      "started_at": "2026-12-26T07:15:12Z",
+      "finished_at": "2026-12-26T07:15:12Z",
+      "expected": 26,
+      "processed": 26,
+      "status": "done"
+    },
+    {
       "run_id": "enrich-51872156229-hash",
       "job": "translate_hash_check",
       "started_at": "2026-12-26T00:42:55Z",
@@ -1069,15 +1078,6 @@
       "live_processed": 185,
       "live_dropped": 0,
       "live_drop_rate_pct": 0.0
-    },
-    {
-      "run_id": "enrich-51697170039-hash",
-      "job": "translate_hash_check",
-      "started_at": "2026-12-25T00:55:40Z",
-      "finished_at": "2026-12-25T00:55:40Z",
-      "expected": 14587,
-      "processed": 14587,
-      "status": "done"
     }
   ]
 }
