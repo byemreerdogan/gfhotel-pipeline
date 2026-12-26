@@ -1,0 +1,52 @@
+"""Manual reading verdicts (G18e) and quote tidying (B32)."""
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+
+import gfcore.manual_read as mr
+from gfcore.rules import quote_is_messy, tidy_quote
+from gfcore.tests.test_b30_b31_g18 import Q, _p
+
+
+def test_b32_messy_quote_is_cut_to_one_verbatim_sentence():
+    p = _p(f"Our kitchen opens at seven. {Q}")
+    assert tidy_quote(f"Hotel X > Breakfast Breakfast Our kitchen opens at seven. {Q}", [p]) == Q
+    assert tidy_quote(Q, [p]) == Q
+
+
+def test_b32_never_invents_or_empties():
+    p = _p("Nothing relevant here.")
+    messy = "Hotel X > Menu > GF"
+    assert tidy_quote(messy, [p]) == messy
+    menu = "| ".join(f"Dish number {i} with sauce 12" for i in range(40)) + " | gluten-free bread on request | " + "x y " * 90
+    out = tidy_quote(menu, [_p(menu)])
+    assert "gluten-free bread" in out and len(out) <= 320 and out in menu and not quote_is_messy(out)
+
+
+def test_manual_read_publish_hold_and_guard(tmp_path: Path, monkeypatch):
+    from gfcore.master import import_live_d1, merge_judge_results
+    from gfcore.tests.test_stage5_modules import _make_synthetic_live_d1
+
+    live_db, man = _make_synthetic_live_d1(tmp_path, num_it_hotels=4)
+    db = str(tmp_path / "master.sqlite")
+    import_live_d1(db, str(live_db), str(man))
+    ids = ["h-001", "h-002", "h-003"]
+    merge_judge_results(db, [{"id": i, "decision": "review", "by": "primary+second", "reject_codes": ["x"], "quote": ""} for i in ids])
+    c = sqlite3.connect(db)
+    for i, q in zip(ids, [Q, Q, "We serve gluten-free pizza that is not on the page."]):
+        c.execute(
+            "INSERT INTO adjudications(hotel_id,first_decision,blind_cls,bucket,checked_at,blind_verdict_json) VALUES(?,'review','yes','disagreement','t',?)",
+            (i, __import__("json").dumps({"quote": q})),
+        )
+    c.commit()
+    c.close()
+    packs = {i: {"packets": [_p(Q).to_dict()], "fetch_status": "read_ok"} for i in ids}
+    monkeypatch.setattr(mr, "_load_packets_zst", lambda _p: packs)
+    v = [{"id": "h-001", "verdict": "published"}, {"id": "h-002", "verdict": "hold"}, {"id": "h-003", "verdict": "published"}]
+    out = mr.run(db, "", v)
+    c = sqlite3.connect(db)
+    st = dict(c.execute("SELECT id, state FROM hotels").fetchall())
+    assert (st["h-001"], st["h-002"]) == ("published", "hold")
+    assert out["matched"] == 3 and c.execute("SELECT count(*) FROM decisions WHERE hotel_id='h-001'").fetchone()[0] == 0
+    c.close()

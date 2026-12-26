@@ -797,6 +797,60 @@ def snap_verbatim_quote(quote: str, stored_texts: list[str], min_ratio: float = 
     return "", False
 
 
+MAX_DISPLAY_QUOTE = 320
+_LEAD_JUNK_RE = re.compile(r"^[\s+\-•*>|·–—]+")
+
+
+def quote_is_messy(quote: str) -> bool:
+    """B32: breadcrumb/heading glued to the sentence, list bullet, repeated heading or a whole menu as a quote."""
+    q = _norm_ws(quote)
+    return bool(
+        " > " in q
+        or re.match(r"[+\-•*>|]\s", q)
+        or re.search(r"\b(\w{3,}(?: \w+){1,6})\s+\1\b", q)
+        or len(q) > MAX_DISPLAY_QUOTE + 30
+    )
+
+
+def _kw_window(text: str, width: int = 220) -> str:
+    """Words around the first gluten keyword of a very long line (menus without sentence marks)."""
+    m = KW.search(text)
+    if not m:
+        return ""
+    a, b = max(0, m.start() - width * 2 // 3), min(len(text), m.end() + width // 3)
+    if a > 0:
+        a = text.find(" ", a) + 1
+    if b < len(text):
+        b = text.rfind(" ", m.end(), b) if text.rfind(" ", m.end(), b) > 0 else b
+    return text[a:b].strip(" ,;|·•–—-")
+
+
+def tidy_quote(quote: str, packets: list[EvidencePacket]) -> str:
+    """B32: cut a messy quote down to one clean sentence that is still verbatim on the page; else return it unchanged."""
+    q = _norm_ws(quote)
+    if not q or not quote_is_messy(q):
+        return q
+    nq = _norm_sub(q)
+    best = ""
+    for p in packets:
+        parts = [p.paragraph, f"{p.faq_question} {p.faq_answer}".strip(), p.faq_answer, p.quote, p.next_paragraph, p.prev_paragraph]
+        for part in parts:
+            for s in _SNAP_SENT_SPLIT_RE.split(_strip_faq_prefixes(part or "")):
+                s = _LEAD_JUNK_RE.sub("", _norm_ws(s))
+                if len(s) < MIN_QUOTE_LEN or not KW.search(s) or s.endswith("?") or _norm_sub(s) not in nq:
+                    continue
+                if len(s) > MAX_DISPLAY_QUOTE:
+                    s = _kw_window(s)
+                if not quote_is_messy(s) and len(s) > len(best) and is_complete_quote(s):
+                    best = s
+    if best:
+        return best
+    tail = _LEAD_JUNK_RE.sub("", q)
+    if len(tail) > MAX_DISPLAY_QUOTE:
+        tail = _kw_window(tail)
+    return tail if KW.search(tail) and is_complete_quote(tail) and not quote_is_messy(tail) else q
+
+
 def ensure_quote_has_kw(quote: str, packets: list[EvidencePacket]) -> tuple[str, bool]:
     """B22: Every published quote must contain a GF/celiac keyword; pair FAQ Q+A when answer lacks KW."""
     q = _norm_ws(quote)

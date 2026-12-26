@@ -52,6 +52,7 @@ from gfcore.rules import (
     is_b13_verified_association,
     is_complete_quote,
     snap_verbatim_quote,
+    tidy_quote,
 )
 
 GEMINI_API = "https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent"
@@ -688,7 +689,7 @@ def _apply_grounding(res: dict[str, Any], packets: list[EvidencePacket]) -> dict
     snapped_q, verbatim = snap_verbatim_quote(raw_quote, stored_texts, min_ratio=0.90)
     if verbatim:
         kw_q, has_kw = ensure_quote_has_kw(snapped_q, packets)
-        final_q = kw_q if has_kw else snapped_q
+        final_q = tidy_quote(kw_q if has_kw else snapped_q, packets)  # B32
     else:
         has_kw = False
         final_q = ""

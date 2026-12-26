@@ -1,0 +1,133 @@
+"""Apply manual reading verdicts of blind-pass leftovers (G18e). No quota, no locks.
+
+Input JSONL: {"id": ..., "verdict": "published"|"hold", "note": "..."}.
+"published" is still re-checked by code: the quote must be verbatim on the stored page, contain a gluten keyword and
+the page must not say "not suitable for coeliacs". Otherwise the hotel stays as it is. Prints numbers only.
+"""
+from __future__ import annotations
+
+import argparse
+import collections
+import datetime
+import json
+from typing import Any
+
+from gfcore.adjudicate import _load_packets_zst, packets_or_prior
+from gfcore.extract import EvidencePacket
+from gfcore.judge import _apply_grounding, _pick_evidence_packet, _prefer_prior_quote
+from gfcore.master import DIRTY_CORE, _now_iso, _safe_json_loads, connect_master, merge_judge_results, quote_sha256
+from gfcore.rules import quote_is_messy, tidy_quote
+
+
+def build_record(row: dict[str, Any], pkt_rec: dict[str, Any], note: str) -> tuple[dict[str, Any] | None, str]:
+    raw, used_prior = packets_or_prior(
+        pkt_rec, str(row.get("decision_by") or ""), row.get("prior_quote") or "", row.get("prior_url") or "", row.get("name") or ""
+    )
+    pkts = [p if isinstance(p, EvidencePacket) else EvidencePacket.from_dict(p) for p in raw]
+    if not pkts:
+        return None, "no_packets"
+    verdict = _safe_json_loads(row.get("blind_verdict_json"), {})
+    g = _prefer_prior_quote(_apply_grounding(verdict, pkts), {"is_live_hotel": True, "prior_quote": row.get("prior_quote")}, pkts)
+    if g["not_suitable_celiac"]:
+        return None, "not_suitable"
+    if not (g["quote_verbatim"] and g["quote_has_kw"]):
+        return None, "quote_not_on_page"
+    ev = _pick_evidence_packet(pkts, g["quote"])
+    return {
+        "id": row["id"], "decision": "published", "by": "manual_read", "reject_codes": [], "flags": [], "reason": note,
+        "primary_model": row.get("primary_model") or "", "second_model": row.get("blind_model") or "", "primary": verdict,
+        "quote": g["quote"], "cc": g["cc"], "warning_quote": g["warning_quote"], "scope": g["scope"],
+        "evidence_url": ev.page_url if ev else str(row.get("page_url") or row.get("prior_url") or ""),
+        "page_kind": verdict.get("page_kind"), "provider": verdict.get("provider"), "commitment": verdict.get("commitment"),
+        "location_match": verdict.get("location_match"), "used_prior_blocked": used_prior,
+        "checked": (str(pkt_rec.get("prior_checked") or "") if used_prior else "") or datetime.date.today().isoformat(),
+    }, "published"
+
+
+def run(master_path: str, packets_zst: str, verdicts: list[dict[str, Any]], *, run_id: str = "", apply: bool = True) -> dict[str, Any]:
+    want = {str(v["id"]): v for v in verdicts}
+    conn = connect_master(master_path)
+    try:
+        rows = [dict(r) for r in conn.execute(
+            """SELECT h.id, h.name, h.state, h.quote AS prior_quote, h.evidence_url AS prior_url, e.decision_by, e.page_url,
+                      a.primary_model, a.blind_model, a.blind_verdict_json
+               FROM adjudications a JOIN hotels h ON h.id=a.hotel_id
+               JOIN evidence e ON e.hotel_id=h.id AND e.is_current=1
+               LEFT JOIN decisions d ON d.hotel_id=h.id AND d.field IN ('state','evidence')
+               WHERE h.state IN ('review','rejected') AND d.id IS NULL"""
+        )]
+    finally:
+        conn.close()
+    packs = _load_packets_zst(packets_zst)
+    stats: collections.Counter[str] = collections.Counter()
+    recs: list[dict[str, Any]] = []
+    for r in rows:
+        v = want.get(str(r["id"]))
+        if not v:
+            continue
+        if v["verdict"] == "hold":
+            recs.append({"id": r["id"], "decision": "hold", "by": "manual_read", "reject_codes": ["manual_read"],
+                         "primary_model": r["primary_model"] or "", "second_model": r["blind_model"] or "",
+                         "reason": str(v.get("note") or ""), "quote": ""})
+            stats["hold"] += 1
+            continue
+        rec, why = build_record(r, packs.get(str(r["id"])) or {}, str(v.get("note") or ""))
+        stats[why] += 1
+        if rec:
+            recs.append(rec)
+    merged = merge_judge_results(master_path, recs, run_id=run_id) if (apply and recs) else {}
+    return {"verdicts": len(want), "matched": sum(stats.values()), "by_result": dict(sorted(stats.items())), "merge": merged}
+
+
+def tidy_pending(master_path: str, packets_zst: str) -> dict[str, int]:
+    """B32: clean messy quotes of published hotels whose texts are not translated yet (no translation is thrown away)."""
+    packs = _load_packets_zst(packets_zst)
+    stats: collections.Counter[str] = collections.Counter()
+    conn = connect_master(master_path)
+    try:
+        now = _now_iso()
+        rows = conn.execute(
+            """SELECT h.id, h.quote FROM hotels h
+               JOIN checks k ON k.hotel_id=h.id AND k.field='translations' AND k.status='pending'
+               LEFT JOIN decisions d ON d.hotel_id=h.id AND d.field IN ('state','evidence','quote')
+               WHERE h.state='published' AND d.id IS NULL"""
+        ).fetchall()
+        for r in rows:
+            quote = str(r["quote"] or "")
+            if not quote_is_messy(quote):
+                continue
+            pkts = [EvidencePacket.from_dict(p) for p in (packs.get(str(r["id"])) or {}).get("packets") or []]
+            new = tidy_quote(quote, pkts) if pkts else quote
+            if new == quote or quote_is_messy(new):
+                stats["left"] += 1
+                continue
+            sha = quote_sha256(new)
+            conn.execute(
+                "UPDATE hotels SET quote=?, quote_sha256=?, dirty_mask=dirty_mask|?, updated_at=? WHERE id=?",
+                (new, sha, DIRTY_CORE, now, r["id"]),
+            )
+            conn.execute("UPDATE evidence SET quote=?, quote_sha256=? WHERE hotel_id=? AND is_current=1", (new, sha, r["id"]))
+            stats["tidied"] += 1
+        conn.commit()
+    finally:
+        conn.close()
+    return dict(stats)
+
+
+def _cli() -> None:
+    ap = argparse.ArgumentParser(prog="gfcore.manual_read")
+    ap.add_argument("--master", required=True)
+    ap.add_argument("--packets-zst", required=True)
+    ap.add_argument("--in", dest="inp", required=True)
+    ap.add_argument("--run-id", default="")
+    ap.add_argument("--dry-run", action="store_true")
+    a = ap.parse_args()
+    with open(a.inp, encoding="utf-8") as f:
+        verdicts = [json.loads(x) for x in f if x.strip()]
+    print(json.dumps(run(a.master, a.packets_zst, verdicts, run_id=a.run_id, apply=not a.dry_run)), flush=True)
+    if not a.dry_run:
+        print(json.dumps({"tidy": tidy_pending(a.master, a.packets_zst)}), flush=True)
+
+
+if __name__ == "__main__":
+    _cli()
