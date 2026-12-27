@@ -29,3 +29,19 @@ def test_new_quote_replaces_context_and_page(tmp_path: Path):
     s = sqlite3.connect(out)
     assert s.execute("SELECT quote, ctx, src_url, scope FROM hotels WHERE id='h-001'").fetchone() == (q, q, "https://h/new", "breakfast")
     assert s.execute("SELECT ctx, src_url FROM hotels WHERE id='h-002'").fetchone() == old
+
+
+def test_every_removed_hotel_keeps_its_redirect(tmp_path: Path):
+    from gfcore.master import import_live_d1
+    from gfcore.tests.test_stage5_modules import _make_synthetic_live_d1
+
+    live_db, man = _make_synthetic_live_d1(tmp_path, num_it_hotels=4)
+    db, out = str(tmp_path / "m.sqlite"), str(tmp_path / "s.sqlite")
+    import_live_d1(db, str(live_db), str(man))
+    c = sqlite3.connect(db)
+    c.execute("UPDATE hotels SET state='review', dirty_mask=1 WHERE id='h-001'")
+    c.execute("UPDATE hotels SET state='rejected', dirty_mask=1 WHERE id='h-002'")
+    c.commit()
+    build_site_sqlite(db, out, allow_drop=True)
+    held = {r[0] for r in sqlite3.connect(out).execute("SELECT id FROM hotels_hold")}
+    assert {"h-001", "h-002"} <= held

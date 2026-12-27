@@ -405,7 +405,8 @@ def build_site_sqlite(
                         cc_pub_cities[cc].add(cs)
                 if cc:
                     cc_pub_counts[cc] += 1
-            elif state == "hold":
+            elif state == "hold" or (state in ("review", "rejected") and r["baseline_state"] in ("published", "hold")):
+                # every page that ever existed stays in hotels_hold: the site then sends visitors to the city page, not a 404
                 rd = _hotel_row_dict(mconn, r, force_from_tables=force_from_tables)
                 if not rd.get("held_at"):
                     rd["held_at"] = today_str
