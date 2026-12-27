@@ -88,7 +88,7 @@ jobs:
           # Translations block the release, photo checks do not: translations get the free daily quota first.
           if [ "$SCOPE" = "translate" ] || [ "$SCOPE" = "all" ]; then
             echo "[enrich] translate changed/missing quotes (F1-F2, quota_wait rc=0)"
-            python3 -m gfcore.translate --master "$WORK/master.sqlite" --translate --max-minutes "$MAX_MIN" --run-id "$RUN_ID"
+            python3 -m gfcore.translate --master "$WORK/master.sqlite" --hash-check --translate --max-minutes "$MAX_MIN" --run-id "$RUN_ID"
           fi
 
           if [ "$SCOPE" = "photos_vision" ] || [ "$SCOPE" = "all" ]; then
