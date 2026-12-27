@@ -59,8 +59,8 @@ def ensure_table(conn: Any) -> None:
 def pixels_fit(px: dict[str, Any]) -> bool:
     return not (
         px.get("hard_bad")
-        or px["width"] < 600
-        or px["height"] < 360
+        or px["width"] < 500
+        or px["height"] < 330
         or not (0.55 <= px["aspect"] <= 2.8)
         or px.get("gray_entropy", 0) < 3.2
         or px.get("rgb_std", 0) < 12.0

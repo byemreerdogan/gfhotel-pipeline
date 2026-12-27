@@ -423,19 +423,23 @@ def build_site_sqlite(
                 if cc:
                     cc_hold_counts[cc] += 1
 
-        def _insert_places(tbl: str, place_type: str, row_fn: Any) -> None:
+        def _insert_places(tbl: str, place_types: tuple[str, ...], row_fn: Any) -> None:
             cols = meta[tbl][1]
             ins = f'INSERT INTO "{tbl}"({",".join(f"{chr(34)}{c}{chr(34)}" for c in cols)}) VALUES({",".join("?" for _ in cols)})'
-            for p in mconn.execute("SELECT * FROM places WHERE place_type=? ORDER BY key_id", (place_type,)):
-                pd = row_fn(dict(p))
+            seen: set[str] = set()
+            rows = [dict(p) for pt in place_types for p in mconn.execute("SELECT * FROM places WHERE place_type=? ORDER BY key_id", (pt,))]
+            for p in rows:
+                key = str(p["key_id"])
+                pd = row_fn(p) if key not in seen else None
                 if pd is not None:
+                    seen.add(key)
                     oconn.execute(ins, tuple(pd.get(c) for c in cols))
 
         if not any_core_dirty:
-            _insert_places("cities", "city", lambda d: d)
-            _insert_places("cities_hold", "city_hold", lambda d: d)
-            _insert_places("countries", "country", lambda d: d)
-            _insert_places("countries_hold", "country_hold", lambda d: d)
+            _insert_places("cities", ("city",), lambda d: d)
+            _insert_places("cities_hold", ("city_hold",), lambda d: d)
+            _insert_places("countries", ("country",), lambda d: d)
+            _insert_places("countries_hold", ("country_hold",), lambda d: d)
         else:
             def _city_live(d: dict[str, Any]) -> dict[str, Any] | None:
                 c = city_pub_counts.get(str(d.get("slug") or ""), 0)
@@ -446,7 +450,7 @@ def build_site_sqlite(
 
             def _city_hold(d: dict[str, Any]) -> dict[str, Any] | None:
                 c = city_hold_counts.get(str(d.get("slug") or ""), 0)
-                if c <= 0:
+                if c <= 0 or city_pub_counts.get(str(d.get("slug") or ""), 0) > 0:
                     return None
                 d["hotel_count"] = c
                 return d
@@ -463,16 +467,17 @@ def build_site_sqlite(
             def _cc_hold(d: dict[str, Any]) -> dict[str, Any] | None:
                 cc = str(d.get("code") or "")
                 c = cc_hold_counts.get(cc, 0)
-                if c <= 0:
+                if c <= 0 or cc_pub_counts.get(cc, 0) > 0:
                     return None
                 d["hotel_count"] = c
                 d["city_count"] = len(cc_hold_cities.get(cc, set()))
                 return d
 
-            _insert_places("cities", "city", _city_live)
-            _insert_places("cities_hold", "city_hold", _city_hold)
-            _insert_places("countries", "country", _cc_live)
-            _insert_places("countries_hold", "country_hold", _cc_hold)
+            # a town moves between the live and the held table together with its hotels
+            _insert_places("cities", ("city", "city_hold"), _city_live)
+            _insert_places("cities_hold", ("city_hold", "city"), _city_hold)
+            _insert_places("countries", ("country", "country_hold"), _cc_live)
+            _insert_places("countries_hold", ("country_hold", "country"), _cc_hold)
 
         for r in mconn.execute("SELECT old, new FROM aliases WHERE kind='hotel' ORDER BY old"):
             oconn.execute("INSERT INTO hotel_alias(old, new) VALUES(?,?)", (r[0], r[1]))
