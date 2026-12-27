@@ -166,6 +166,15 @@ def _serialize_links(
     return json.dumps(out, ensure_ascii=False, separators=(",", ":"))
 
 
+def site_scope(scope: Any) -> Any:
+    """The site reads `scope` as "breakfast,restaurant"; judge results are stored as a JSON list."""
+    s = str(scope or "")
+    if not s.startswith("["):
+        return scope
+    val = _safe_json_loads(s, [])
+    return ",".join(dict.fromkeys(str(x) for x in val)) if isinstance(val, list) else ""
+
+
 def _hotel_row_dict(
     conn: sqlite3.Connection,
     r: sqlite3.Row,
@@ -198,6 +207,13 @@ def _hotel_row_dict(
     else:
         tc_val = d["raw_tc_json"]
 
+    # A new sentence brings its own context, page and type: the old ones belong to the replaced sentence.
+    ctx, src_url, etype = d["ctx"], d["src_url"], d["etype"]
+    if d["quote"] and d["quote_sha256"] and d["quote_sha256"] != d["raw_quote_sha256"]:
+        ctx, src_url = d["quote"], d["evidence_url"]
+        ev = conn.execute("SELECT ev_type FROM evidence WHERE hotel_id=? AND is_current=1", (d["id"],)).fetchone()
+        etype = str((ev and ev[0]) or "official_statement")
+
     return {
         "id": d["id"],
         "slug": d["slug"],
@@ -211,7 +227,7 @@ def _hotel_row_dict(
         "lon": d["lon"],
         "website": d["website"],
         "badge": d["badge"],
-        "scope": d["scope"],
+        "scope": site_scope(d["scope"]),
         "cc": d["cc"],
         "certification": d["certification"],
         "quote": d["quote"],
@@ -223,9 +239,9 @@ def _hotel_row_dict(
         "has_img": has_img,
         "score": d["score"],
         "rnd": d["rnd"],
-        "ctx": d["ctx"],
-        "src_url": d["src_url"],
-        "etype": d["etype"],
+        "ctx": ctx,
+        "src_url": src_url,
+        "etype": etype,
         "tc": tc_val,
         "links": links_val,
         "kapak": d["kapak"],
