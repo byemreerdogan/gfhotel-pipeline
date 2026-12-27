@@ -13,7 +13,9 @@ from __future__ import annotations
 import argparse
 import collections
 import json
+import math
 import re
+import unicodedata
 import urllib.parse
 from typing import Any
 
@@ -263,6 +265,65 @@ def check_booking_link(
     return "format_ok", "format_ok", None
 
 
+_GENERIC_NAME_TOKENS = frozenset(
+    "hotel hotels the and albergo resort spa inn house guest guesthouse bed breakfast hostel pension b&b "
+    "restaurant ristorante residence apartments suites boutique hostal casa villa gasthof garni bnb".split()
+)
+
+
+def _name_tokens(name: str | None) -> list[str]:
+    s = (name or "").lower().replace("ß", "ss").replace("ø", "o").replace("ł", "l")
+    s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode()
+    return [t for t in re.split(r"[^a-z0-9]+", s) if len(t) >= 2]
+
+
+def _same_property(a: Any, b: Any) -> bool:
+    """Two records of one hotel: next door to each other AND (nearly the same name or the same own website)."""
+    if None in (a["lat"], a["lon"], b["lat"], b["lon"]):
+        return False
+    dy = (a["lat"] - b["lat"]) * 111_000
+    dx = (a["lon"] - b["lon"]) * 111_000 * math.cos(math.radians(a["lat"]))
+    if math.hypot(dx, dy) > 200:
+        return False
+    # the town is not a name: "Hotel Europa - Riva del Garda" and "Hotel Sole - Riva del Garda" are neighbours
+    drop = _GENERIC_NAME_TOKENS | set(_name_tokens(a["city"])) | set(_name_tokens(b["city"]))
+    ta, tb = set(_name_tokens(a["name"])) - drop, set(_name_tokens(b["name"])) - drop
+    if ta and tb and len(ta & tb) / len(ta | tb) >= 0.6:
+        return True
+    da, db = _domain_of(str(a["website"] or "")), _domain_of(str(b["website"] or ""))
+    return bool(da and da == db and str(a["website"]).rstrip("/") == str(b["website"]).rstrip("/"))
+
+
+def resolve_shared_link(canon: tuple[str, str], hotels: list[Any]) -> set[str]:
+    """D11: hotels that may keep a booking link found on several hotels. One link opens one hotel only.
+
+    - Records of the same property keep it together.
+    - A Booking address carries the hotel's name: the single best name match keeps it.
+    - Numeric ids say nothing about the owner: nobody keeps them (a missing button beats a wrong one).
+    """
+    if all(_same_property(hotels[0], h) for h in hotels[1:]):
+        return {str(h["id"]) for h in hotels}
+    if canon[0] != "b":
+        return set()
+    slug = canon[1].split("/")[-1]
+    slug_toks = _name_tokens(slug.replace("-", " "))
+    joined = "".join(slug_toks)
+    scores: list[tuple[float, str]] = []
+    for h in hotels:
+        toks = _name_tokens(h["name"])
+        key = [t for t in toks if t not in _GENERIC_NAME_TOKENS] or toks
+        city = set(_name_tokens(h["city"]))
+        hit = sum((0.5 if t in city else 1.0) for t in key if t in joined)
+        cover = hit / max(1.0, sum((0.5 if t in city else 1.0) for t in key))
+        extra = [t for t in slug_toks if t not in set(toks) | city | _GENERIC_NAME_TOKENS and not t.isdigit()]
+        scores.append((cover - 0.34 * len(extra), str(h["id"])))
+    scores.sort(reverse=True)
+    if scores[0][0] < 0.6 or scores[0][0] - scores[1][0] < 0.3:
+        return set()
+    best = next(h for h in hotels if str(h["id"]) == scores[0][1])
+    return {str(h["id"]) for h in hotels if h is best or _same_property(best, h)}
+
+
 def run_links_checks(master_path: str, *, run_id: str = "") -> dict[str, Any]:
     """Deterministic D1-D10 check on `website` and `links` for all hotels in master.sqlite."""
     conn = connect_master(master_path)
@@ -274,7 +335,7 @@ def run_links_checks(master_path: str, *, run_id: str = "") -> dict[str, Any]:
     try:
         bf = backfill_links_from_raw(conn)
         hotels = conn.execute(
-            "SELECT id, website, country_code, links_flags_json FROM hotels ORDER BY id"
+            "SELECT id, name, city, lat, lon, website, country_code, links_flags_json FROM hotels ORDER BY id"
         ).fetchall()
         links_by_h: dict[str, list[tuple[int, str, str]]] = collections.defaultdict(list)
         for lr in conn.execute("SELECT id, hotel_id, provider, url FROM links ORDER BY id"):
@@ -317,14 +378,20 @@ def run_links_checks(master_path: str, *, run_id: str = "") -> dict[str, Any]:
                     canon_to_hotels[cid].add(hid)
                 link_evals[lid] = [hid, prov, lst, lrsn, cok, cid]
 
-        # Pass 2: Mark BOTH/ALL hotels sharing the same canonical link ID as `review` (D6/D9)
+        # Pass 2 (D6/D11): a link id found on several hotels stays only on its proven owner, hidden elsewhere
         dup_canon = {cid for cid, hs in canon_to_hotels.items() if len(hs) >= 2}
         stats["dup_id_groups"] = len(dup_canon)
+        by_id = {str(h["id"]): h for h in hotels}
+        owners = {cid: resolve_shared_link(cid, [by_id[i] for i in sorted(canon_to_hotels[cid])]) for cid in dup_canon}
         for lid, ev in link_evals.items():
             if ev[2] != "hide" and ev[5] in dup_canon:
-                ev[2] = "review"
-                ev[3] = f"{ev[3]};d6_dup_link_id" if ev[3] else "d6_dup_link_id"
                 stats["dup_id_links"] += 1
+                if ev[0] in owners[ev[5]]:
+                    ev[3] = "d11_shared_link_owner"
+                    stats["dup_id_kept"] += 1
+                else:
+                    ev[2], ev[3] = "hide", "d11_shared_link_wrong_hotel"
+                    stats["dup_id_hidden"] += 1
             conn.execute(
                 "UPDATE links SET status=?, country_ok=?, checked_at=? WHERE id=?",
                 (ev[2], ev[4], now[:10], lid),

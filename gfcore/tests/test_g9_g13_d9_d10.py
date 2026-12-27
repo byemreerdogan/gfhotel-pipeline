@@ -292,12 +292,13 @@ def test_d9_d10_bid_bmis_flags_country_exceptions_and_dup_ids(tmp_path: Path) ->
     # h-005 & h-006: D5 exceptions (GG->GB and SJ->NO) -> format_ok
     conn.execute("UPDATE hotels SET country_code='GG', raw_links_json=?, links_flags_json=NULL WHERE id='h-005'", (json.dumps({"b": "https://www.booking.com/hotel/gb/guernsey.html"}),))
     conn.execute("UPDATE hotels SET country_code='SJ', raw_links_json=?, links_flags_json=NULL WHERE id='h-006'", (json.dumps({"b": "https://www.booking.com/hotel/no/svalbard.html"}),))
-    # h-007 & h-008: duplicate Expedia ID h555 -> BOTH review!
+    # h-007 & h-008: duplicate Expedia ID h555 -> owner unknown, hidden on both (D11)
     conn.execute("UPDATE hotels SET raw_links_json=?, links_flags_json=NULL WHERE id='h-007'", (json.dumps({"e": "h555"}),))
     conn.execute("UPDATE hotels SET raw_links_json=?, links_flags_json=NULL WHERE id='h-008'", (json.dumps({"e": "h555"}),))
     # Inject stray flag row in links to ensure backfill removes it
     conn.execute("DELETE FROM links")
     conn.execute("INSERT INTO links(hotel_id, provider, url, status) VALUES('h-000','hv','1','ok')")
+    conn.execute("UPDATE hotels SET lat=lat+1 WHERE id='h-008'")  # far away: not a second record of h-007
     conn.commit()
     conn.close()
 
@@ -320,8 +321,8 @@ def test_d9_d10_bid_bmis_flags_country_exceptions_and_dup_ids(tmp_path: Path) ->
     assert conn.execute("SELECT status, country_ok FROM links WHERE hotel_id='h-004' AND provider='b'").fetchone()[:] == ("review", 0)
     assert conn.execute("SELECT status, country_ok FROM links WHERE hotel_id='h-005' AND provider='b'").fetchone()[:] == ("format_ok", 1)
     assert conn.execute("SELECT status, country_ok FROM links WHERE hotel_id='h-006' AND provider='b'").fetchone()[:] == ("format_ok", 1)
-    assert conn.execute("SELECT status FROM checks WHERE hotel_id='h-007' AND field='links'").fetchone()["status"] == "review"
-    assert conn.execute("SELECT status FROM checks WHERE hotel_id='h-008' AND field='links'").fetchone()["status"] == "review"
+    assert conn.execute("SELECT status FROM checks WHERE hotel_id='h-007' AND field='links'").fetchone()["status"] == "hide"
+    assert conn.execute("SELECT status FROM checks WHERE hotel_id='h-008' AND field='links'").fetchone()["status"] == "hide"
     conn.close()
 
     assert check_booking_link("b", "https://www.booking.com/hotel/im/isle.html", hotel_country_code="IM")[0] == "format_ok"

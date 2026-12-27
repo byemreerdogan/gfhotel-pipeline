@@ -41,6 +41,8 @@ BAD_PHOTO_URL_RE = re.compile(
     r"(?:staticmap|favicon|sprite|placeholder|tripadvisor|booking\.com|bstatic\.com|expediacdn|maps\.googleapis\.com)",
     re.I,
 )
+# Verdicts already given by the vision model; the zero-cost pass must not undo them.
+KEEP_RULES = ("c_cover_audit", "e_vision", "e_vision_3x3", "e5_own_site", "e5_wikimedia")
 UA = "GFHotelIndexBot/1.0 (https://glutenfreehotelindex.com)"
 
 
@@ -193,7 +195,7 @@ def run_deterministic_photo_checks(master_path: str, *, run_id: str = "") -> dic
                     dup_hidden_here += 1
                     dirty_here = True
                 elif not u or not re.match(r"^https?://", u, re.I) or BAD_PHOTO_URL_RE.search(u):
-                    if cur and cur["status"] in ("ok", "hide", "blocked") and cur["rule_no"] in ("c_cover_audit", "e_vision", "e_vision_3x3"):
+                    if cur and cur["status"] in ("ok", "hide", "blocked") and cur["rule_no"] in KEEP_RULES:
                         if pr["status"] == "hide":
                             dirty_here = True
                             bad_hidden_here += 1
@@ -218,7 +220,7 @@ def run_deterministic_photo_checks(master_path: str, *, run_id: str = "") -> dic
                 conn.execute("UPDATE hotels SET dirty_mask = dirty_mask | ? WHERE id=?", (DIRTY_IMG, hid))
 
             # Preserve existing audited verdict when cover was NOT a banned dup_url
-            if cur and cur["status"] in ("ok", "hide", "blocked") and cur["rule_no"] in ("c_cover_audit", "e_vision", "e_vision_3x3"):
+            if cur and cur["status"] in ("ok", "hide", "blocked") and cur["rule_no"] in KEEP_RULES:
                 if cur["detail"] in ("reordered", "no_good") or dup_hidden_here > 0:
                     conn.execute("UPDATE hotels SET dirty_mask = dirty_mask | ? WHERE id=?", (DIRTY_IMG, hid))
                 if dup_hidden_here > 0 and remaining_unique_non_dup == 0:
@@ -365,7 +367,7 @@ def _download_cover_thumb(url: str, pv_mod: Any, bp_mod: Any) -> dict[str, Any]:
     try:
         r = requests.get(url, headers={"User-Agent": UA}, timeout=15)
         if r.status_code != 200 or not r.content:
-            return {"ok": False}
+            return {"ok": False, "dead": r.status_code in (404, 410)}
         px = pv_mod.inspect_pixels(r.content)
         tb64 = bp_mod._make_thumb_b64(r.content, 384, 76)
         fb64 = bp_mod._make_thumb_b64(r.content, 768, 82)
@@ -377,8 +379,28 @@ def _download_cover_thumb(url: str, pv_mod: Any, bp_mod: Any) -> dict[str, Any]:
             "thumb_b64": tb64,
             "full_b64": fb64,
         }
+    except requests.exceptions.ConnectionError as ex:
+        low = str(ex).lower()
+        return {"ok": False, "dead": "nameresolution" in low or "name or service" in low}
     except Exception:
-        return {"ok": False}
+        return {"ok": False, "dead": False}
+
+
+def _first_alive_cover(it: dict[str, Any], pv_mod: Any, bp_mod: Any) -> dict[str, Any]:
+    """E1: the cover must open. Photos that are gone (404/410/no such host) are reported in `dead`, the next one is tried."""
+    dead: list[int] = []
+    refused = 0
+    for n, (pid, url) in enumerate(it["cands"]):
+        dl = _download_cover_thumb(url, pv_mod, bp_mod)
+        if dl["ok"]:
+            return {**dl, "dead": dead, "at": n}
+        if dl.get("dead"):
+            dead.append(pid)
+        else:
+            refused += 1
+            if refused >= 2:
+                break
+    return {"ok": False, "dead": dead, "at": 0}
 
 
 def run_vision_pending(
@@ -412,6 +434,11 @@ def run_vision_pending(
                     "remaining_pending": ph_rem,
                 }
 
+        # Covers that did not open before the dead/refused difference existed are looked at once more.
+        conn.execute(
+            """UPDATE checks SET status='pending', rule_no='e1_recheck', checked_at=NULL
+               WHERE field='photos' AND status='blocked' AND COALESCE(detail,'')!='host_refuses_bot'"""
+        )
         rows = conn.execute(
             """SELECT h.id, h.name, h.city, h.country_code FROM hotels h
                JOIN checks c ON c.hotel_id=h.id AND c.field='photos'
@@ -478,20 +505,30 @@ def run_vision_pending(
             for s2 in range(start, min(start + 9 * 5, len(ready_items)), 9):
                 if s2 not in ahead:
                     ahead[s2] = [
-                        pool.submit(_download_cover_thumb, it["cands"][0][1], pv_mod, bp_mod) for it in ready_items[s2 : s2 + 9]
+                        pool.submit(_first_alive_cover, it, pv_mod, bp_mod) for it in ready_items[s2 : s2 + 9]
                     ]
             dls = [f.result() for f in ahead.pop(start)]
 
             grid_items: list[dict[str, Any]] = []
             for it, dl in zip(chunk, dls):
-                if not dl["ok"]:
-                    conn.execute(
-                        "INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at) VALUES(?, 'photos', 'blocked', 'e_vision_3x3', 'cover_unreachable', ?)",
-                        (it["id"], _now_iso()),
+                if dl["dead"]:
+                    conn.executemany(
+                        "UPDATE photos SET status='hide', photo_class='dead_url', checked_at=? WHERE id=?",
+                        [(_now_iso(), pid) for pid in dl["dead"]],
                     )
-                    counts["blocked"] += 1
+                    conn.execute("UPDATE hotels SET dirty_mask = dirty_mask | ? WHERE id=?", (DIRTY_IMG, it["id"]))
+                    counts["dead_photos"] += len(dl["dead"])
+                if not dl["ok"]:
+                    alive = [c for c in it["cands"] if c[0] not in dl["dead"]]
+                    st, rule, det = ("blocked", "e_vision_3x3", "host_refuses_bot") if alive else ("hide", "e1_all_dead", "dead")
+                    conn.execute(
+                        "INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at) VALUES(?, 'photos', ?, ?, ?, ?)",
+                        (it["id"], st, rule, det, _now_iso()),
+                    )
+                    counts["blocked" if alive else "all_dead"] += 1
                     continue
-                grid_items.append({**it, **dl})
+                rest = [c for n, c in enumerate(it["cands"]) if n != dl["at"] and c[0] not in dl["dead"]]
+                grid_items.append({**it, **dl, "cands": [it["cands"][dl["at"]], *rest]})
 
             if not grid_items:
                 conn.commit()
@@ -620,7 +657,7 @@ def run_vision_pending(
         rem = int(conn.execute("SELECT COUNT(*) FROM checks WHERE field='photos' AND status='pending'").fetchone()[0])
         return {
             "status": status,
-            "checked": sum(counts.values()),
+            "checked": sum(v for k, v in counts.items() if k != "dead_photos"),
             "vision_calls": vision_calls,
             "counts": dict(counts),
             "remaining_pending": rem,

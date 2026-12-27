@@ -8,11 +8,12 @@ on:
   workflow_dispatch:
     inputs:
       scope:
-        description: "deterministic (zero Gemini quota) | all | photos_vision | translate"
+        description: "deterministic (zero Gemini quota) | all | photos_find | photos_vision | translate"
         type: choice
         options:
           - deterministic
           - all
+          - photos_find
           - photos_vision
           - translate
         default: "all"
@@ -35,7 +36,7 @@ env:
 jobs:
   enrich:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 170
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -89,6 +90,11 @@ jobs:
           if [ "$SCOPE" = "translate" ] || [ "$SCOPE" = "all" ]; then
             echo "[enrich] translate changed/missing quotes (F1-F2, quota_wait rc=0)"
             python3 -m gfcore.translate --master "$WORK/master.sqlite" --hash-check --translate --max-minutes "$MAX_MIN" --run-id "$RUN_ID"
+          fi
+
+          if [ "$SCOPE" = "photos_find" ] || [ "$SCOPE" = "all" ]; then
+            echo "[enrich] find photos for hotels without one (E5)"
+            python3 -m gfcore.photo_find --master "$WORK/master.sqlite" --max-minutes "$MAX_MIN" --run-id "$RUN_ID"
           fi
 
           if [ "$SCOPE" = "photos_vision" ] || [ "$SCOPE" = "all" ]; then
