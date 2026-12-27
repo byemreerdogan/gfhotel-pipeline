@@ -467,14 +467,20 @@ def run_vision_pending(
         conn.commit()
 
         # Process in 3x3 contact sheets (9 hotels per 1 Gemini request!)
+        # Covers of the next sheets are downloaded while the model answers (different hotels = different hosts).
+        pool = concurrent.futures.ThreadPoolExecutor(max_workers=24)
+        ahead: dict[int, list[concurrent.futures.Future[dict[str, Any]]]] = {}
         for start in range(0, len(ready_items), 9):
             if time.monotonic() >= deadline:
                 status = "time_budget"
                 break
             chunk = ready_items[start : start + 9]
-
-            with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
-                dls = list(ex.map(lambda it: _download_cover_thumb(it["cands"][0][1], pv_mod, bp_mod), chunk))
+            for s2 in range(start, min(start + 9 * 5, len(ready_items)), 9):
+                if s2 not in ahead:
+                    ahead[s2] = [
+                        pool.submit(_download_cover_thumb, it["cands"][0][1], pv_mod, bp_mod) for it in ready_items[s2 : s2 + 9]
+                    ]
+            dls = [f.result() for f in ahead.pop(start)]
 
             grid_items: list[dict[str, Any]] = []
             for it, dl in zip(chunk, dls):
@@ -602,6 +608,7 @@ def run_vision_pending(
 
             conn.commit()
 
+        pool.shutdown(wait=False, cancel_futures=True)
         conn.commit()
         if run_id:
             conn.execute(
@@ -629,7 +636,7 @@ def _cli() -> None:
     ap.add_argument("--vision", action="store_true")
     ap.add_argument("--force-vision", action="store_true")
     ap.add_argument("--max-minutes", type=float, default=45.0)
-    ap.add_argument("--max-hotels", type=int, default=900)
+    ap.add_argument("--max-hotels", type=int, default=5000)
     ap.add_argument("--run-id", default="")
     args = ap.parse_args()
     out: dict[str, Any] = {}
