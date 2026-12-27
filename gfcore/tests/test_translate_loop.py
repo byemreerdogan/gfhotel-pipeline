@@ -35,7 +35,7 @@ def _run(tmp_path, monkeypatch, fake, models=("a", "b")):
 
 
 def _full(chunk):
-    return {s: {lang: f"{lang}:{q}" for lang in tr.SITE_LANGS} for s, q in chunk}
+    return {s: {"src": "en"} | {lang: f"{lang}:{q}" for lang in tr.SITE_LANGS} for s, q in chunk}
 
 
 def test_transient_and_cut_off_answers_are_retried(tmp_path, monkeypatch):
@@ -60,3 +60,31 @@ def test_daily_quota_stops_and_half_translations_stay_pending(tmp_path, monkeypa
     (tmp_path / "x").mkdir()
     db, res = _run(tmp_path / "x", monkeypatch, lambda _m, _k, chunk, _l: ({s: {"en": q} for s, q in chunk}, "ok"))
     assert res["status"] == "done" and res["translated"] == 0
+
+
+def test_src_is_needed_and_backfilled_only_when_certain():
+    base = {lang: f"wort{n} " * 9 for n, lang in enumerate(tr.SITE_LANGS)}
+    q = "Per la colazione abbiamo prodotti senza glutine e senza lattosio."
+    assert tr.infer_src(q, base | {"it": q}) == "it"
+    assert tr.infer_src(q, base) == ""
+    assert tr.infer_src(q, base | {"it": q, "en": q}) == ""
+    assert sorted(tr.copied_langs(base | {"it": q, "en": q})) == ["en", "it"]
+    assert not tr._shown_ok(base) and tr._shown_ok(base | {"src": "it"})
+    assert not tr._shown_ok({"src": "it", "it": q, "en": "x", "tr": "x", "de": "x", "fr": "x", "es": "x"})
+
+
+def test_copied_translation_is_asked_again_once(tmp_path, monkeypatch):
+    seen: dict[str, int] = {}
+
+    def fake(_m, _k, chunk, _l):
+        out = _full(chunk)
+        for s, q in chunk:
+            seen[s] = seen.get(s, 0) + 1
+            if seen[s] == 1:
+                out[s]["en"] = out[s]["it"] = f"{q} ma questa frase non e stata tradotta"
+        return out, "ok"
+
+    db, res = _run(tmp_path, monkeypatch, fake)
+    assert res["translated"] == res["pending"] and set(seen.values()) == {2}
+    rows = dict(sqlite3.connect(db).execute("SELECT lang, text FROM translations WHERE quote_sha256='sha0'").fetchall())
+    assert rows["src"] == "en" and rows["en"].startswith("en:")

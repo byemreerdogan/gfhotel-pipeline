@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import difflib
 import json
 import os
 import re
@@ -19,7 +20,7 @@ from typing import Any
 import requests
 
 from gfcore.judge import DAILY_QUOTA_RE, ApiFatalError, _is_daily_quota_text, _probe_models
-from gfcore.master import DIRTY_QT, _now_iso, connect_master, quote_sha256
+from gfcore.master import DIRTY_QT, _now_iso, _safe_json_loads, connect_master, quote_sha256
 
 SITE_LANGS = ("en", "tr", "de", "fr", "es", "it", "nl", "pt", "pl", "ru", "ar", "sv", "ja", "zh")
 COOLDOWN_S = 45.0
@@ -27,24 +28,90 @@ CALL_GAP_S = 4.0
 GEMINI_API = "https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent"
 
 
-def run_translation_hash_check(master_path: str, *, run_id: str = "", min_langs: int = 1) -> dict[str, int]:
+MIN_SITE_LANGS = len(SITE_LANGS) - 1
+
+
+def _norm_cmp(s: str) -> str:
+    return re.sub(r"\W+", " ", s or "").strip().lower()
+
+
+def copied_langs(tmap: dict[str, str]) -> list[str]:
+    """Languages holding the very same long sentence: at least one of them was not translated at all."""
+    groups: dict[str, list[str]] = collections.defaultdict(list)
+    for lang in SITE_LANGS:
+        if len(tmap.get(lang) or "") > 30:
+            groups[_norm_cmp(tmap[lang])].append(lang)
+    best = max(groups.values(), key=len, default=[])
+    return best if len(best) >= 2 else []
+
+
+def infer_src(quote: str, tmap: dict[str, str]) -> str:
+    """Source language = the only language whose text is the quote itself; '' when that is not certain."""
+    nq = _norm_cmp(quote[:600])
+    hits = [
+        lang for lang in SITE_LANGS
+        if tmap.get(lang) and difflib.SequenceMatcher(None, nq, _norm_cmp(tmap[lang]), autojunk=False).ratio() >= 0.9
+    ]
+    return hits[0] if len(hits) == 1 else ""
+
+
+def _shown_ok(tmap: dict[str, str] | None) -> bool:
+    """The site shows a translation only when the source language is known (`src`)."""
+    return bool(tmap and tmap.get("src") and sum(1 for lang in SITE_LANGS if tmap.get(lang)) >= MIN_SITE_LANGS)
+
+
+def backfill_src(conn: Any) -> dict[str, int]:
+    """Older runs stored translations without `src`; fill it where it is certain, the rest is translated again."""
+    stats: collections.Counter[str] = collections.Counter()
+    maps: dict[str, dict[str, str]] = collections.defaultdict(dict)
+    for r in conn.execute("SELECT quote_sha256, lang, text FROM translations WHERE kind='qt'"):
+        maps[str(r[0])][str(r[1])] = str(r[2])
+    quotes = {str(r[0]): str(r[1] or "") for r in conn.execute("SELECT quote_sha256, quote FROM hotels WHERE state='published'")}
+    now = _now_iso()
+    for sha, tmap in maps.items():
+        if tmap.get("src") or sha not in quotes:
+            continue
+        src = "" if copied_langs(tmap) else infer_src(quotes[sha], tmap)
+        if not src:
+            stats["src_unknown"] += 1
+            continue
+        conn.execute(
+            "INSERT OR REPLACE INTO translations(quote_sha256, lang, text, kind, updated_at) VALUES(?, 'src', ?, 'qt', ?)",
+            (sha, src, now),
+        )
+        conn.execute("UPDATE hotels SET dirty_mask = dirty_mask | ? WHERE quote_sha256=?", (DIRTY_QT, sha))
+        stats["src_filled"] += 1
+    return dict(stats)
+
+
+def run_translation_hash_check(master_path: str, *, run_id: str = "", min_langs: int = 1, strict: bool = True) -> dict[str, int]:
     """F1: Mark translations 'ok' whenever quote_sha256 already exists in `translations` (zero API calls)."""
     conn = connect_master(master_path)
     started = _now_iso()
     now = started
     counts: collections.Counter[str] = collections.Counter()
     try:
+        src_stats = backfill_src(conn)
+        shown: dict[tuple[str, str], dict[str, str]] = collections.defaultdict(dict)
+        for r in conn.execute("SELECT quote_sha256, kind, lang, text FROM translations"):
+            shown[(str(r[0]), str(r[1]))][str(r[2])] = str(r[3])
         lang_counts = {
             str(r[0]): int(r[1])
             for r in conn.execute("SELECT quote_sha256, COUNT(DISTINCT lang) FROM translations WHERE kind='qt' GROUP BY quote_sha256")
         }
-        rows = conn.execute("SELECT id, quote, quote_sha256, raw_qt_json FROM hotels ORDER BY id").fetchall()
+        rows = conn.execute("SELECT id, state, quote, quote_sha256, raw_qt_json, raw_tc_json FROM hotels ORDER BY id").fetchall()
         for r in rows:
             hid = str(r["id"])
             q = str(r["quote"] or "").strip()
             qsha = str(r["quote_sha256"] or quote_sha256(q))
             if not q:
                 st, rul, det = "hide", "f1_no_quote", "empty_quote"
+            elif strict and r["state"] == "published":
+                raw_ok = any(_shown_ok(_safe_json_loads(r[k], None)) for k in ("raw_qt_json", "raw_tc_json"))
+                if raw_ok or any(_shown_ok(shown.get((qsha, k))) for k in ("qt", "tc")):
+                    st, rul, det = "ok", "f1_shown", "src+langs"
+                else:
+                    st, rul, det = "pending", "f1_missing", "no_src_or_langs"
             elif lang_counts.get(qsha, 0) >= min_langs:
                 st, rul, det = "ok", "f1_hash_match", f"langs={lang_counts[qsha]}"
             elif r["raw_qt_json"] and r["raw_qt_json"] not in ("", "{}", "null"):
@@ -65,7 +132,7 @@ def run_translation_hash_check(master_path: str, *, run_id: str = "", min_langs:
                 (run_id, started, _now_iso(), len(rows), len(rows), json.dumps(dict(counts))),
             )
         conn.commit()
-        return {"total": len(rows), **dict(counts)}
+        return {"total": len(rows), **dict(counts), **src_stats}
     finally:
         conn.close()
 
@@ -74,7 +141,9 @@ def _call_translate_batch(model: str, api_key: str, quotes: list[tuple[str, str]
     sys_prompt = (
         f"Translate each hotel gluten-free evidence quote faithfully into ALL of these language codes: {','.join(langs)}. "
         "Keep exact factual meaning (do not invent certifications or drop cross-contamination warnings). "
-        "Return JSON array: [{\"id\": \"<id>\", \"t\": {\"en\": \"...\", ...}}]."
+        "Every value must be written in its own language; never copy the source sentence into another language. "
+        "`src` is the ISO 639-1 code of the language the quote itself is mainly written in. "
+        "Return JSON array: [{\"id\": \"<id>\", \"src\": \"de\", \"t\": {\"en\": \"...\", ...}}]."
     )
     ids = {str(n): qsha for n, (qsha, _q) in enumerate(quotes, 1)}  # short ids: models garble 64-char hashes
     user_txt = "\n\n".join(f"id={n}\nquote={q[:600]}" for n, (_s, q) in enumerate(quotes, 1))
@@ -99,6 +168,9 @@ def _call_translate_batch(model: str, api_key: str, quotes: list[tuple[str, str]
                 tmap = obj.get("t") or {}
                 if oid and isinstance(tmap, dict):
                     out[oid] = {str(k): str(v) for k, v in tmap.items() if k in langs and str(v).strip()}
+                    src = str(obj.get("src") or "").strip().lower()[:2]
+                    if re.fullmatch(r"[a-z]{2}", src):
+                        out[oid]["src"] = src
             return out, "ok"
         except Exception as ex:
             return None, f"BAD_JSON:{str(ex)[:60]}"
@@ -199,7 +271,8 @@ def run_translate_pending(
                 continue
             strikes[model] = 0
             # a language can be left out only once; never store a half-translated sentence as done
-            res = {k: v for k, v in res.items() if len(v) >= len(SITE_LANGS) - 1}
+            # copies (same long sentence in two languages) are asked again once, then accepted: menus can be all names
+            res = {k: v for k, v in res.items() if _shown_ok(v) and (tries[k] >= 1 or not copied_langs(v))}
             missing = [c for c in chunk if c[0] not in res]
             for c in missing:
                 tries[c[0]] += 1

@@ -67,7 +67,7 @@ def test_stage5_places_links_assoc_photos_translate(tmp_path: Path) -> None:
     assert conn.execute("SELECT url, width, height FROM photos WHERE hotel_id='h-001' AND url='https://hotel1.it/real-photo.jpg'").fetchone() == ("https://hotel1.it/real-photo.jpg", 1200, 800)
     conn.close()
 
-    tr_res = run_translation_hash_check(str(master_db), run_id="t-tr")
+    tr_res = run_translation_hash_check(str(master_db), run_id="t-tr", strict=False)
     assert tr_res["ok"] == 4 and tr_res["pending"] == 1  # 4 live hotels match quote_sha256; hh-001 lacks qt
 
     conn = sqlite3.connect(str(master_db))
