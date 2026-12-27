@@ -100,3 +100,32 @@ def test_e1_dead_cover_is_skipped(monkeypatch):
     r = ph._first_alive_cover({"cands": [(1, "dead"), (2, "refused")]}, None, None)
     assert not r["ok"] and r["dead"] == [1]
     assert time.monotonic() > 0
+
+
+def test_e5_stops_cleanly_when_the_quota_ends(tmp_path: Path, monkeypatch):
+    from gfcore.master import import_live_d1
+    from gfcore.tests.test_stage5_modules import _make_synthetic_live_d1
+
+    live_db, man = _make_synthetic_live_d1(tmp_path, num_it_hotels=8)
+    db = str(tmp_path / "m.sqlite")
+    import_live_d1(db, str(live_db), str(man))
+    c = sqlite3.connect(db)
+    c.execute("DELETE FROM photos")
+    c.commit()
+    bp, cc = pf._pipe_mod("b_photos"), pf._pipe_mod("c_cover_audit")
+    monkeypatch.setattr(cc, "_probe_gemini_models_strict", lambda _k: (["m"], "ok"))
+    monkeypatch.setattr(bp, "_wikidata_lodging_match", lambda _h: [])
+    monkeypatch.setattr(pf, "site_candidates", lambda h, *_a: ([(f"https://x/{h['id']}.jpg", "https://x/")], "ok"))
+    monkeypatch.setattr(bp, "_download_img_polite", lambda u, **_k: {"err": "", "raw": _jpg(abs(hash(u)) % 9999), "url": u})
+
+    class Client:
+        def __init__(self, *_a, **_k):
+            pass
+
+        def call_json(self, *_a, **_k):
+            raise cc.DailyQuotaError("none left")
+
+    monkeypatch.setattr(pf, "VisionPoolClient", Client)
+    res = pf.run_photo_find(db, api_key="x", max_minutes=1)
+    assert res["status"] == "quota_wait"
+    assert c.execute("SELECT count(*) FROM photo_search").fetchone()[0] == 0  # nothing is marked as searched

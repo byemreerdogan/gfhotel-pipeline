@@ -291,20 +291,30 @@ def run_photo_find(
 
         todo = [h for h in found if found[h]] + [h for h in found if not found[h] and reason[h] != "not_reached"]
         counts["not_reached"] = sum(1 for h in found if reason[h] == "not_reached" and not found[h])
-        ex2 = concurrent.futures.ThreadPoolExecutor(max_workers=6)
-        for fut in concurrent.futures.as_completed([ex2.submit(decide, h) for h in todo]):
+        print(json.dumps({"crawl_minutes": round((time.monotonic() - t0) / 60, 1), "with_candidates": sum(1 for v in found.values() if v),
+                          "crawl": dict(collections.Counter(reason.values()))}), flush=True)
+        # A small window of running hotels (never `as_completed` over cancelled futures: it waits for them for ever).
+        ex2 = concurrent.futures.ThreadPoolExecutor(max_workers=8)
+        window: collections.deque[concurrent.futures.Future[Any]] = collections.deque()
+        queue = collections.deque(todo)
+        while queue or window:
+            while queue and len(window) < 16 and status == "done":
+                window.append(ex2.submit(decide, queue.popleft()))
+            if not window:
+                break
             try:
-                hid, good, rule, result = fut.result()
-            except concurrent.futures.CancelledError:
-                continue
+                hid, good, rule, result = window.popleft().result()
             except (TimeoutError, cc.DailyQuotaError) as ex:
                 if status == "done":
                     status = "time_budget" if isinstance(ex, TimeoutError) else "quota_wait"
-                    ex2.shutdown(wait=False, cancel_futures=True)
                 continue
             if good:
                 save_photos(conn, hid, good, rule)
             settle(hid, result)
+            done_n = sum(v for k, v in counts.items() if k.startswith(("found_", "none_")))
+            if done_n % 100 == 0:
+                print(json.dumps({"settled": done_n, "minutes": round((time.monotonic() - t0) / 60, 1)}), flush=True)
+        ex2.shutdown(wait=True)
         if run_id:
             conn.execute(
                 """INSERT OR REPLACE INTO runs(run_id, job, started_at, finished_at, expected, processed, status, summary_json)
