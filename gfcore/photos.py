@@ -27,6 +27,7 @@ import json
 import os
 import re
 import sys
+import threading
 import time
 from typing import Any
 
@@ -293,7 +294,7 @@ class VisionPoolClient:
         models: list[str],
         cc_mod: Any,
         *,
-        call_gap: float = 2.2,
+        call_gap: float = 4.3,
         cooldown_schedule: tuple[float, ...] = (120.0, 300.0, 600.0),
         clock: Any = time.monotonic,
         sleep_fn: Any = time.sleep,
@@ -308,17 +309,24 @@ class VisionPoolClient:
         self.cooldown_schedule = cooldown_schedule
         self.clock = clock
         self.sleep_fn = sleep_fn
-        self._last = 0.0
+        self._next_slot: dict[str, float] = {}
+        self._bad_json = 0
+        self._lock = threading.Lock()
 
     def _pick(self) -> tuple[str | None, float | None]:
-        eligible = [m for m in self.models if m not in self.dead]
-        if not eligible:
-            return None, None
-        now = self.clock()
-        ready = [m for m in eligible if self.cooldown_until.get(m, 0.0) <= now]
-        if ready:
-            return ready[0], 0.0
-        return None, min(max(0.0, self.cooldown_until.get(m, 0.0) - now) for m in eligible)
+        """Reserve the earliest free slot of any live model: (model, wait) / (None, wait) / (None, None)."""
+        with self._lock:
+            eligible = [m for m in self.models if m not in self.dead]
+            if not eligible:
+                return None, None
+            now = self.clock()
+            ready = [m for m in eligible if self.cooldown_until.get(m, 0.0) <= now]
+            if not ready:
+                return None, min(max(0.0, self.cooldown_until.get(m, 0.0) - now) for m in eligible)
+            model = min(ready, key=lambda m: max(now, self._next_slot.get(m, 0.0)))
+            slot = max(now, self._next_slot.get(model, 0.0))
+            self._next_slot[model] = slot + self.call_gap
+            return model, slot - now
 
     def call_json(
         self,
@@ -328,6 +336,7 @@ class VisionPoolClient:
         *,
         deadline: float | None = None,
     ) -> tuple[Any, str]:
+        bad_here = 0
         while True:
             model, wait_s = self._pick()
             if model is None:
@@ -339,11 +348,11 @@ class VisionPoolClient:
                     self.sleep_fn(wait_s)
                 continue
 
-            gap = self.call_gap - (self.clock() - self._last)
-            if gap > 0:
-                self.sleep_fn(gap)
+            if wait_s:
+                self.sleep_fn(wait_s)
+            if deadline is not None and self.clock() >= deadline:
+                raise TimeoutError("Vision deadline")
             res, st = self.cc_mod._gemini_call_strict(model, self.api_key, sys_txt, user_parts, schema)
-            self._last = self.clock()
             if st == "ok" and isinstance(res, (list, dict)) and res:
                 self.strikes[model] = 0
                 self.cooldown_until.pop(model, None)
@@ -359,6 +368,14 @@ class VisionPoolClient:
                 self.strikes[model] = k
                 delay = self.cooldown_schedule[min(k - 1, len(self.cooldown_schedule) - 1)]
                 self.cooldown_until[model] = self.clock() + delay
+                continue
+            if st.startswith("BAD_JSON") or st == "ok":  # one garbled answer must not throw away the whole run
+                self._bad_json += 1
+                bad_here += 1
+                if self._bad_json > 60:
+                    raise self.cc_mod.ApiFatalError(f"Vision keeps answering garbage: {model}:{st}")
+                if bad_here >= 3:
+                    return [], model
                 continue
             raise self.cc_mod.ApiFatalError(f"Vision failure: {model}:{st}")
 
@@ -401,6 +418,122 @@ def _first_alive_cover(it: dict[str, Any], pv_mod: Any, bp_mod: Any) -> dict[str
             if refused >= 2:
                 break
     return {"ok": False, "dead": dead, "at": 0}
+
+
+def _judge_covers(
+    grid_items: list[dict[str, Any]], client: Any, pv_mod: Any, bp_mod: Any, cc_mod: Any, deadline: float
+) -> tuple[list[tuple[str, tuple[Any, ...]]], collections.Counter[str], int, str]:
+    """One 3x3 sheet (runs in a worker thread): returns DB writes, counts, number of calls and a stop reason."""
+    ops: list[tuple[str, tuple[Any, ...]]] = []
+    cnt: collections.Counter[str] = collections.Counter()
+    calls = 0
+    try:
+        grid_bytes = bp_mod._build_grid_3x3(grid_items)
+        b64 = base64.b64encode(grid_bytes).decode("ascii")
+        lines = [f"[{j+1}] hotel={it['name']} ({it['city']}, {it['country_code']})" for j, it in enumerate(grid_items)]
+        parts = [
+            {"text": f"Audit cells 1 to {len(grid_items)} strictly:\n" + "\n".join(lines)},
+            {"inlineData": {"mimeType": "image/jpeg", "data": b64}},
+        ]
+        res, _ = client.call_json(bp_mod.B4_SYS_PROMPT, parts, bp_mod.B4_VISION_SCHEMA, deadline=deadline)
+        calls += 1
+        if not isinstance(res, list) or not res:  # unreadable answer: these hotels stay pending for the next run
+            return ops, cnt, calls, ""
+        by_cell = {int(r.get("cell", 0)): r for r in res if isinstance(r, dict)}
+
+        for j, it in enumerate(grid_items):
+            hid = it["id"]
+            cov_pid, _cov_url = it["cands"][0]
+            vr1 = by_cell.get(j + 1) or {}
+            p1_v = str(vr1.get("verdict") or "unsure")
+            p1_cat = str(vr1.get("category") or "irrelevant")
+
+            if p1_v == "keep" and p1_cat in bp_mod.GOOD_VISION_CATS and not it["hard_bad"] and it["w"] >= 200:
+                ops.append((
+                    "UPDATE photos SET status='ok', width=?, height=?, photo_class=?, cover_rank=0, checked_at=? WHERE id=?",
+                    (it["w"], it["h"], p1_cat, _now_iso(), cov_pid),
+                ))
+                ops.append((
+                    "INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at) VALUES(?, 'photos', 'ok', 'e_vision_3x3', ?, ?)",
+                    (hid, p1_cat, _now_iso()),
+                ))
+                cnt["ok"] += 1
+                continue
+
+            # Pass 2: single-image confirmation ONLY for suspicious covers (G13)
+            p2_parts = [
+                {"text": f"Audit this single cover photo for hotel={it['name']} ({it['city']}, {it['country_code']})."},
+                {"inlineData": {"mimeType": "image/jpeg", "data": it["full_b64"]}},
+            ]
+            vr2, _ = client.call_json(cc_mod.C_SINGLE_SYS_PROMPT, p2_parts, cc_mod.C_SINGLE_SCHEMA, deadline=deadline)
+            calls += 1
+            p2_v = str(vr2.get("verdict") or "unsure") if isinstance(vr2, dict) else "unsure"
+            p2_cat = str(vr2.get("category") or "irrelevant") if isinstance(vr2, dict) else "irrelevant"
+
+            if p2_v == "keep" and p2_cat in bp_mod.GOOD_VISION_CATS and not it["hard_bad"] and it["w"] >= 200:
+                ops.append((
+                    "UPDATE photos SET status='ok', width=?, height=?, photo_class=?, cover_rank=0, checked_at=? WHERE id=?",
+                    (it["w"], it["h"], p2_cat, _now_iso(), cov_pid),
+                ))
+                ops.append((
+                    "INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at) VALUES(?, 'photos', 'ok', 'e_vision_3x3', ?, ?)",
+                    (hid, f"kept_p2:{p2_cat}", _now_iso()),
+                ))
+                cnt["ok"] += 1
+                continue
+
+            # Both failed -> hide bad cover (DIRTY_IMG) and check up to 4 non-dup fallbacks
+            ops.append((
+                "UPDATE photos SET status='hide', width=?, height=?, photo_class=?, checked_at=? WHERE id=?",
+                (it["w"], it["h"], p2_cat, _now_iso(), cov_pid),
+            ))
+            ops.append(("UPDATE hotels SET dirty_mask = dirty_mask | ? WHERE id=?", (DIRTY_IMG, hid)))
+
+            promoted = False
+            for fb_pid, fb_url in it["cands"][1:5]:
+                fdl = _download_cover_thumb(fb_url, pv_mod, bp_mod)
+                if not fdl["ok"] or fdl["hard_bad"] or fdl["w"] < 200:
+                    ops.append((
+                        "UPDATE photos SET status='hide', photo_class='pixel_bad', checked_at=? WHERE id=?",
+                        (_now_iso(), fb_pid),
+                    ))
+                    continue
+                f_parts = [
+                    {"text": f"Audit this alternative photo for hotel={it['name']} ({it['city']}, {it['country_code']})."},
+                    {"inlineData": {"mimeType": "image/jpeg", "data": fdl["full_b64"]}},
+                ]
+                fvr, _ = client.call_json(cc_mod.C_SINGLE_SYS_PROMPT, f_parts, cc_mod.C_SINGLE_SCHEMA, deadline=deadline)
+                calls += 1
+                fv = str(fvr.get("verdict") or "unsure") if isinstance(fvr, dict) else "unsure"
+                fc = str(fvr.get("category") or "irrelevant") if isinstance(fvr, dict) else "irrelevant"
+                if fv == "keep" and fc in bp_mod.GOOD_VISION_CATS:
+                    ops.append((
+                        "UPDATE photos SET status='ok', width=?, height=?, photo_class=?, cover_rank=0, checked_at=? WHERE id=?",
+                        (fdl["w"], fdl["h"], fc, _now_iso(), fb_pid),
+                    ))
+                    ops.append((
+                        "INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at) VALUES(?, 'photos', 'ok', 'e_vision_3x3', ?, ?)",
+                        (hid, f"reordered:{fc}", _now_iso()),
+                    ))
+                    cnt["reordered"] += 1
+                    promoted = True
+                    break
+                ops.append((
+                    "UPDATE photos SET status='hide', width=?, height=?, photo_class=?, checked_at=? WHERE id=?",
+                    (fdl["w"], fdl["h"], fc, _now_iso(), fb_pid),
+                ))
+
+            if not promoted:
+                ops.append((
+                    "INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at) VALUES(?, 'photos', 'hide', 'e_vision_no_good', ?, ?)",
+                    (hid, f"bad:{p2_cat}", _now_iso()),
+                ))
+                cnt["hide"] += 1
+    except TimeoutError:
+        return ops, cnt, calls, "time_budget"
+    except cc_mod.DailyQuotaError:
+        return ops, cnt, calls, "quota_wait"
+    return ops, cnt, calls, ""
 
 
 def run_vision_pending(
@@ -497,12 +630,26 @@ def run_vision_pending(
         # Covers of the next sheets are downloaded while the model answers (different hotels = different hosts).
         pool = concurrent.futures.ThreadPoolExecutor(max_workers=24)
         ahead: dict[int, list[concurrent.futures.Future[dict[str, Any]]]] = {}
+        judges = concurrent.futures.ThreadPoolExecutor(max_workers=6)
+        running: collections.deque[concurrent.futures.Future[Any]] = collections.deque()
+        status_stop = ""
+
+        def collect(fut: concurrent.futures.Future[Any]) -> str:
+            nonlocal vision_calls
+            ops, cnt, calls, stop = fut.result()
+            for sql, params in ops:
+                conn.execute(sql, params)
+            conn.commit()
+            counts.update(cnt)
+            vision_calls += calls
+            return str(stop)
+
         for start in range(0, len(ready_items), 9):
             if time.monotonic() >= deadline:
                 status = "time_budget"
                 break
             chunk = ready_items[start : start + 9]
-            for s2 in range(start, min(start + 9 * 5, len(ready_items)), 9):
+            for s2 in range(start, min(start + 9 * 8, len(ready_items)), 9):
                 if s2 not in ahead:
                     ahead[s2] = [
                         pool.submit(_first_alive_cover, it, pv_mod, bp_mod) for it in ready_items[s2 : s2 + 9]
@@ -530,121 +677,18 @@ def run_vision_pending(
                 rest = [c for n, c in enumerate(it["cands"]) if n != dl["at"] and c[0] not in dl["dead"]]
                 grid_items.append({**it, **dl, "cands": [it["cands"][dl["at"]], *rest]})
 
-            if not grid_items:
-                conn.commit()
-                continue
-
-            try:
-                grid_bytes = bp_mod._build_grid_3x3(grid_items)
-                b64 = base64.b64encode(grid_bytes).decode("ascii")
-                lines = [f"[{j+1}] hotel={it['name']} ({it['city']}, {it['country_code']})" for j, it in enumerate(grid_items)]
-                parts = [
-                    {"text": f"Audit cells 1 to {len(grid_items)} strictly:\n" + "\n".join(lines)},
-                    {"inlineData": {"mimeType": "image/jpeg", "data": b64}},
-                ]
-                res, _ = client.call_json(bp_mod.B4_SYS_PROMPT, parts, bp_mod.B4_VISION_SCHEMA, deadline=deadline)
-                vision_calls += 1
-                if not isinstance(res, list):
-                    raise cc_mod.ApiFatalError(f"Expected list from 3x3 grid, got {type(res).__name__}")
-                by_cell = {int(r.get("cell", 0)): r for r in res if isinstance(r, dict)}
-
-                for j, it in enumerate(grid_items):
-                    hid = it["id"]
-                    cov_pid, _cov_url = it["cands"][0]
-                    vr1 = by_cell.get(j + 1) or {}
-                    p1_v = str(vr1.get("verdict") or "unsure")
-                    p1_cat = str(vr1.get("category") or "irrelevant")
-
-                    if p1_v == "keep" and p1_cat in bp_mod.GOOD_VISION_CATS and not it["hard_bad"] and it["w"] >= 200:
-                        conn.execute(
-                            "UPDATE photos SET status='ok', width=?, height=?, photo_class=?, cover_rank=0, checked_at=? WHERE id=?",
-                            (it["w"], it["h"], p1_cat, _now_iso(), cov_pid),
-                        )
-                        conn.execute(
-                            "INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at) VALUES(?, 'photos', 'ok', 'e_vision_3x3', ?, ?)",
-                            (hid, p1_cat, _now_iso()),
-                        )
-                        counts["ok"] += 1
-                        continue
-
-                    # Pass 2: single-image confirmation ONLY for suspicious covers (G13)
-                    p2_parts = [
-                        {"text": f"Audit this single cover photo for hotel={it['name']} ({it['city']}, {it['country_code']})."},
-                        {"inlineData": {"mimeType": "image/jpeg", "data": it["full_b64"]}},
-                    ]
-                    vr2, _ = client.call_json(cc_mod.C_SINGLE_SYS_PROMPT, p2_parts, cc_mod.C_SINGLE_SCHEMA, deadline=deadline)
-                    vision_calls += 1
-                    p2_v = str(vr2.get("verdict") or "unsure") if isinstance(vr2, dict) else "unsure"
-                    p2_cat = str(vr2.get("category") or "irrelevant") if isinstance(vr2, dict) else "irrelevant"
-
-                    if p2_v == "keep" and p2_cat in bp_mod.GOOD_VISION_CATS and not it["hard_bad"] and it["w"] >= 200:
-                        conn.execute(
-                            "UPDATE photos SET status='ok', width=?, height=?, photo_class=?, cover_rank=0, checked_at=? WHERE id=?",
-                            (it["w"], it["h"], p2_cat, _now_iso(), cov_pid),
-                        )
-                        conn.execute(
-                            "INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at) VALUES(?, 'photos', 'ok', 'e_vision_3x3', ?, ?)",
-                            (hid, f"kept_p2:{p2_cat}", _now_iso()),
-                        )
-                        counts["ok"] += 1
-                        continue
-
-                    # Both failed -> hide bad cover (DIRTY_IMG) and check up to 4 non-dup fallbacks
-                    conn.execute(
-                        "UPDATE photos SET status='hide', width=?, height=?, photo_class=?, checked_at=? WHERE id=?",
-                        (it["w"], it["h"], p2_cat, _now_iso(), cov_pid),
-                    )
-                    conn.execute("UPDATE hotels SET dirty_mask = dirty_mask | ? WHERE id=?", (DIRTY_IMG, hid))
-
-                    promoted = False
-                    for fb_pid, fb_url in it["cands"][1:5]:
-                        fdl = _download_cover_thumb(fb_url, pv_mod, bp_mod)
-                        if not fdl["ok"] or fdl["hard_bad"] or fdl["w"] < 200:
-                            conn.execute(
-                                "UPDATE photos SET status='hide', photo_class='pixel_bad', checked_at=? WHERE id=?",
-                                (_now_iso(), fb_pid),
-                            )
-                            continue
-                        f_parts = [
-                            {"text": f"Audit this alternative photo for hotel={it['name']} ({it['city']}, {it['country_code']})."},
-                            {"inlineData": {"mimeType": "image/jpeg", "data": fdl["full_b64"]}},
-                        ]
-                        fvr, _ = client.call_json(cc_mod.C_SINGLE_SYS_PROMPT, f_parts, cc_mod.C_SINGLE_SCHEMA, deadline=deadline)
-                        vision_calls += 1
-                        fv = str(fvr.get("verdict") or "unsure") if isinstance(fvr, dict) else "unsure"
-                        fc = str(fvr.get("category") or "irrelevant") if isinstance(fvr, dict) else "irrelevant"
-                        if fv == "keep" and fc in bp_mod.GOOD_VISION_CATS:
-                            conn.execute(
-                                "UPDATE photos SET status='ok', width=?, height=?, photo_class=?, cover_rank=0, checked_at=? WHERE id=?",
-                                (fdl["w"], fdl["h"], fc, _now_iso(), fb_pid),
-                            )
-                            conn.execute(
-                                "INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at) VALUES(?, 'photos', 'ok', 'e_vision_3x3', ?, ?)",
-                                (hid, f"reordered:{fc}", _now_iso()),
-                            )
-                            counts["reordered"] += 1
-                            promoted = True
-                            break
-                        conn.execute(
-                            "UPDATE photos SET status='hide', width=?, height=?, photo_class=?, checked_at=? WHERE id=?",
-                            (fdl["w"], fdl["h"], fc, _now_iso(), fb_pid),
-                        )
-
-                    if not promoted:
-                        conn.execute(
-                            "INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at) VALUES(?, 'photos', 'hide', 'e_vision_no_good', ?, ?)",
-                            (hid, f"bad:{p2_cat}", _now_iso()),
-                        )
-                        counts["hide"] += 1
-            except TimeoutError:
-                status = "time_budget"
-                break
-            except cc_mod.DailyQuotaError:
-                status = "quota_wait"
-                break
-
             conn.commit()
-
+            if grid_items:
+                running.append(judges.submit(_judge_covers, grid_items, client, pv_mod, bp_mod, cc_mod, deadline))
+            while len(running) >= 6 and not status_stop:
+                status_stop = collect(running.popleft())
+            if status_stop:
+                break
+        while running:
+            status_stop = collect(running.popleft()) or status_stop
+        if status_stop:
+            status = status_stop
+        judges.shutdown(wait=True)
         pool.shutdown(wait=False, cancel_futures=True)
         conn.commit()
         if run_id:

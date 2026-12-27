@@ -20,6 +20,7 @@ import importlib
 import json
 import os
 import sys
+import threading
 import time
 from typing import Any
 
@@ -265,41 +266,45 @@ def run_photo_find(
             counts[result] += 1
             conn.commit()
 
-        todo = [h for h in found if found[h]] + [h for h in found if not found[h]]
-        for hid in todo:
-            if reason[hid] == "not_reached":
-                counts["not_reached"] += 1
-                continue
+        wiki_lock = threading.Lock()
+
+        def decide(hid: str) -> tuple[str, list[dict[str, Any]], str, str]:
+            """Runs in a worker thread: (hotel, accepted photos, rule, result). Stops by raising."""
             t = by_id[hid]
-            try:
-                good = judge_sheet(t, found[hid], client, bp, deadline) if found[hid] else []
-                if good:
-                    save_photos(conn, hid, good, "e5_own_site")
-                    settle(hid, "found_own_site")
-                    continue
-                if time.monotonic() >= deadline:
-                    raise TimeoutError
-                wiki = []
-                for w in bp._wikidata_lodging_match({**t, "official_website": t["website"]}):
+            good = judge_sheet(t, found[hid], client, bp, deadline) if found[hid] else []
+            if good:
+                return hid, good, "e5_own_site", "found_own_site"
+            if time.monotonic() >= deadline:
+                raise TimeoutError
+            wiki: list[dict[str, Any]] = []
+            for w in bp._wikidata_lodging_match({**t, "official_website": t["website"]}):
+                with wiki_lock:  # one Commons file for one hotel
                     if w["url"] in used_urls:
                         continue
-                    imgs = fetch_images([(w["url"], w["source_page"])], banned[hid], bp)
-                    for im in imgs:
-                        im["license"] = f"{w['license']} | {w['author']}"[:200]
-                    wiki += imgs
-                good = judge_sheet(t, wiki, client, bp, deadline) if wiki else []
-                if good:
-                    save_photos(conn, hid, good, "e5_wikimedia")
-                    used_urls.update(p["url"] for p in good)
-                    settle(hid, "found_wikimedia")
-                else:
-                    settle(hid, f"none_{reason[hid] if not found[hid] else 'rejected'}")
-            except TimeoutError:
-                status = "time_budget"
-                break
-            except cc.DailyQuotaError:
-                status = "quota_wait"
-                break
+                    used_urls.add(w["url"])
+                for im in fetch_images([(w["url"], w["source_page"])], banned[hid], bp):
+                    wiki.append({**im, "license": f"{w['license']} | {w['author']}"[:200]})
+            good = judge_sheet(t, wiki, client, bp, deadline) if wiki else []
+            if good:
+                return hid, good, "e5_wikimedia", "found_wikimedia"
+            return hid, [], "", f"none_{'rejected' if found[hid] else reason[hid]}"
+
+        todo = [h for h in found if found[h]] + [h for h in found if not found[h] and reason[h] != "not_reached"]
+        counts["not_reached"] = sum(1 for h in found if reason[h] == "not_reached" and not found[h])
+        ex2 = concurrent.futures.ThreadPoolExecutor(max_workers=6)
+        for fut in concurrent.futures.as_completed([ex2.submit(decide, h) for h in todo]):
+            try:
+                hid, good, rule, result = fut.result()
+            except concurrent.futures.CancelledError:
+                continue
+            except (TimeoutError, cc.DailyQuotaError) as ex:
+                if status == "done":
+                    status = "time_budget" if isinstance(ex, TimeoutError) else "quota_wait"
+                    ex2.shutdown(wait=False, cancel_futures=True)
+                continue
+            if good:
+                save_photos(conn, hid, good, rule)
+            settle(hid, result)
         if run_id:
             conn.execute(
                 """INSERT OR REPLACE INTO runs(run_id, job, started_at, finished_at, expected, processed, status, summary_json)
