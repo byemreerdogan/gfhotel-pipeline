@@ -227,7 +227,7 @@ def _hotel_row_dict(
         "lon": d["lon"],
         "website": d["website"],
         "badge": d["badge"],
-        "scope": site_scope(d["scope"]),
+        "scope": site_scope(d["scope"]) if dirty & DIRTY_CORE else d["scope"],
         "cc": d["cc"],
         "certification": d["certification"],
         "quote": d["quote"],
