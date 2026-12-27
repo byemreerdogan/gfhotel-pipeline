@@ -1,6 +1,6 @@
 # Master Database Status (Numeric Only)
 
-- Updated: `2026-12-27T08:39:09Z`
+- Updated: `2026-12-27T09:01:04Z`
 - Total hotels: **14587** | Fully checked: **6099** | Any pending/retry: **8488**
 - Stage 5 core pending/retry (excl. photos): **0** | Live open reviews (excl. photos): **940** | Photos pending (separate): **8488**
 - Live drops: **1026** / **13239** checked (**7.75%**) of 13239 baseline live
@@ -94,6 +94,8 @@
 ## Recent Runs
 | Run | Job | Expected | Processed | Live Drop | Status |
 |---|---|---:|---:|---:|---|
+| `enrich-52082737670-tr` | `translate_pending` | 712 | 712 | - | `done` |
+| `enrich-52082737670-hash` | `translate_hash_check` | 14587 | 14587 | - | `done` |
 | `enrich-52029402870-vis` | `photos_vision` | 900 | 900 | - | `done` |
 | `enrich-52029402870-tr` | `translate_pending` | 487 | 487 | - | `done` |
 | `enrich-52029402870-hash` | `translate_hash_check` | 14587 | 14587 | - | `done` |
@@ -102,5 +104,3 @@
 | `enrich-52029402870-links` | `enrich_links` | 14587 | 14587 | - | `done` |
 | `enrich-52029402870-places` | `enrich_places` | 14587 | 14587 | - | `done` |
 | `enrich-51919254578-tr` | `translate_pending` | 2836 | 2349 | - | `time_budget` |
-| `enrich-51917229662-tr` | `translate_pending` | 2920 | 84 | - | `quota_wait` |
-| `manual-hash-51916378017-hash` | `translate_hash_check` | 14587 | 14587 | - | `done` |

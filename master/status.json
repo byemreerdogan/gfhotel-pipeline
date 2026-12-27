@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-27T08:39:09Z",
+  "generated_at": "2026-12-27T09:01:04Z",
   "total_hotels": 14587,
   "by_state": {
     "hold": 1730,
@@ -499,6 +499,24 @@
   "links_total": 38355,
   "recent_runs": [
     {
+      "run_id": "enrich-52082737670-tr",
+      "job": "translate_pending",
+      "started_at": "2026-12-27T08:41:17Z",
+      "finished_at": "2026-12-27T09:01:04Z",
+      "expected": 712,
+      "processed": 712,
+      "status": "done"
+    },
+    {
+      "run_id": "enrich-52082737670-hash",
+      "job": "translate_hash_check",
+      "started_at": "2026-12-27T08:40:23Z",
+      "finished_at": "2026-12-27T08:41:17Z",
+      "expected": 14587,
+      "processed": 14587,
+      "status": "done"
+    },
+    {
       "run_id": "enrich-52029402870-vis",
       "job": "photos_vision",
       "started_at": "2026-12-27T00:31:44Z",
@@ -569,24 +587,6 @@
       "expected": 2836,
       "processed": 2349,
       "status": "time_budget"
-    },
-    {
-      "run_id": "enrich-51917229662-tr",
-      "job": "translate_pending",
-      "started_at": "2026-12-26T07:45:01Z",
-      "finished_at": "2026-12-26T07:49:00Z",
-      "expected": 2920,
-      "processed": 84,
-      "status": "quota_wait"
-    },
-    {
-      "run_id": "manual-hash-51916378017-hash",
-      "job": "translate_hash_check",
-      "started_at": "2026-12-26T07:43:06Z",
-      "finished_at": "2026-12-26T07:43:07Z",
-      "expected": 14587,
-      "processed": 14587,
-      "status": "done"
     }
   ]
 }
