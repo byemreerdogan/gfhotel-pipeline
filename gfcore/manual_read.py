@@ -70,7 +70,7 @@ def run(master_path: str, packets_zst: str, verdicts: list[dict[str, Any]], *, r
     recs: list[dict[str, Any]] = []
     for r in rows:
         v = want.get(str(r["id"]))
-        if not v or v["verdict"] == "quote" or (r["state"] in ("published", "hold") and not v.get("force")):
+        if not v or v["verdict"] in ("quote", "lift") or (r["state"] in ("published", "hold") and not v.get("force")):
             continue
         if v["verdict"] == "hold":
             recs.append({"id": r["id"], "decision": "hold", "by": "manual_read", "reject_codes": ["manual_read"],
@@ -111,6 +111,29 @@ def swap_quotes(master_path: str, packets_zst: str, verdicts: list[dict[str, Any
                 stats["swapped"] += 1
             else:
                 stats["refused"] += 1
+        conn.commit()
+    finally:
+        conn.close()
+    return dict(stats)
+
+
+def lift_rescan_holds(master_path: str, verdicts: list[dict[str, Any]]) -> dict[str, int]:
+    """{"verdict": "lift"}: an old hold saying "only a guest review, re-check in the next scan" ends once the scan has
+    published the hotel on its own statement. Only Claude's own notes can be lifted, never the user's decisions."""
+    stats: collections.Counter[str] = collections.Counter()
+    conn = connect_master(master_path)
+    try:
+        for v in verdicts:
+            if v["verdict"] != "lift":
+                continue
+            cur = conn.execute(
+                """UPDATE decisions SET liftable=1
+                   WHERE hotel_id=? AND actor='claude' AND LOWER(decision)='hold'
+                     AND (reason LIKE 'guest_review%' OR reason LIKE 'member_recommendation%')
+                     AND EXISTS (SELECT 1 FROM hotels h WHERE h.id=hotel_id AND h.state='published')""",
+                (str(v["id"]),),
+            )
+            stats["lifted" if cur.rowcount else "refused"] += 1
         conn.commit()
     finally:
         conn.close()
@@ -159,6 +182,7 @@ def _cli() -> None:
         verdicts = [json.loads(x) for x in f if x.strip()]
     print(json.dumps(run(a.master, a.packets_zst, verdicts, run_id=a.run_id, apply=not a.dry_run)), flush=True)
     if not a.dry_run:
+        print(json.dumps({"lift": lift_rescan_holds(a.master, verdicts)}), flush=True)
         print(json.dumps({"quotes": swap_quotes(a.master, a.packets_zst, verdicts)}), flush=True)
         print(json.dumps({"tidy": tidy_pending(a.master, a.packets_zst)}), flush=True)
 

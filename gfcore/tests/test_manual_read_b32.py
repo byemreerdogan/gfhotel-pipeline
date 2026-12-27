@@ -70,3 +70,18 @@ def test_manual_read_publish_hold_and_guard(tmp_path: Path, monkeypatch):
 def test_pt_not_suitable_for_celiacs():
     assert NOT_SUITABLE_CELIAC_RE.search("Não somos um estabelecimento apto à celíacos.")
     assert not NOT_SUITABLE_CELIAC_RE.search("Somos um estabelecimento apto para celíacos.")
+
+
+def test_lift_only_own_rescan_notes(tmp_path: Path):
+    from gfcore.master import import_live_d1
+    from gfcore.tests.test_stage5_modules import _make_synthetic_live_d1
+
+    live_db, man = _make_synthetic_live_d1(tmp_path, num_it_hotels=4)
+    db = str(tmp_path / "m.sqlite")
+    import_live_d1(db, str(live_db), str(man))
+    c = sqlite3.connect(db)
+    for hid, actor, reason in (("h-001", "claude", "guest_review_only: x"), ("h-002", "emre", "guest_review_only: x"), ("h-003", "claude", "beer")):
+        c.execute("INSERT OR REPLACE INTO decisions(hotel_id, field, decision, reason, actor, decided_at) VALUES(?,'state','hold',?,?,'t')", (hid, reason, actor))
+    c.commit()
+    assert mr.lift_rescan_holds(db, [{"id": f"h-00{n}", "verdict": "lift"} for n in (1, 2, 3)]) == {"lifted": 1, "refused": 2}
+    assert dict(c.execute("SELECT hotel_id, liftable FROM decisions WHERE hotel_id IN ('h-001','h-002','h-003')")) == {"h-001": 1, "h-002": 0, "h-003": 0}
