@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-27T09:01:04Z",
+  "generated_at": "2026-12-27T11:52:46Z",
   "total_hotels": 14587,
   "by_state": {
     "hold": 1730,
@@ -57,21 +57,21 @@
       "review": 489
     },
     "photos": {
-      "blocked": 86,
-      "hide": 2065,
-      "ok": 3948,
-      "pending": 8488
+      "blocked": 134,
+      "hide": 2150,
+      "ok": 5471,
+      "pending": 6832
     },
     "translations": {
       "hide": 136,
       "ok": 14451
     }
   },
-  "pending_any_hotels": 8488,
-  "fully_checked_hotels": 6099,
+  "pending_any_hotels": 6832,
+  "fully_checked_hotels": 7755,
   "stage5_core_pending_hotels": 0,
   "live_open_reviews": 940,
-  "photos_pending_hotels": 8488,
+  "photos_pending_hotels": 6832,
   "live_drops": {
     "live_total": 13239,
     "live_checked": 13239,
@@ -499,6 +499,15 @@
   "links_total": 38355,
   "recent_runs": [
     {
+      "run_id": "enrich-52092737194-vis",
+      "job": "photos_vision",
+      "started_at": "2026-12-27T10:09:37Z",
+      "finished_at": "2026-12-27T11:52:46Z",
+      "expected": 5000,
+      "processed": 1656,
+      "status": "time_budget"
+    },
+    {
       "run_id": "enrich-52082737670-tr",
       "job": "translate_pending",
       "started_at": "2026-12-27T08:41:17Z",
@@ -578,15 +587,6 @@
       "expected": 14587,
       "processed": 14587,
       "status": "done"
-    },
-    {
-      "run_id": "enrich-51919254578-tr",
-      "job": "translate_pending",
-      "started_at": "2026-12-26T08:05:22Z",
-      "finished_at": "2026-12-26T09:40:27Z",
-      "expected": 2836,
-      "processed": 2349,
-      "status": "time_budget"
     }
   ]
 }
