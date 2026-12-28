@@ -1437,7 +1437,8 @@ def merge_judge_results(
             else:
                 if is_base_live and dec != "published":
                     live_dropped += 1
-                old_qsha = str(hrow["raw_quote_sha256"] or hrow["quote_sha256"] or "")
+                # The sentence shown now decides, not the first imported one: a hotel may return to its original sentence.
+                old_qsha = str(hrow["quote_sha256"] or hrow["raw_quote_sha256"] or "")
                 q_changed = bool(new_q and new_qsha and new_qsha != old_qsha)
                 clear_hold = bool(lift_allowed and dec == "published")
                 if q_changed:

@@ -33,6 +33,18 @@ def test_new_packet_brings_a_hotel_back_and_lock_holds(tmp_path: Path, monkeypat
     assert dict(c.execute("SELECT id, state FROM hotels WHERE id IN ('h-001','h-002','h-003')")) == {"h-001": "published", "h-002": "hold", "h-003": "published"}
 
 
+def test_original_sentence_can_come_back(tmp_path: Path, monkeypatch):
+    db = _db(tmp_path)
+    c = sqlite3.connect(db)
+    first = c.execute("SELECT quote FROM hotels WHERE id='h-001'").fetchone()[0]
+    other = "We also bake gluten-free cakes every morning."
+    c.execute("UPDATE hotels SET quote=?, quote_sha256=?, raw_quote_sha256=? WHERE id='h-001'", (other, mr.quote_sha256(other), mr.quote_sha256(Q)))
+    c.commit()
+    monkeypatch.setattr(mr, "_load_packets_zst", lambda _x: {})
+    mr.run(db, "", [{"id": "h-001", "verdict": "published", "force": True, "quote": Q, "packet": {"page_url": "https://h.example/faq", "paragraph": Q}}])
+    assert first and c.execute("SELECT state, quote FROM hotels WHERE id='h-001'").fetchone() == ("published", Q)
+
+
 def test_assoc_page_read_by_eye(tmp_path: Path):
     db = _db(tmp_path)
     c = sqlite3.connect(db)
