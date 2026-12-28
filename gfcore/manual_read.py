@@ -7,8 +7,10 @@ Already published hotels are touched only on request: {"verdict": "hold", "force
 {"verdict": "published", "force": true, "quote": "..."} brings back a held one (locked decisions never move),
 {"verdict": "quote", "quote": "..."} swaps the shown sentence for another one that is verbatim on a stored page.
 A verdict may carry "packet": the page text of a newer reading (gfcore.scan_shard or gfcore.evidence_render); it is
-checked like a stored one. "unlock": true opens a hold that Claude itself had locked, never one of the user's.
+checked like a stored one. "unlock": true opens a decision that Claude itself had locked, never one of the user's.
 {"verdict": "assoc", "assoc_url", "quote"} publishes a hotel whose coeliac association page a reader matched by eye.
+One line {"finalize": true, "reasons": {id: text}} closes the list: every hotel that is still not published becomes
+"rejected" for good (locked, no daily scan or judge touches it again). The row stays, so its old page can redirect.
 """
 from __future__ import annotations
 
@@ -80,10 +82,51 @@ def unlock_own_holds(master_path: str, verdicts: list[dict[str, Any]]) -> dict[s
             if v.get("unlock"):
                 cur = conn.execute(
                     """DELETE FROM decisions WHERE hotel_id=? AND field IN ('state','evidence')
-                       AND LOWER(decision)='hold' AND actor LIKE '%claude%'""",
+                       AND LOWER(decision) IN ('hold','rejected','published') AND actor LIKE '%claude%'""",
                     (str(v["id"]),),
                 )
                 stats["unlocked" if cur.rowcount else "refused"] += 1
+        conn.commit()
+    finally:
+        conn.close()
+    return dict(stats)
+
+
+def finalize_rest(master_path: str, verdicts: list[dict[str, Any]]) -> dict[str, int]:
+    """Nobody stays in waiting: hold / review / candidate rows, and published rows under a hard hold lock, are rejected."""
+    order = next((v for v in verdicts if v.get("finalize")), None)
+    if not order:
+        return {}
+    reasons = order.get("reasons") or {}
+    stats: collections.Counter[str] = collections.Counter()
+    conn = connect_master(master_path)
+    try:
+        now = _now_iso()
+        locked = {str(r[0]) for r in conn.execute(
+            """SELECT hotel_id FROM decisions WHERE field IN ('state','evidence') AND COALESCE(liftable,0)=0
+               AND LOWER(decision) IN ('hold','rejected')"""
+        )}
+        rows = conn.execute("SELECT id, state, hold_reason, held_at FROM hotels ORDER BY id").fetchall()
+        for r in rows:
+            hid = str(r["id"])
+            if r["state"] == "published" and hid not in locked:
+                stats["published"] += 1
+                continue
+            why = str(reasons.get(hid) or r["hold_reason"] or "no_own_gluten_free_offer")
+            conn.execute(
+                "UPDATE hotels SET state='rejected', hold_reason=?, held_at=COALESCE(held_at, ?), dirty_mask=dirty_mask|?, updated_at=? WHERE id=?",
+                (why, now[:10], DIRTY_CORE, now, hid),
+            )
+            conn.execute("UPDATE checks SET status='hide', checked_at=? WHERE hotel_id=? AND field='evidence'", (now, hid))
+            if hid not in locked:
+                conn.execute(
+                    """INSERT INTO decisions(hotel_id, field, decision, actor, reason, decided_at, liftable)
+                       VALUES(?, 'evidence', 'rejected', 'claude', ?, ?, 0)
+                       ON CONFLICT(hotel_id, field) DO UPDATE SET decision='rejected', actor='claude', reason=excluded.reason,
+                                                                 decided_at=excluded.decided_at, liftable=0""",
+                    (hid, f"final_list: {why}", now),
+                )
+            stats["rejected"] += 1
         conn.commit()
     finally:
         conn.close()
@@ -101,7 +144,8 @@ def publish_assoc(master_path: str, verdicts: list[dict[str, Any]], run_id: str 
             row = conn.execute(
                 """SELECT h.quote, h.raw_assoc_json, h.state FROM hotels h
                    WHERE h.id=? AND h.badge IN ('association','certified')
-                     AND NOT EXISTS (SELECT 1 FROM decisions d WHERE d.hotel_id=h.id AND d.field IN ('state','evidence'))""",
+                     AND NOT EXISTS (SELECT 1 FROM decisions d WHERE d.hotel_id=h.id AND d.field IN ('state','evidence')
+                                      AND LOWER(d.decision) NOT IN ('strip_images','clear_website','set_city','set_cc'))""",
                 (hid,),
             ).fetchone()
             listed = {str(a.get("url") or "") for a in _safe_json_loads(row["raw_assoc_json"], []) if isinstance(a, dict)} if row else set()
@@ -157,6 +201,7 @@ def run(master_path: str, packets_zst: str, verdicts: list[dict[str, Any]], *, r
                FROM hotels h LEFT JOIN adjudications a ON a.hotel_id=h.id
                JOIN evidence e ON e.hotel_id=h.id AND e.is_current=1
                LEFT JOIN decisions d ON d.hotel_id=h.id AND d.field IN ('state','evidence')
+                    AND LOWER(d.decision) NOT IN ('strip_images','clear_website','set_city','set_cc')
                WHERE h.state IN ('review','rejected','hold','published') AND d.id IS NULL"""
         )]
     finally:
@@ -275,7 +320,8 @@ def _cli() -> None:
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
     with open(a.inp, encoding="utf-8") as f:
-        verdicts = [json.loads(x) for x in f if x.strip()]
+        lines = [json.loads(x) for x in f if x.strip()]
+    orders, verdicts = [v for v in lines if v.get("finalize")], [v for v in lines if not v.get("finalize")]
     if not a.dry_run:
         print(json.dumps({"unlock": unlock_own_holds(a.master, verdicts)}), flush=True)
     print(json.dumps(run(a.master, a.packets_zst, verdicts, run_id=a.run_id, apply=not a.dry_run)), flush=True)
@@ -283,6 +329,7 @@ def _cli() -> None:
         print(json.dumps({"assoc": publish_assoc(a.master, verdicts, a.run_id)}), flush=True)
         print(json.dumps({"lift": lift_rescan_holds(a.master, verdicts)}), flush=True)
         print(json.dumps({"quotes": swap_quotes(a.master, a.packets_zst, verdicts)}), flush=True)
+        print(json.dumps({"final": finalize_rest(a.master, orders)}), flush=True)
         print(json.dumps({"tidy": tidy_pending(a.master, a.packets_zst)}), flush=True)
 
 

@@ -57,3 +57,36 @@ def test_assoc_page_read_by_eye(tmp_path: Path):
     assert mr.publish_assoc(db, v) == {"published": 1, "refused": 1}
     assert c.execute("SELECT state, quote, evidence_url, assoc_verified FROM hotels WHERE id='h-001'").fetchone() == ("published", "Opciones y menú sin gluten", url, 1)
     assert c.execute("SELECT state FROM hotels WHERE id='h-002'").fetchone()[0] == "hold"
+
+
+def test_final_list_leaves_nobody_waiting(tmp_path: Path):
+    """Every hotel is published or rejected; the daily scan and judge do not pick the rejected ones up again."""
+    from gfcore.master import export_scan_shards
+
+    db = _db(tmp_path)
+    c = sqlite3.connect(db)
+    c.execute("UPDATE hotels SET state='review' WHERE id='h-002'")
+    c.execute("UPDATE checks SET status='retry' WHERE field='evidence' AND hotel_id='h-002'")
+    c.execute("INSERT INTO decisions(hotel_id, field, decision, reason, actor, decided_at) VALUES('h-000','state','hold','guest_review_only','claude','t')")
+    c.execute("INSERT INTO decisions(hotel_id, field, decision, reason, actor, decided_at, liftable) VALUES('h-003','state','hold','x','claude','t',1)")
+    c.commit()
+    total = c.execute("SELECT COUNT(*) FROM hotels").fetchone()[0]
+    assert mr.finalize_rest(db, []) == {}
+    res = mr.finalize_rest(db, [{"finalize": True, "reasons": {"h-001": "site_closed"}}])
+    assert dict(c.execute("SELECT state, COUNT(*) FROM hotels GROUP BY 1")) == res and sum(res.values()) == total and set(res) <= {"published", "rejected"}
+    assert res["rejected"] >= 4 and c.execute("SELECT hold_reason FROM hotels WHERE id='h-001'").fetchone()[0] == "site_closed"
+    assert not c.execute("SELECT 1 FROM checks k JOIN hotels h ON h.id=k.hotel_id WHERE h.state='rejected' AND k.field='evidence' AND k.status IN ('pending','retry')").fetchone()
+    export_scan_shards(db, str(tmp_path / "s"), shards=1, mode="retry")
+    assert "h-00" not in (tmp_path / "s" / "shard_00.jsonl").read_text()
+    assert mr.finalize_rest(db, [{"finalize": True}]) == res  # running it twice changes nothing
+
+
+def test_photo_or_website_note_is_not_a_lock(tmp_path: Path, monkeypatch):
+    db = _db(tmp_path)
+    c = sqlite3.connect(db)
+    c.execute("INSERT INTO decisions(hotel_id, field, decision, reason, actor, decided_at) VALUES('h-001','state','strip_images','x','gemini_audit','t')")
+    c.commit()
+    monkeypatch.setattr(mr, "_load_packets_zst", lambda _x: {})
+    mr.run(db, "", [{"id": "h-001", "verdict": "published", "force": True, "quote": Q, "packet": {"page_url": "https://h.example/faq", "paragraph": Q}}])
+    assert c.execute("SELECT state FROM hotels WHERE id='h-001'").fetchone()[0] == "published"
+    assert c.execute("SELECT decision FROM decisions WHERE hotel_id='h-001'").fetchone()[0] == "strip_images"

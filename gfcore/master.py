@@ -1022,6 +1022,10 @@ def import_live_d1(
         dst.close()
 
 
+# written in the "state" field by the audit, but they say nothing about publishing: they must not lock a hotel
+NOT_A_STATE_LOCK = ("strip_images", "clear_website", "set_city", "set_cc")
+
+
 def _has_human_decision(conn: sqlite3.Connection, hotel_id: str, field: str) -> sqlite3.Row | None:
     return conn.execute(
         "SELECT decision, reason, actor, decided_at, COALESCE(liftable, 0) AS liftable FROM decisions WHERE hotel_id=? AND field=?",
@@ -1363,6 +1367,8 @@ def merge_judge_results(
             # G3 + G16: Check human decision lock on state/evidence BEFORE mutating hotels.state
             human_state = _has_human_decision(conn, hid, "state")
             human_ev = _has_human_decision(conn, hid, "evidence")
+            if human_state and str(human_state["decision"] or "").lower() in NOT_A_STATE_LOCK:
+                human_state = None
             lock_row = human_state or human_ev
             locked_block = False
             lift_allowed = False
