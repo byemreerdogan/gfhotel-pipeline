@@ -9,6 +9,9 @@ on:
         required: true
       max_pages:
         default: "40"
+      render:
+        description: "yes = render only the given evidence pages with a browser (gfcore.evidence_render)"
+        default: "no"
 permissions:
   contents: write
 concurrency:
@@ -39,6 +42,7 @@ jobs:
           INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}"
           ASSET: "${{ inputs.asset }}"
           MAX_PAGES: "${{ inputs.max_pages }}"
+          RENDER: "${{ inputs.render }}"
           SHARD: "${{ matrix.shard }}"
         run: |
           set -euo pipefail
@@ -52,12 +56,18 @@ jobs:
           printf '%s\n' "$INPUT_AGE_KEY" > "$WORK/in.key"
           age -d -i "$WORK/in.key" "$WORK/in.age" | gunzip | awk -v s="$SHARD" 'NR%6==s' > "$WORK/in.jsonl"
           rm -f "$WORK/in.key"
-          python3 -m gfcore.scan_shard --in "$WORK/in.jsonl" --out "$WORK/out.jsonl.zst" --summary "$WORK/sum.json" \
-            --concurrency 12 --max-pages "$MAX_PAGES" --max-pdfs 8 --allow-spa
-          cat "$WORK/sum.json"
+          if [ "$RENDER" = "yes" ]; then
+            OUT="render_out_${SHARD}"
+            python3 -m gfcore.evidence_render --in "$WORK/in.jsonl" --out "$WORK/out.jsonl.zst"
+          else
+            OUT="recheck_out_${SHARD}"
+            python3 -m gfcore.scan_shard --in "$WORK/in.jsonl" --out "$WORK/out.jsonl.zst" --summary "$WORK/sum.json" \
+              --concurrency 12 --max-pages "$MAX_PAGES" --max-pdfs 8 --allow-spa
+            cat "$WORK/sum.json"
+          fi
           age -r "$AGE_RECIPIENT" -r "$INPUT_RECIPIENT" -o "$WORK/o.age" "$WORK/out.jsonl.zst"
           git clone -q --depth 1 -b data "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" /tmp/dd
-          cp "$WORK/o.age" "/tmp/dd/master/recheck_out_${SHARD}.jsonl.zst.age"
+          cp "$WORK/o.age" "/tmp/dd/master/${OUT}.jsonl.zst.age"
           cd /tmp/dd
           git config user.name "gf-bot" && git config user.email "gf-bot@users.noreply.github.com"
           git add -A master && git commit -qm "recheck shard $SHARD (encrypted)"
