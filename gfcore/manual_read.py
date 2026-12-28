@@ -6,6 +6,9 @@ the page must not say "not suitable for coeliacs". Otherwise the hotel stays as 
 Already published hotels are touched only on request: {"verdict": "hold", "force": true} takes a wrong one down,
 {"verdict": "published", "force": true, "quote": "..."} brings back a held one (locked decisions never move),
 {"verdict": "quote", "quote": "..."} swaps the shown sentence for another one that is verbatim on a stored page.
+A verdict may carry "packet": the page text of a newer reading (gfcore.scan_shard or gfcore.evidence_render); it is
+checked like a stored one. "unlock": true opens a hold that Claude itself had locked, never one of the user's.
+{"verdict": "assoc", "assoc_url", "quote"} publishes a hotel whose coeliac association page a reader matched by eye.
 """
 from __future__ import annotations
 
@@ -51,6 +54,86 @@ def build_record(row: dict[str, Any], pkt_rec: dict[str, Any], note: str, quote:
     }, "published"
 
 
+def _with_new_packets(packs: dict[str, dict[str, Any]], verdicts: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Put the page text that came with a verdict in front of the stored packets of that hotel."""
+    for v in verdicts:
+        if v.get("packet"):
+            old = packs.get(str(v["id"])) or {}
+            packs[str(v["id"])] = {**old, "fetch_status": old.get("fetch_status") or "read_ok", "packets": [v["packet"], *(old.get("packets") or [])]}
+    return packs
+
+
+def unlock_own_holds(master_path: str, verdicts: list[dict[str, Any]]) -> dict[str, int]:
+    """{"unlock": true}: remove the lock of a hold that Claude set (actor contains 'claude'); the user's stay."""
+    stats: collections.Counter[str] = collections.Counter()
+    conn = connect_master(master_path)
+    try:
+        for v in verdicts:
+            if v.get("unlock"):
+                cur = conn.execute(
+                    """DELETE FROM decisions WHERE hotel_id=? AND field IN ('state','evidence')
+                       AND LOWER(decision)='hold' AND actor LIKE '%claude%'""",
+                    (str(v["id"]),),
+                )
+                stats["unlocked" if cur.rowcount else "refused"] += 1
+        conn.commit()
+    finally:
+        conn.close()
+    return dict(stats)
+
+
+def publish_assoc(master_path: str, verdicts: list[dict[str, Any]], run_id: str = "") -> dict[str, int]:
+    """B13 by eye: the association page (its url is already stored for the hotel) names this hotel at this address."""
+    stats: collections.Counter[str] = collections.Counter()
+    conn = connect_master(master_path)
+    try:
+        now = _now_iso()
+        for v in (x for x in verdicts if x["verdict"] == "assoc"):
+            hid, url, quote = str(v["id"]), str(v.get("assoc_url") or ""), _norm_ws(str(v.get("quote") or ""))
+            row = conn.execute(
+                """SELECT h.quote, h.raw_assoc_json, h.state FROM hotels h
+                   WHERE h.id=? AND h.badge IN ('association','certified')
+                     AND NOT EXISTS (SELECT 1 FROM decisions d WHERE d.hotel_id=h.id AND d.field IN ('state','evidence'))""",
+                (hid,),
+            ).fetchone()
+            listed = {str(a.get("url") or "") for a in _safe_json_loads(row["raw_assoc_json"], []) if isinstance(a, dict)} if row else set()
+            if not row or not url or url not in listed or (quote and not KW.search(quote)):
+                stats["refused"] += 1
+                continue
+            match = {"method": "read_by_eye", "name_match": True, "city_match": True, "source_url": url,
+                     "same_domain": False, "same_address": False, "distance_m": None}
+            conn.execute(
+                """UPDATE hotels SET state='published', hold_reason=NULL, held_at=NULL, assoc_verified=1, assoc_match_json=?,
+                          evidence_url=?, checked=?, dirty_mask=dirty_mask|?, updated_at=? WHERE id=?""",
+                (json.dumps(match), url, now[:10], DIRTY_CORE, now, hid),
+            )
+            conn.execute("UPDATE evidence SET is_current=0 WHERE hotel_id=? AND is_current=1", (hid,))
+            conn.execute(
+                """INSERT INTO evidence(hotel_id, page_url, quote, quote_sha256, decision, rule_flags_json, reject_codes_json,
+                                        decision_by, checked_at, is_current) VALUES(?,?,?,?,'published','[]','[]','manual_read',?,1)""",
+                (hid, url, quote, quote_sha256(quote) if quote else "", now[:10]),
+            )
+            if quote != _norm_ws(str(row["quote"] or "")):
+                _set_quote(conn, hid, quote, now)
+                if quote:
+                    conn.execute(
+                        """INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at)
+                           VALUES(?, 'translations', 'pending', 'f1_quote_changed', 'quote_sha256 changed', ?)""",
+                        (hid, now),
+                    )
+            for field in ("evidence", "identity"):
+                conn.execute(
+                    """INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at)
+                       VALUES(?, ?, 'ok', 'manual_read', 'assoc_page_read', ?)""",
+                    (hid, field, now),
+                )
+            stats["published"] += 1
+        conn.commit()
+    finally:
+        conn.close()
+    return dict(stats)
+
+
 def run(master_path: str, packets_zst: str, verdicts: list[dict[str, Any]], *, run_id: str = "", apply: bool = True) -> dict[str, Any]:
     want = {str(v["id"]): v for v in verdicts}
     conn = connect_master(master_path)
@@ -65,12 +148,12 @@ def run(master_path: str, packets_zst: str, verdicts: list[dict[str, Any]], *, r
         )]
     finally:
         conn.close()
-    packs = _load_packets_zst(packets_zst)
+    packs = _with_new_packets(_load_packets_zst(packets_zst), verdicts)
     stats: collections.Counter[str] = collections.Counter()
     recs: list[dict[str, Any]] = []
     for r in rows:
         v = want.get(str(r["id"]))
-        if not v or v["verdict"] in ("quote", "lift") or (r["state"] in ("published", "hold") and not v.get("force")):
+        if not v or v["verdict"] in ("quote", "lift", "assoc") or (r["state"] in ("published", "hold") and not v.get("force")):
             continue
         if v["verdict"] == "hold":
             recs.append({"id": r["id"], "decision": "hold", "by": "manual_read", "reject_codes": ["manual_read"],
@@ -180,8 +263,11 @@ def _cli() -> None:
     a = ap.parse_args()
     with open(a.inp, encoding="utf-8") as f:
         verdicts = [json.loads(x) for x in f if x.strip()]
+    if not a.dry_run:
+        print(json.dumps({"unlock": unlock_own_holds(a.master, verdicts)}), flush=True)
     print(json.dumps(run(a.master, a.packets_zst, verdicts, run_id=a.run_id, apply=not a.dry_run)), flush=True)
     if not a.dry_run:
+        print(json.dumps({"assoc": publish_assoc(a.master, verdicts, a.run_id)}), flush=True)
         print(json.dumps({"lift": lift_rescan_holds(a.master, verdicts)}), flush=True)
         print(json.dumps({"quotes": swap_quotes(a.master, a.packets_zst, verdicts)}), flush=True)
         print(json.dumps({"tidy": tidy_pending(a.master, a.packets_zst)}), flush=True)
