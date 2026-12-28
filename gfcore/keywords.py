@@ -9,7 +9,10 @@ import re
 
 # Multilingual gluten-free / celiac matching regex (40+ languages).
 KW = re.compile(
-    r"(gluten[\s\-‐‑‒–]?free|glutenfree|glutenfrei|senza\s+glutine|sin\s+gluten|sense\s+gluten|sans\s+gluten|"
+    # pairs share one ending ("gluten- und laktosefrei", "gluten & lactose free", "glutén- és laktózmentes")
+    r"(gl[uü]t[eé]n\s?[\-‐‑‒–]?\s?(?:und|oder|bzw\.?|and|or|en|of|och|eller|og|és|vagy|&|/|,|\+)\s?(?:[^\W\d_]+[\-‐‑‒–]?\s?(?:[&/,+]|und|and|en|och|og|és)?\s?){1,3}?(?:frei|free|vrij|fri|mentes)|"
+    r"gluten\s?[\-‐‑‒–]\s?free|libres\s+de\s+gluten|bez\s+glutenu|(?:uden|uten|utan|zonder)\s+gluten|priv[oiae]\s+di\s+glutine|glütensiz|"
+    r"gluten[\s\-‐‑‒–]?free|glutenfree|glutenfrei|senza\s+glutine|sin\s+gluten|sense\s+gluten|sans\s+gluten|"
     r"sem\s+gl[uú]ten|glutensiz|glutenvrij|glutenfri|gluteeniton|bez\s+lepku|bezglutenow|без\s+глютена|"
     r"c[o]?eliac|celiac[io]|celiach|cel[ií]ac[oa]s?|z[öo]liak|coeliaki|keliak|çölyak|\bAIC\b|spiga\s+barrata|"
     r"libre\s+de\s+gluten|sin\s+t\.?a\.?c\.?c|ohne\s+gluten|isento\s+de\s+gl[uú]ten|sen\s+glute|glutenik\s+gabe|"

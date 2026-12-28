@@ -27,7 +27,7 @@ def test_new_packet_brings_a_hotel_back_and_lock_holds(tmp_path: Path, monkeypat
         c.execute("INSERT INTO decisions(hotel_id, field, decision, reason, actor, decided_at) VALUES(?,'evidence','hold','x',?,'t')", (hid, actor))
     c.commit()
     monkeypatch.setattr(mr, "_load_packets_zst", lambda _x: {})
-    v = [{"id": f"h-00{n}", "verdict": "published", "force": True, "unlock": n > 1, "quote": Q, "packet": _p(Q).to_dict()} for n in (1, 2, 3)]
+    v = [{"id": f"h-00{n}", "verdict": "published", "force": True, "unlock": n > 1, "quote": Q, "packet": {"page_url": "https://h.example/faq", "paragraph": Q}} for n in (1, 2, 3)]
     assert mr.unlock_own_holds(db, v) == {"unlocked": 1, "refused": 1}
     mr.run(db, "", v)
     assert dict(c.execute("SELECT id, state FROM hotels WHERE id IN ('h-001','h-002','h-003')")) == {"h-001": "published", "h-002": "hold", "h-003": "published"}

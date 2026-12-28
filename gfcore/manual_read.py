@@ -25,6 +25,9 @@ from gfcore.master import DIRTY_CORE, DIRTY_QT, DIRTY_TC, _now_iso, _safe_json_l
 from gfcore.rules import KW, _norm_ws, is_complete_quote, quote_is_messy, tidy_quote, verify_verbatim_quote
 
 
+ASSOC_LINE = "ACSG lists this property in its gluten-free establishments directory (association listing)."
+
+
 def build_record(row: dict[str, Any], pkt_rec: dict[str, Any], note: str, quote: str = "") -> tuple[dict[str, Any] | None, str]:
     raw, used_prior = packets_or_prior(
         pkt_rec, str(row.get("decision_by") or ""), row.get("prior_quote") or "", row.get("prior_url") or "", row.get("name") or ""
@@ -42,6 +45,8 @@ def build_record(row: dict[str, Any], pkt_rec: dict[str, Any], note: str, quote:
         return None, "not_suitable"
     if not (g["quote_verbatim"] and g["quote_has_kw"]):
         return None, "quote_not_on_page"
+    if quote:  # the sentence a reader chose is shown as it is, without the neighbouring menu text that grounding adds
+        g["quote"] = _norm_ws(quote)
     ev = _pick_evidence_packet(pkts, g["quote"])
     return {
         "id": row["id"], "decision": "published", "by": "manual_read", "reject_codes": [], "flags": [], "reason": note,
@@ -59,7 +64,10 @@ def _with_new_packets(packs: dict[str, dict[str, Any]], verdicts: list[dict[str,
     for v in verdicts:
         if v.get("packet"):
             old = packs.get(str(v["id"])) or {}
-            packs[str(v["id"])] = {**old, "fetch_status": old.get("fetch_status") or "read_ok", "packets": [v["packet"], *(old.get("packets") or [])]}
+            q = str(v["packet"].get("quote") or v.get("quote") or "")
+            empty = {k: "" for k in ("page_title", "lang", "zone", "heading_path", "prev_paragraph", "next_paragraph", "faq_question", "faq_answer", "menu_section")}
+            new = {**empty, "strength": 0.0, "is_negated": False, "is_pdf": False, **v["packet"], "quote": q, "quote_sha256": quote_sha256(q)}
+            packs[str(v["id"])] = {**old, "fetch_status": old.get("fetch_status") or "read_ok", "packets": [new, *(old.get("packets") or [])]}
     return packs
 
 
@@ -113,14 +121,19 @@ def publish_assoc(master_path: str, verdicts: list[dict[str, Any]], run_id: str 
                                         decision_by, checked_at, is_current) VALUES(?,?,?,?,'published','[]','[]','manual_read',?,1)""",
                 (hid, url, quote, quote_sha256(quote) if quote else "", now[:10]),
             )
-            if quote != _norm_ws(str(row["quote"] or "")):
+            if quote and quote != _norm_ws(str(row["quote"] or "")):
                 _set_quote(conn, hid, quote, now)
-                if quote:
-                    conn.execute(
-                        """INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at)
-                           VALUES(?, 'translations', 'pending', 'f1_quote_changed', 'quote_sha256 changed', ?)""",
-                        (hid, now),
-                    )
+                conn.execute(
+                    """INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at)
+                       VALUES(?, 'translations', 'pending', 'f1_quote_changed', 'quote_sha256 changed', ?)""",
+                    (hid, now),
+                )
+            elif not quote:  # listed without a sentence: show the usual association line (already translated on other hotels)
+                tc = conn.execute("SELECT raw_tc_json FROM hotels WHERE ctx=? AND LENGTH(raw_tc_json)>2 LIMIT 1", (ASSOC_LINE,)).fetchone()
+                conn.execute(
+                    """UPDATE hotels SET quote='', quote_sha256='', raw_qt_json='', ctx=?, src_url=?, raw_tc_json=? WHERE id=?""",
+                    (ASSOC_LINE, url, tc[0] if tc else None, hid),
+                )
             for field in ("evidence", "identity"):
                 conn.execute(
                     """INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at)

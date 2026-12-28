@@ -10,7 +10,7 @@ on:
       max_pages:
         default: "40"
       render:
-        description: "yes = render only the given evidence pages with a browser (gfcore.evidence_render)"
+        description: "yes = render the given evidence pages with a browser; pdf = pictures of menu PDFs"
         default: "no"
 permissions:
   contents: write
@@ -56,7 +56,12 @@ jobs:
           printf '%s\n' "$INPUT_AGE_KEY" > "$WORK/in.key"
           age -d -i "$WORK/in.key" "$WORK/in.age" | gunzip | awk -v s="$SHARD" 'NR%6==s' > "$WORK/in.jsonl"
           rm -f "$WORK/in.key"
-          if [ "$RENDER" = "yes" ]; then
+          if [ "$RENDER" = "pdf" ]; then
+            sudo apt-get install -y -qq poppler-utils
+            OUT="pdf_out_${SHARD}"
+            python3 -m gfcore.evidence_pdf --in "$WORK/in.jsonl" --out-dir "$WORK/pics"
+            tar -C "$WORK" -cf - pics | zstd -q > "$WORK/out.jsonl.zst"
+          elif [ "$RENDER" = "yes" ]; then
             OUT="render_out_${SHARD}"
             python3 -m gfcore.evidence_render --in "$WORK/in.jsonl" --out "$WORK/out.jsonl.zst"
           else
