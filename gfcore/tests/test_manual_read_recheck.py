@@ -90,3 +90,12 @@ def test_photo_or_website_note_is_not_a_lock(tmp_path: Path, monkeypatch):
     mr.run(db, "", [{"id": "h-001", "verdict": "published", "force": True, "quote": Q, "packet": {"page_url": "https://h.example/faq", "paragraph": Q}}])
     assert c.execute("SELECT state FROM hotels WHERE id='h-001'").fetchone()[0] == "published"
     assert c.execute("SELECT decision FROM decisions WHERE hotel_id='h-001'").fetchone()[0] == "strip_images"
+
+
+def test_guest_review_badge_becomes_own_statement(tmp_path: Path):
+    db = _db(tmp_path)
+    c = sqlite3.connect(db)
+    c.execute("UPDATE hotels SET badge='guest_review', state='published' WHERE id='h-001'")
+    c.commit()
+    assert mr.set_own_badge(db, [{"id": "h-001", "badge": "official"}, {"id": "h-002", "badge": "official"}]) == {"changed": 1, "same": 1}
+    assert c.execute("SELECT badge FROM hotels WHERE id='h-001'").fetchone()[0] == "official"

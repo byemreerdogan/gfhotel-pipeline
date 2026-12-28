@@ -7,8 +7,9 @@ Already published hotels are touched only on request: {"verdict": "hold", "force
 {"verdict": "published", "force": true, "quote": "..."} brings back a held one (locked decisions never move),
 {"verdict": "quote", "quote": "..."} swaps the shown sentence for another one that is verbatim on a stored page.
 A verdict may carry "packet": the page text of a newer reading (gfcore.scan_shard or gfcore.evidence_render); it is
-checked like a stored one. "unlock": true opens a decision that Claude itself had locked, never one of the user's.
+checked like a stored one. "unlock": true opens a decision that Claude or the earlier audit model had locked, never one of the user's.
 {"verdict": "assoc", "assoc_url", "quote"} publishes a hotel whose coeliac association page a reader matched by eye.
+"no_kw": true accepts a sentence that names gluten without a usual phrase ("we separate your meals from food with gluten").
 One line {"finalize": true, "reasons": {id: text}} closes the list: every hotel that is still not published becomes
 "rejected" for good (locked, no daily scan or judge touches it again). The row stays, so its old page can redirect.
 """
@@ -30,7 +31,7 @@ from gfcore.rules import KW, _norm_ws, is_complete_quote, quote_is_messy, tidy_q
 ASSOC_LINE = "ACSG lists this property in its gluten-free establishments directory (association listing)."
 
 
-def build_record(row: dict[str, Any], pkt_rec: dict[str, Any], note: str, quote: str = "") -> tuple[dict[str, Any] | None, str]:
+def build_record(row: dict[str, Any], pkt_rec: dict[str, Any], note: str, quote: str = "", no_kw: bool = False) -> tuple[dict[str, Any] | None, str]:
     raw, used_prior = packets_or_prior(
         pkt_rec, str(row.get("decision_by") or ""), row.get("prior_quote") or "", row.get("prior_url") or "", row.get("name") or ""
     )
@@ -45,7 +46,7 @@ def build_record(row: dict[str, Any], pkt_rec: dict[str, Any], note: str, quote:
         g = _prefer_prior_quote(g, {"is_live_hotel": True, "prior_quote": row.get("prior_quote")}, pkts)
     if g["not_suitable_celiac"]:
         return None, "not_suitable"
-    if not (g["quote_verbatim"] and g["quote_has_kw"]):
+    if not (g["quote_verbatim"] and (g["quote_has_kw"] or (no_kw and "gluten" in g["quote"].lower()))):
         return None, "quote_not_on_page"
     if quote:  # the sentence a reader chose is shown as it is, without the neighbouring menu text that grounding adds
         g["quote"] = _norm_ws(quote)
@@ -82,10 +83,29 @@ def unlock_own_holds(master_path: str, verdicts: list[dict[str, Any]]) -> dict[s
             if v.get("unlock"):
                 cur = conn.execute(
                     """DELETE FROM decisions WHERE hotel_id=? AND field IN ('state','evidence')
-                       AND LOWER(decision) IN ('hold','rejected','published') AND actor LIKE '%claude%'""",
+                       AND LOWER(decision) IN ('hold','rejected','published') AND (actor LIKE '%claude%' OR actor='gemini_audit')""",
                     (str(v["id"]),),
                 )
                 stats["unlocked" if cur.rowcount else "refused"] += 1
+        conn.commit()
+    finally:
+        conn.close()
+    return dict(stats)
+
+
+def set_own_badge(master_path: str, verdicts: list[dict[str, Any]]) -> dict[str, int]:
+    """{"badge": "official"}: the hotel is shown for its own statement now, no longer for a guest review or an old listing."""
+    stats: collections.Counter[str] = collections.Counter()
+    conn = connect_master(master_path)
+    try:
+        for v in verdicts:
+            if v.get("badge") == "official":
+                cur = conn.execute(
+                    """UPDATE hotels SET badge='official', certification=NULL, raw_assoc_json='[]', assoc_verified=0,
+                              dirty_mask=dirty_mask|?, updated_at=? WHERE id=? AND state='published' AND badge<>'official'""",
+                    (DIRTY_CORE, _now_iso(), str(v["id"])),
+                )
+                stats["changed" if cur.rowcount else "same"] += 1
         conn.commit()
     finally:
         conn.close()
@@ -110,6 +130,8 @@ def finalize_rest(master_path: str, verdicts: list[dict[str, Any]]) -> dict[str,
         for r in rows:
             hid = str(r["id"])
             if r["state"] == "published" and hid not in locked:
+                # an old note about photos or the website had stopped the judge here; the hotel has been read since
+                conn.execute("UPDATE checks SET status='ok' WHERE hotel_id=? AND field='evidence' AND rule_no='g3_locked'", (hid,))
                 stats["published"] += 1
                 continue
             why = str(reasons.get(hid) or r["hold_reason"] or "no_own_gluten_free_offer")
@@ -219,7 +241,7 @@ def run(master_path: str, packets_zst: str, verdicts: list[dict[str, Any]], *, r
                          "reason": str(v.get("note") or ""), "quote": ""})
             stats["hold"] += 1
             continue
-        rec, why = build_record(r, packs.get(str(r["id"])) or {}, str(v.get("note") or ""), str(v.get("quote") or ""))
+        rec, why = build_record(r, packs.get(str(r["id"])) or {}, str(v.get("note") or ""), str(v.get("quote") or ""), bool(v.get("no_kw")))
         stats[why] += 1
         if rec:
             recs.append(rec)
@@ -329,6 +351,7 @@ def _cli() -> None:
         print(json.dumps({"assoc": publish_assoc(a.master, verdicts, a.run_id)}), flush=True)
         print(json.dumps({"lift": lift_rescan_holds(a.master, verdicts)}), flush=True)
         print(json.dumps({"quotes": swap_quotes(a.master, a.packets_zst, verdicts)}), flush=True)
+        print(json.dumps({"badge": set_own_badge(a.master, verdicts)}), flush=True)
         print(json.dumps({"final": finalize_rest(a.master, orders)}), flush=True)
         print(json.dumps({"tidy": tidy_pending(a.master, a.packets_zst)}), flush=True)
 

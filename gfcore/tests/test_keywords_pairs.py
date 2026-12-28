@@ -9,7 +9,7 @@ from gfcore.keywords import KW
 @pytest.mark.parametrize("t", [
     "Ofrecemos Desayunos libres de Gluten", "vegane sowie gluten- und laktosefreie Varianten", "(e.g., gluten- free, dairy-free food)",
     "gluten- and lactose-free", "glutén- és laktózmentes ételek", "gluten- en lactosevrij brood", "gluten- og laktosefri", "GLUTEN & LACTOSE FREE",
-    "gluten/lactose free", "bez glutenu", "utan gluten", "gluten-, laktose- und eifrei",
+    "gluten/lactose free", "bez glutenu", "utan gluten", "gluten-, laktose- und eifrei", "dieetwensen, zoals glutenallergie", "Gäste mit Glutenunverträglichkeit",
 ])
 def test_pairs_match(t):
     assert KW.search(t)
