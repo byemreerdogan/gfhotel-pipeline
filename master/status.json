@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-28T12:03:16Z",
+  "generated_at": "2026-12-28T16:24:21Z",
   "total_hotels": 14588,
   "by_state": {
     "published": 13146,
@@ -49,8 +49,8 @@
       "ok": 13357
     },
     "links": {
-      "format_ok": 12042,
-      "hide": 2546
+      "format_ok": 12151,
+      "hide": 2437
     },
     "photos": {
       "blocked": 74,
@@ -378,8 +378,26 @@
   "decisions_total": 2370,
   "translation_quote_keys": 16375,
   "photos_total": 50446,
-  "links_total": 38355,
+  "links_total": 42880,
   "recent_runs": [
+    {
+      "run_id": "manual-hash-52336090852-hash",
+      "job": "translate_hash_check",
+      "started_at": "2026-12-28T16:24:19Z",
+      "finished_at": "2026-12-28T16:24:20Z",
+      "expected": 14588,
+      "processed": 14588,
+      "status": "done"
+    },
+    {
+      "run_id": "linkreview-52336090852",
+      "job": "enrich_links",
+      "started_at": "2026-12-28T16:24:16Z",
+      "finished_at": "2026-12-28T16:24:18Z",
+      "expected": 14588,
+      "processed": 14588,
+      "status": "done"
+    },
     {
       "run_id": "enrich-52278954935-vis",
       "job": "photos_vision",
@@ -451,27 +469,6 @@
       "expected": 14588,
       "processed": 14588,
       "status": "done"
-    },
-    {
-      "run_id": "manual-hash-52270028998-hash",
-      "job": "translate_hash_check",
-      "started_at": "2026-12-28T10:43:46Z",
-      "finished_at": "2026-12-28T10:43:47Z",
-      "expected": 14588,
-      "processed": 14588,
-      "status": "done"
-    },
-    {
-      "run_id": "manual-52270028998",
-      "job": "judge_merge",
-      "started_at": "2026-12-28T10:43:43Z",
-      "finished_at": "2026-12-28T10:43:44Z",
-      "expected": 293,
-      "processed": 293,
-      "status": "done",
-      "live_processed": 51,
-      "live_dropped": 33,
-      "live_drop_rate_pct": 64.71
     }
   ]
 }
