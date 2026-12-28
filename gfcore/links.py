@@ -324,6 +324,56 @@ def resolve_shared_link(canon: tuple[str, str], hotels: list[Any]) -> set[str]:
     return {str(h["id"]) for h in hotels if h is best or _same_property(best, h)}
 
 
+LINK_REVIEWS_SQL = """CREATE TABLE IF NOT EXISTS link_reviews (
+    hotel_id TEXT NOT NULL, provider TEXT NOT NULL, url TEXT NOT NULL,
+    verdict TEXT NOT NULL CHECK (verdict IN ('ok','wrong_hotel')),
+    source TEXT, reviewed_at TEXT,
+    PRIMARY KEY(hotel_id, provider, url))"""
+
+
+def apply_link_reviews(master_path: str, rows: list[dict[str, Any]], *, source: str = "") -> dict[str, int]:
+    """D12: write link findings {"id", "set": {provider: url}, "hide": {provider: url}}.
+
+    `set` stores the hotel's own page (verdict ok); `hide` marks the stored link as another hotel's page.
+    The verdict belongs to that exact url, so the daily check keeps it and a later, different link is judged afresh.
+    A `hide` whose url is no longer the stored one is skipped.
+    """
+    conn = connect_master(master_path)
+    n: collections.Counter[str] = collections.Counter()
+    now = _now_iso()
+    try:
+        conn.execute(LINK_REVIEWS_SQL)
+        for r in rows:
+            hid = str(r["id"])
+            h = conn.execute("SELECT country_code FROM hotels WHERE id=?", (hid,)).fetchone()
+            if not h:
+                n["unknown_hotel"] += 1
+                continue
+            for verdict, field in (("wrong_hotel", "hide"), ("ok", "set")):
+                for prov, url in (r.get(field) or {}).items():
+                    cur = conn.execute("SELECT url FROM links WHERE hotel_id=? AND provider=?", (hid, prov)).fetchone()
+                    if field == "hide" and (not cur or str(cur["url"]) != str(url)):
+                        n["hide_stale"] += 1
+                        continue
+                    if field == "set":
+                        if check_booking_link(prov, url, hotel_country_code=h["country_code"])[0] != "format_ok":
+                            n["set_bad_format"] += 1
+                            continue
+                        conn.execute(
+                            """INSERT INTO links(hotel_id, provider, url, raw_is_int, status) VALUES(?,?,?,0,'pending')
+                               ON CONFLICT(hotel_id, provider) DO UPDATE SET url=excluded.url, status='pending'""",
+                            (hid, prov, str(url)),
+                        )
+                    conn.execute(
+                        "INSERT OR REPLACE INTO link_reviews VALUES(?,?,?,?,?,?)", (hid, prov, str(url), verdict, source, now)
+                    )
+                    n[f"{field}_{prov}"] += 1
+        conn.commit()
+        return dict(n)
+    finally:
+        conn.close()
+
+
 def run_links_checks(master_path: str, *, run_id: str = "") -> dict[str, Any]:
     """Deterministic D1-D10 check on `website` and `links` for all hotels in master.sqlite."""
     conn = connect_master(master_path)
@@ -341,10 +391,14 @@ def run_links_checks(master_path: str, *, run_id: str = "") -> dict[str, Any]:
         for lr in conn.execute("SELECT id, hotel_id, provider, url FROM links ORDER BY id"):
             links_by_h[str(lr["hotel_id"])].append((int(lr["id"]), str(lr["provider"]), str(lr["url"] or "")))
 
+        conn.execute(LINK_REVIEWS_SQL)
+        reviews = {(str(r[0]), str(r[1]), str(r[2])): str(r[3]) for r in conn.execute("SELECT hotel_id, provider, url, verdict FROM link_reviews")}
+
         # Pass 1: Evaluate each link individually and track canonical IDs across hotels (D6/D9)
         link_evals: dict[int, list[Any]] = {}  # lid -> [hid, prov, status, reason, country_ok, canon_id]
         canon_to_hotels: dict[tuple[str, str], set[str]] = collections.defaultdict(set)
         bmis_by_hotel: dict[str, bool] = {}
+        reviewed_ok: set[int] = set()
 
         for h in hotels:
             hid = str(h["id"])
@@ -368,7 +422,14 @@ def run_links_checks(master_path: str, *, run_id: str = "") -> dict[str, Any]:
                 web_counts[wst] += 1
 
             for lid, prov, url in links_by_h.get(hid, []):
-                lst, lrsn, cok = check_booking_link(prov, url, hotel_country_code=hcc, bmis=is_bmis)
+                rv = reviews.get((hid, prov, url))
+                # D12: `bmis` was raised for the old numeric id; it does not speak about a page that was checked by name
+                lst, lrsn, cok = check_booking_link(prov, url, hotel_country_code=hcc, bmis=is_bmis and rv != "ok")
+                if rv == "ok":
+                    reviewed_ok.add(lid)
+                if rv == "wrong_hotel":
+                    lst, lrsn = "hide", "d12_wrong_hotel"
+                    stats["reviewed_wrong_links"] += 1
                 if lrsn == "bmis_disabled":
                     stats["bmis_disabled_links"] += 1
                 elif lrsn.startswith("d5_country_mismatch"):
@@ -383,10 +444,11 @@ def run_links_checks(master_path: str, *, run_id: str = "") -> dict[str, Any]:
         stats["dup_id_groups"] = len(dup_canon)
         by_id = {str(h["id"]): h for h in hotels}
         owners = {cid: resolve_shared_link(cid, [by_id[i] for i in sorted(canon_to_hotels[cid])]) for cid in dup_canon}
+        # D12: a page checked for this very hotel stays, even when a rejected or older record carries the same link
         for lid, ev in link_evals.items():
             if ev[2] != "hide" and ev[5] in dup_canon:
                 stats["dup_id_links"] += 1
-                if ev[0] in owners[ev[5]]:
+                if ev[0] in owners[ev[5]] or lid in reviewed_ok:
                     ev[3] = "d11_shared_link_owner"
                     stats["dup_id_kept"] += 1
                 else:
@@ -484,8 +546,13 @@ def run_links_checks(master_path: str, *, run_id: str = "") -> dict[str, Any]:
 def _cli() -> None:
     ap = argparse.ArgumentParser(prog="gfcore.links")
     ap.add_argument("--master", required=True)
+    ap.add_argument("--apply-reviews", default="", help="jsonl of link findings to write before the check (D12)")
     ap.add_argument("--run-id", default="")
     args = ap.parse_args()
+    if args.apply_reviews:
+        with open(args.apply_reviews, encoding="utf-8") as f:
+            found = [json.loads(line) for line in f if line.strip()]
+        print(json.dumps({"reviews": apply_link_reviews(args.master, found, source=args.run_id)}), flush=True)
     print(json.dumps(run_links_checks(args.master, run_id=args.run_id)), flush=True)
 
 
