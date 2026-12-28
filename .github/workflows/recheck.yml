@@ -1,0 +1,64 @@
+name: recheck
+# Deep second reading (up to 40 pages + 8 PDFs per site) of hotels that are about to leave the site.
+# Reads only; writes encrypted packets to the data branch. The master is not touched here.
+on:
+  workflow_dispatch:
+    inputs:
+      asset:
+        description: "encrypted hotel list on the data branch (master/<name>.jsonl.gz.age)"
+        required: true
+      max_pages:
+        default: "40"
+permissions:
+  contents: write
+concurrency:
+  group: recheck
+env:
+  AGE_RECIPIENT: age1g76m28pwsjp5xmsnnyj3hkvhxu3y2tr3v23ma3g82ztksx7try3sn273wp
+  INPUT_RECIPIENT: age1782zp6juna96rv3cluxt5m66mtmsgaghhstnf86786lecld7vqyq253m2a
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq age zstd
+          pip install -q aiohttp selectolax requests pypdf zstandard playwright
+          python3 -m playwright install chromium --with-deps
+      - name: Read sites (shard ${{ matrix.shard }})
+        env:
+          INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}"
+          ASSET: "${{ inputs.asset }}"
+          MAX_PAGES: "${{ inputs.max_pages }}"
+          SHARD: "${{ matrix.shard }}"
+        run: |
+          set -euo pipefail
+          umask 077
+          WORK=/tmp/gf_rc
+          mkdir -p "$WORK"
+          trap 'rm -rf "$WORK"' EXIT
+          case "$ASSET" in *[!A-Za-z0-9._-]*) echo "bad asset name"; exit 1;; esac
+          git fetch -q --depth 1 origin data
+          git show "FETCH_HEAD:master/$ASSET" > "$WORK/in.age"
+          printf '%s\n' "$INPUT_AGE_KEY" > "$WORK/in.key"
+          age -d -i "$WORK/in.key" "$WORK/in.age" | gunzip | awk -v s="$SHARD" 'NR%6==s' > "$WORK/in.jsonl"
+          rm -f "$WORK/in.key"
+          python3 -m gfcore.scan_shard --in "$WORK/in.jsonl" --out "$WORK/out.jsonl.zst" --summary "$WORK/sum.json" \
+            --concurrency 12 --max-pages "$MAX_PAGES" --max-pdfs 8 --allow-spa
+          cat "$WORK/sum.json"
+          age -r "$AGE_RECIPIENT" -r "$INPUT_RECIPIENT" -o "$WORK/o.age" "$WORK/out.jsonl.zst"
+          git clone -q --depth 1 -b data "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" /tmp/dd
+          cp "$WORK/o.age" "/tmp/dd/master/recheck_out_${SHARD}.jsonl.zst.age"
+          cd /tmp/dd
+          git config user.name "gf-bot" && git config user.email "gf-bot@users.noreply.github.com"
+          git add -A master && git commit -qm "recheck shard $SHARD (encrypted)"
+          for i in 1 2 3 4 5 6; do git pull -q --rebase origin data && git push -q origin data && break; sleep $((RANDOM % 10 + 3)); done
