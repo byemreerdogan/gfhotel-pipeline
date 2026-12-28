@@ -1669,14 +1669,20 @@ async def fetch_site(
     readable_ok, dup_shell, dup_pages = _detect_dup_shell_and_thin(pages)
 
     # A14: If duplicate-hash shell detected with 0 GF hits, try SPA on up to 2 robots-allowed priority URLs.
-    if allow_spa and spa_renderer is not None and not rec.hits and dup_shell and dup_pages:
+    # A17: also render the known evidence page when no page shows a gluten word: FAQ answers and menus are often added by a
+    # script, and a hotel must not leave the site because of that (28 Dec 2026 re-check).
+    ev_key = _norm_final_url(rec.evidence_url) if rec.evidence_url else ""
+    ev_pages = [p for p in pages if ev_key and p.outcome == "ok" and not p.is_pdf and p.via != "spa" and _norm_final_url(p.url) == ev_key]
+    if not dup_shell:
+        dup_pages = []
+    if allow_spa and spa_renderer is not None and not rec.hits and (dup_pages or ev_pages):
         spa_targets: list[PageRecord] = []
         seen_t: set[str] = set()
         for cand_u in (rec.evidence_url, home_url):
             if not cand_u:
                 continue
             cn = _norm_final_url(cand_u)
-            pg = next((p for p in dup_pages if _norm_final_url(p.url) == cn or _norm_final_url(p.final_url) == cn), None)
+            pg = next((p for p in [*dup_pages, *ev_pages] if _norm_final_url(p.url) == cn or _norm_final_url(p.final_url) == cn), None)
             if pg is not None and cn not in seen_t:
                 seen_t.add(cn)
                 spa_targets.append(pg)
