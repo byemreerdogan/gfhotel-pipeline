@@ -1,0 +1,41 @@
+name: vision_compare
+# Read-only trial of another vision model on photos Gemini already judged. Results leave the runner encrypted only.
+on:
+  workflow_dispatch:
+    inputs:
+      n: { description: "photos of each kind", default: "108" }
+permissions:
+  contents: write
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq age zstd
+          pip install -q aiohttp selectolax pypdf requests pillow numpy zstandard
+      - env:
+          INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}"
+          DEEPSEEK_API_KEY: "${{ secrets.DEEPSEEK_API_KEY }}"
+          GEMINI_PAID_KEY: "${{ secrets.GEMINI_PAID_KEY }}"
+          GH_TOKEN: "${{ github.token }}"
+          N: "${{ inputs.n }}"
+        run: |
+          set -euo pipefail
+          umask 077
+          W=/tmp/vc; mkdir -p "$W"; trap 'rm -rf "$W" /tmp/dd' EXIT
+          printf '%s\n' "$INPUT_AGE_KEY" > "$W/in.key"
+          gh release download master-db -R "${{ github.repository }}" -D "$W" -p "master-latest.sqlite.zst.age"
+          age -d -i "$W/in.key" "$W/master-latest.sqlite.zst.age" | zstd -q -d -o "$W/master.sqlite"
+          rm -f "$W/in.key"
+          python3 -m gfcore.vision_compare --master "$W/master.sqlite" --out "$W/out" --n "$N"
+          git clone -q --depth 1 -b data "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" /tmp/dd
+          mkdir -p /tmp/dd/qa
+          tar -C "$W/out" -cz . | age -r age1g76m28pwsjp5xmsnnyj3hkvhxu3y2tr3v23ma3g82ztksx7try3sn273wp -r age1782zp6juna96rv3cluxt5m66mtmsgaghhstnf86786lecld7vqyq253m2a > /tmp/dd/qa/vision_compare.tar.gz.age
+          cd /tmp/dd
+          git config user.name "gf-bot" && git config user.email "gf-bot@users.noreply.github.com"
+          git add qa/vision_compare.tar.gz.age && git commit -qm "vision compare (encrypted)"
+          for i in 1 2 3; do git pull -q --rebase origin data && git push -q origin data && break; sleep 5; done

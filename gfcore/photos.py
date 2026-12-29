@@ -33,6 +33,7 @@ from typing import Any
 
 import requests
 
+from gfcore.deepseek import DeepSeekVisionClient
 from gfcore.master import DIRTY_IMG, _now_iso, connect_master
 
 BAD_PHOTO_URL_RE = re.compile(
@@ -544,6 +545,8 @@ def run_vision_pending(
     max_hotels: int = 900,
     run_id: str = "",
     require_evidence_done: bool = True,
+    deepseek_key: str = "",
+    budget_usd: float = 0.0,
 ) -> dict[str, Any]:
     """Resumable G13 3x3 contact-sheet Vision cover audit gated behind evidence completion."""
     t0 = time.monotonic()
@@ -581,7 +584,7 @@ def run_vision_pending(
         ).fetchall()
         if not rows:
             return {"status": "done", "checked": 0, "remaining_pending": 0}
-        if not api_key:
+        if not api_key and not deepseek_key:
             raise RuntimeError("GEMINI_API_KEY missing")
 
         pipe_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "pipeline")
@@ -591,11 +594,16 @@ def run_vision_pending(
         pv_mod = importlib.import_module("photo_vision")
         bp_mod = importlib.import_module("b_photos")
 
-        models, pst = cc_mod._probe_gemini_models_strict(api_key)
-        if pst == "daily_quota":
-            return {"status": "quota_wait", "checked": 0, "remaining_pending": len(rows)}
-
-        client = VisionPoolClient(api_key, models, cc_mod)
+        n_judges, n_ahead, n_dl = 6, 8, 24
+        client: Any
+        if deepseek_key:
+            client = DeepSeekVisionClient(deepseek_key, cc_mod, budget_usd=budget_usd)
+            n_judges, n_ahead, n_dl = 16, 24, 96
+        else:
+            models, pst = cc_mod._probe_gemini_models_strict(api_key)
+            if pst == "daily_quota":
+                return {"status": "quota_wait", "checked": 0, "remaining_pending": len(rows)}
+            client = VisionPoolClient(api_key, models, cc_mod)
         counts: collections.Counter[str] = collections.Counter()
         status = "done"
         vision_calls = 0
@@ -628,9 +636,9 @@ def run_vision_pending(
 
         # Process in 3x3 contact sheets (9 hotels per 1 Gemini request!)
         # Covers of the next sheets are downloaded while the model answers (different hotels = different hosts).
-        pool = concurrent.futures.ThreadPoolExecutor(max_workers=24)
+        pool = concurrent.futures.ThreadPoolExecutor(max_workers=n_dl)
         ahead: dict[int, list[concurrent.futures.Future[dict[str, Any]]]] = {}
-        judges = concurrent.futures.ThreadPoolExecutor(max_workers=6)
+        judges = concurrent.futures.ThreadPoolExecutor(max_workers=n_judges)
         running: collections.deque[concurrent.futures.Future[Any]] = collections.deque()
         status_stop = ""
 
@@ -649,7 +657,7 @@ def run_vision_pending(
                 status = "time_budget"
                 break
             chunk = ready_items[start : start + 9]
-            for s2 in range(start, min(start + 9 * 8, len(ready_items)), 9):
+            for s2 in range(start, min(start + 9 * n_ahead, len(ready_items)), 9):
                 if s2 not in ahead:
                     ahead[s2] = [
                         pool.submit(_first_alive_cover, it, pv_mod, bp_mod) for it in ready_items[s2 : s2 + 9]
@@ -680,7 +688,7 @@ def run_vision_pending(
             conn.commit()
             if grid_items:
                 running.append(judges.submit(_judge_covers, grid_items, client, pv_mod, bp_mod, cc_mod, deadline))
-            while len(running) >= 6 and not status_stop:
+            while len(running) >= n_judges and not status_stop:
                 status_stop = collect(running.popleft())
             if status_stop:
                 break
@@ -695,7 +703,7 @@ def run_vision_pending(
             conn.execute(
                 """INSERT OR REPLACE INTO runs(run_id, job, started_at, finished_at, expected, processed, status, summary_json)
                    VALUES(?, 'photos_vision', ?, ?, ?, ?, ?, ?)""",
-                (run_id, started, _now_iso(), len(rows), sum(counts.values()), status, json.dumps({"counts": dict(counts), "vision_calls": vision_calls})),
+                (run_id, started, _now_iso(), len(rows), sum(counts.values()), status, json.dumps({"counts": dict(counts), "vision_calls": vision_calls, **({"deepseek": client.report()} if deepseek_key else {})})),
             )
             conn.commit()
         rem = int(conn.execute("SELECT COUNT(*) FROM checks WHERE field='photos' AND status='pending'").fetchone()[0])
@@ -705,9 +713,19 @@ def run_vision_pending(
             "vision_calls": vision_calls,
             "counts": dict(counts),
             "remaining_pending": rem,
+            **({"deepseek": client.report()} if deepseek_key else {}),
         }
     finally:
         conn.close()
+
+
+def deepseek_key_from_env() -> str:
+    """The key may sit under either secret name; a Google key must never be sent to DeepSeek."""
+    for name in ("DEEPSEEK_API_KEY", "GEMINI_PAID_KEY"):
+        k = os.environ.get(name, "").strip()
+        if k.startswith("sk-"):
+            return k
+    raise RuntimeError("DeepSeek key missing")
 
 
 def _cli() -> None:
@@ -718,9 +736,12 @@ def _cli() -> None:
     ap.add_argument("--force-vision", action="store_true")
     ap.add_argument("--max-minutes", type=float, default=45.0)
     ap.add_argument("--max-hotels", type=int, default=5000)
+    ap.add_argument("--provider", choices=("gemini", "deepseek"), default="gemini")
+    ap.add_argument("--budget-usd", type=float, default=1.9)
     ap.add_argument("--run-id", default="")
     args = ap.parse_args()
     out: dict[str, Any] = {}
+    ds_key = deepseek_key_from_env() if args.provider == "deepseek" else ""
     if args.deterministic:
         out["deterministic"] = run_deterministic_photo_checks(args.master, run_id=f"{args.run_id}-det" if args.run_id else "")
     if args.vision:
@@ -731,6 +752,8 @@ def _cli() -> None:
             max_hotels=args.max_hotels,
             run_id=f"{args.run_id}-vis" if args.run_id else "",
             require_evidence_done=not args.force_vision,
+            deepseek_key=ds_key,
+            budget_usd=args.budget_usd,
         )
     print(json.dumps(out), flush=True)
 

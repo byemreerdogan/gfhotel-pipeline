@@ -25,6 +25,14 @@ on:
       max_minutes:
         description: "Wall-clock budget per Gemini task (minutes)"
         default: "70"
+      provider:
+        description: "photo checks: gemini (free quota) | deepseek (paid, stops at budget_usd)"
+        type: choice
+        options: [gemini, deepseek]
+        default: gemini
+      budget_usd:
+        description: "DeepSeek spending limit of this run (USD)"
+        default: "1.0"
 
 permissions:
   contents: write
@@ -55,7 +63,11 @@ jobs:
         env:
           INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}"
           GEMINI_API_KEY: "${{ secrets.GEMINI_API_KEY }}"
+          DEEPSEEK_API_KEY: "${{ secrets.DEEPSEEK_API_KEY }}"
+          GEMINI_PAID_KEY: "${{ secrets.GEMINI_PAID_KEY }}"
           SCOPE: "${{ inputs.scope || 'all' }}"
+          PROVIDER: "${{ inputs.provider || 'gemini' }}"
+          BUDGET: "${{ inputs.budget_usd || '1.0' }}"
           MAX_MIN: "${{ inputs.max_minutes || '70' }}"
         run: |
           set -euo pipefail
@@ -104,7 +116,7 @@ jobs:
 
           if [ "$SCOPE" = "photos_vision" ] || [ "$SCOPE" = "all" ]; then
             echo "[enrich] photos vision (resumable, quota_wait rc=0)"
-            python3 -m gfcore.photos --master "$WORK/master.sqlite" --vision --max-minutes "$MAX_MIN" --run-id "$RUN_ID"
+            python3 -m gfcore.photos --master "$WORK/master.sqlite" --vision --max-minutes "$MAX_MIN" --provider "$PROVIDER" --budget-usd "$BUDGET" --run-id "$RUN_ID"
           fi
 
           python3 -m gfcore.status --master "$WORK/master.sqlite" --out-json "$WORK/status.json" --out-md "$WORK/status.md"
