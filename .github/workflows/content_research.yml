@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        job: [wiki]
+        job: ["reddit Celiac 25", "reddit CeliacTourism,CoeliacUK,celiactravel,GlutenFreeTravel 25", "reddit glutenfree 25"]
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get install -y -qq age p7zip-full && pip install -q requests aiohttp selectolax tldextract
@@ -25,7 +25,7 @@ jobs:
           age -d -i /tmp/in.key content/in.json.gz.age | gunzip > /tmp/in.json; rm /tmp/in.key
           set -- ${{ matrix.job }}
           case $1 in
-            reddit) python3 content/reddit.py /tmp/out.jsonl ;;
+            reddit) python3 content/reddit.py /tmp/out.jsonl $2 $3; set -- reddit_ "${2%%,*}" ;;
             *) python3 content/$1.py /tmp/in.json /tmp/out.jsonl $2 $3 ;;
           esac
           echo "NAME=$1$2" >> $GITHUB_ENV
