@@ -99,3 +99,19 @@ def test_guest_review_badge_becomes_own_statement(tmp_path: Path):
     c.commit()
     assert mr.set_own_badge(db, [{"id": "h-001", "badge": "official"}, {"id": "h-002", "badge": "official"}]) == {"changed": 1, "same": 1}
     assert c.execute("SELECT badge FROM hotels WHERE id='h-001'").fetchone()[0] == "official"
+
+
+def test_restore_goes_back_with_the_old_date_and_spares_user_decisions(tmp_path: Path):
+    from gfcore.manual_read import restore_live
+    from gfcore.master import connect_master
+
+    p = str(tmp_path / "m.sqlite")
+    c = connect_master(p)
+    for hid in ("a", "u"):
+        c.execute("INSERT INTO hotels(id, slug, name, state, baseline_state, quote, evidence_url, hold_reason, checked, imported_at, updated_at) VALUES(?,?,?,'rejected','published','senza glutine','https://x.it/a','yok','2026-12-23','x','x')", (hid, hid, hid))
+        c.execute("INSERT INTO evidence(hotel_id, page_url, quote, decision, decision_by, checked_at) VALUES(?, 'https://x.it/a', 'senza glutine', 'published', 'baseline_import', '2026-12-05')", (hid,))
+        c.execute("INSERT INTO decisions(hotel_id, field, decision, actor, decided_at) VALUES(?, 'evidence', 'rejected', ?, 'x')", (hid, "claude" if hid == "a" else "emre"))
+    c.commit()
+    assert restore_live(p, [{"id": "a", "verdict": "restore"}, {"id": "u", "verdict": "restore"}]) == {"restored": 1, "new_quote": 0, "refused": 1}
+    r = connect_master(p).execute("SELECT state, checked, hold_reason FROM hotels ORDER BY id").fetchall()
+    assert tuple(r[0]) == ("published", "2026-12-05", None) and r[1]["state"] == "rejected"

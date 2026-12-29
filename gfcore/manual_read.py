@@ -9,6 +9,8 @@ Already published hotels are touched only on request: {"verdict": "hold", "force
 A verdict may carry "packet": the page text of a newer reading (gfcore.scan_shard or gfcore.evidence_render); it is
 checked like a stored one. "unlock": true opens a decision that Claude or the earlier audit model had locked, never one of the user's.
 {"verdict": "assoc", "assoc_url", "quote"} publishes a hotel whose coeliac association page a reader matched by eye.
+{"verdict": "restore"} undoes a removal that had no firm reason (G19): the hotel goes back as it was on the live site, with the
+date it was really last verified; "read_on" is the day its pages were read again; "quote"/"url"/"cc" replace a poor sentence that a reader saw on the hotel's own page.
 "no_kw": true accepts a sentence that names gluten without a usual phrase ("we separate your meals from food with gluten").
 One line {"finalize": true, "reasons": {id: text}} closes the list: every hotel that is still not published becomes
 "rejected" for good (locked, no daily scan or judge touches it again). The row stays, so its old page can redirect.
@@ -106,6 +108,66 @@ def set_own_badge(master_path: str, verdicts: list[dict[str, Any]]) -> dict[str,
                     (DIRTY_CORE, _now_iso(), str(v["id"])),
                 )
                 stats["changed" if cur.rowcount else "same"] += 1
+        conn.commit()
+    finally:
+        conn.close()
+    return dict(stats)
+
+
+def restore_live(master_path: str, verdicts: list[dict[str, Any]]) -> dict[str, int]:
+    """Bring back hotels of the live site that were rejected without a firm reason. Never touches a decision of the user."""
+    stats: collections.Counter[str] = collections.Counter()
+    conn = connect_master(master_path)
+    try:
+        now = _now_iso()
+        for v in (x for x in verdicts if x["verdict"] == "restore"):
+            hid = str(v["id"])
+            row = conn.execute("SELECT quote, evidence_url FROM hotels WHERE id=? AND state='rejected' AND baseline_state='published'", (hid,)).fetchone()
+            base = conn.execute(
+                "SELECT id, page_url, checked_at FROM evidence WHERE hotel_id=? AND decision_by='baseline_import' ORDER BY id LIMIT 1", (hid,)
+            ).fetchone()
+            foreign = conn.execute(
+                """SELECT 1 FROM decisions WHERE hotel_id=? AND field IN ('state','evidence') AND actor NOT LIKE '%claude%'
+                   AND LOWER(decision) NOT IN ('strip_images','clear_website','set_city','set_cc')""", (hid,)
+            ).fetchone()
+            if not row or not base or foreign:
+                stats["refused"] += 1
+                continue
+            quote = _norm_ws(str(v.get("quote") or row["quote"] or ""))
+            changed = bool(v.get("quote")) and quote != _norm_ws(str(row["quote"] or ""))
+            url = str(v.get("url") or row["evidence_url"] or base["page_url"] or "")
+            checked = str(v["read_on"]) if v.get("read_on") else str(base["checked_at"] or "")[:10]
+            conn.execute("DELETE FROM decisions WHERE hotel_id=? AND field IN ('state','evidence') AND actor LIKE '%claude%'", (hid,))
+            conn.execute(
+                """INSERT INTO decisions(hotel_id, field, decision, actor, reason, decided_at, liftable)
+                   VALUES(?, 'evidence', 'published', 'claude', ?, ?, 0)
+                   ON CONFLICT(hotel_id, field) DO UPDATE SET decision='published', actor='claude', reason=excluded.reason, decided_at=excluded.decided_at""",
+                (hid, "restore: " + str(v.get("why") or ""), now),
+            )
+            conn.execute(
+                """UPDATE hotels SET state='published', hold_reason=NULL, held_at=NULL, evidence_url=?, checked=?, cc=COALESCE(?, cc),
+                          dirty_mask=dirty_mask|?, updated_at=? WHERE id=?""",
+                (url, checked, v.get("cc"), DIRTY_CORE, now, hid),
+            )
+            conn.execute("UPDATE evidence SET is_current=0 WHERE hotel_id=?", (hid,))
+            conn.execute(
+                """INSERT INTO evidence(hotel_id, page_url, quote, quote_sha256, cc, decision, rule_flags_json, reject_codes_json, decision_by, checked_at, is_current)
+                   VALUES(?,?,?,?,?,'published','[]','[]','manual_read',?,1)""",
+                (hid, url, quote, quote_sha256(quote) if quote else "", v.get("cc"), checked),
+            )
+            if changed:
+                _set_quote(conn, hid, quote, now)
+                conn.execute("UPDATE hotels SET ctx=?, src_url=? WHERE id=?", (quote, url, hid))
+                conn.execute(
+                    """INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at)
+                       VALUES(?, 'translations', 'pending', 'f1_quote_changed', 'quote_sha256 changed', ?)""", (hid, now),
+                )
+            conn.execute(
+                """INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at)
+                   VALUES(?, 'evidence', 'ok', 'g19_restored', ?, ?)""", (hid, "read" if v.get("read_on") else "unread", now),
+            )
+            stats["restored"] += 1
+            stats["new_quote"] += int(changed)
         conn.commit()
     finally:
         conn.close()
@@ -233,7 +295,7 @@ def run(master_path: str, packets_zst: str, verdicts: list[dict[str, Any]], *, r
     recs: list[dict[str, Any]] = []
     for r in rows:
         v = want.get(str(r["id"]))
-        if not v or v["verdict"] in ("quote", "lift", "assoc") or (r["state"] in ("published", "hold") and not v.get("force")):
+        if not v or v["verdict"] in ("quote", "lift", "assoc", "restore") or (r["state"] in ("published", "hold") and not v.get("force")):
             continue
         if v["verdict"] == "hold":
             recs.append({"id": r["id"], "decision": "hold", "by": "manual_read", "reject_codes": ["manual_read"],
@@ -350,6 +412,7 @@ def _cli() -> None:
     if not a.dry_run:
         print(json.dumps({"assoc": publish_assoc(a.master, verdicts, a.run_id)}), flush=True)
         print(json.dumps({"lift": lift_rescan_holds(a.master, verdicts)}), flush=True)
+        print(json.dumps({"restore": restore_live(a.master, verdicts)}), flush=True)
         print(json.dumps({"quotes": swap_quotes(a.master, a.packets_zst, verdicts)}), flush=True)
         print(json.dumps({"badge": set_own_badge(a.master, verdicts)}), flush=True)
         print(json.dumps({"final": finalize_rest(a.master, orders)}), flush=True)
