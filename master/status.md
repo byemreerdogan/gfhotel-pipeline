@@ -1,12 +1,12 @@
 # Master Database Status (Numeric Only)
 
-- Updated: `2026-12-29T16:55:32Z`
+- Updated: `2026-12-29T17:11:53Z`
 - Total hotels: **14588** | Fully checked: **13734** | Any pending/retry: **854**
 - Stage 5 core pending/retry (excl. photos): **0** | Live open reviews (excl. photos): **134** | Photos pending (separate): **854**
 - Live drops: **425** / **13239** checked (**3.21%**) of 13239 baseline live
 - States: `{'published': 13317, 'rejected': 1271}`
 - Sites scanned: **13329** (`{'blocked': 512, 'dead': 40, 'no_gf': 440, 'partial': 360, 'read_ok': 11643, 'temporary': 334}`)
-- Pages: **153790** | Decisions locked: **2370** | Photos: **50949** | Links: **42880** | Translation quote keys: **16388**
+- Pages: **153790** | Decisions locked: **2370** | Photos: **50949** | Links: **42932** | Translation quote keys: **16388**
 - Adjudications: `{'agreed_hold': 445, 'agreed_publish': 93, 'disagreement': 234, 'no_packets_review': 65, 'review_open': 721}`
 
 ## Checks by Field
@@ -17,7 +17,7 @@
 | `evidence` | 13317 | 0 | 1271 | 0 | 0 | 0 | 0 |
 | `location` | 14539 | 0 | 0 | 49 | 0 | 0 | 0 |
 | `website` | 13357 | 0 | 102 | 0 | 0 | 1129 | 0 |
-| `links` | 0 | 12151 | 2437 | 0 | 0 | 0 | 0 |
+| `links` | 0 | 12150 | 2438 | 0 | 0 | 0 | 0 |
 | `photos` | 11532 | 0 | 2003 | 0 | 854 | 199 | 0 |
 | `translations` | 14450 | 0 | 138 | 0 | 0 | 0 | 0 |
 
@@ -70,6 +70,8 @@
 ## Recent Runs
 | Run | Job | Expected | Processed | Live Drop | Status |
 |---|---|---:|---:|---:|---|
+| `manual-hash-52571817297-hash` | `translate_hash_check` | 14588 | 14588 | - | `done` |
+| `linkreview-52571817297` | `enrich_links` | 14588 | 14588 | - | `done` |
 | `enrich-52567261092-vis` | `photos_vision` | 138 | 143 | - | `done` |
 | `enrich-52567261092-find` | `photo_find` | 230 | 9 | - | `quota_wait` |
 | `enrich-52567261092-tr` | `translate_pending` | 21 | 21 | - | `done` |
@@ -78,5 +80,3 @@
 | `enrich-52567261092-assoc` | `enrich_assoc` | 736 | 736 | - | `done` |
 | `enrich-52567261092-links` | `enrich_links` | 14588 | 14588 | - | `done` |
 | `enrich-52567261092-places` | `enrich_places` | 14588 | 14588 | - | `done` |
-| `manual-hash-52566181646-hash` | `translate_hash_check` | 14588 | 14588 | - | `done` |
-| `enrich-52564060477-find` | `photo_find` | 297 | 93 | - | `quota_wait` |
