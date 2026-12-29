@@ -1,8 +1,8 @@
 # Master Database Status (Numeric Only)
 
-- Updated: `2026-12-29T14:51:40Z`
-- Total hotels: **14588** | Fully checked: **9730** | Any pending/retry: **4858**
-- Stage 5 core pending/retry (excl. photos): **0** | Live open reviews (excl. photos): **134** | Photos pending (separate): **4858**
+- Updated: `2026-12-29T15:46:42Z`
+- Total hotels: **14588** | Fully checked: **13634** | Any pending/retry: **954**
+- Stage 5 core pending/retry (excl. photos): **0** | Live open reviews (excl. photos): **134** | Photos pending (separate): **954**
 - Live drops: **596** / **13239** checked (**4.5%**) of 13239 baseline live
 - States: `{'published': 13146, 'rejected': 1442}`
 - Sites scanned: **13329** (`{'blocked': 512, 'dead': 40, 'no_gf': 440, 'partial': 360, 'read_ok': 11643, 'temporary': 334}`)
@@ -18,7 +18,7 @@
 | `location` | 14539 | 0 | 0 | 49 | 0 | 0 | 0 |
 | `website` | 13357 | 0 | 102 | 0 | 0 | 1129 | 0 |
 | `links` | 0 | 12151 | 2437 | 0 | 0 | 0 | 0 |
-| `photos` | 7759 | 0 | 1874 | 0 | 4858 | 97 | 0 |
+| `photos` | 11362 | 0 | 2081 | 0 | 954 | 191 | 0 |
 | `translations` | 14450 | 0 | 138 | 0 | 0 | 0 | 0 |
 
 ## Yayından Düşenler (Neden × Sayı)
@@ -75,6 +75,7 @@
 ## Recent Runs
 | Run | Job | Expected | Processed | Live Drop | Status |
 |---|---|---:|---:|---:|---|
+| `enrich-52554162491-vis` | `photos_vision` | 3904 | 3972 | - | `done` |
 | `enrich-52533427723-vis` | `photos_vision` | 5000 | 1289 | - | `quota_wait` |
 | `enrich-52533427723-find` | `photo_find` | 79 | 79 | - | `done` |
 | `enrich-52533427723-hash` | `translate_hash_check` | 14588 | 14588 | - | `done` |
@@ -84,4 +85,3 @@
 | `enrich-52533427723-places` | `enrich_places` | 14588 | 14588 | - | `done` |
 | `enrich-52439567993-find` | `photo_find` | 82 | 3 | - | `quota_wait` |
 | `enrich-52439567993-hash` | `translate_hash_check` | 14588 | 14588 | - | `done` |
-| `enrich-52439567993-det` | `photos_deterministic` | 14588 | 14588 | - | `done` |
