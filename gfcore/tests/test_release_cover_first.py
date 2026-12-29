@@ -1,0 +1,16 @@
+import json
+import sqlite3
+
+from gfcore.release import _serialize_img
+
+
+def test_checked_cover_comes_first_even_when_another_photo_is_bigger():
+    c = sqlite3.connect(":memory:")
+    c.row_factory = sqlite3.Row
+    c.execute("CREATE TABLE photos(id INTEGER PRIMARY KEY, hotel_id, url, width, height, cover_rank, raw_fmt, orig_idx, raw_rank, status)")
+    c.executemany("INSERT INTO photos(hotel_id,url,width,height,cover_rank,raw_fmt,orig_idx,status) VALUES('h',?,?,?,?,'list3',?,?)",
+                  [("ok", 900, 600, 0, 0, "ok"), ("small", 700, 500, 1, 1, "pending"), ("big", 2000, 1400, 2, 2, "pending"), ("bad", 2000, 1400, 3, 3, "hide")])
+    got = json.loads(_serialize_img(c, "h", None)[0])
+    assert [x[0] for x in got] == ["ok", "big", "small"] and [x[3] for x in got] == [0, 1, 2]
+    c.execute("UPDATE photos SET status='pending' WHERE url='ok'")
+    assert [len(x) for x in json.loads(_serialize_img(c, "h", None)[0])] == [3, 3, 3]

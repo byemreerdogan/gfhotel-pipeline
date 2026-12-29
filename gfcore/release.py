@@ -71,6 +71,12 @@ def _format_photo_entry(row: sqlite3.Row, pos: int, *, include_hidden: bool = Fa
     return [url, int(w or 0), int(h or 0), int(rank_val)]
 
 
+def _site_score(r: sqlite3.Row) -> float:
+    """Same rule as bestImgs() in the site's worker for photos without a rank."""
+    w, h = int(r["width"] or 0), int(r["height"] or 0)
+    return (1e9 if h and 1.2 <= w / h <= 2.1 else 0.0) + min(w * h, 3e6)
+
+
 def _serialize_img(
     conn: sqlite3.Connection,
     hotel_id: str,
@@ -88,7 +94,7 @@ def _serialize_img(
         ).fetchall()
     else:
         rows = conn.execute(
-            """SELECT url, width, height, cover_rank, raw_fmt, orig_idx, raw_rank
+            """SELECT url, width, height, cover_rank, raw_fmt, orig_idx, raw_rank, status
                FROM photos WHERE hotel_id=? AND status!='hide'
                ORDER BY COALESCE(cover_rank, 9999) ASC, COALESCE(orig_idx, id) ASC, id ASC""",
             (hotel_id,),
@@ -104,6 +110,14 @@ def _serialize_img(
             if raw_img_json == "null":
                 return "null", 0
         return "[]", 0
+
+    if not include_hidden and any(r["status"] == "ok" for r in rows):
+        # The site sorts entries without a rank by size, which can put an unchecked photo before the checked cover:
+        # give every photo an explicit place, checked cover first, the rest in the order the site already shows.
+        has_rank = all(str(r["raw_fmt"] or "list4") == "list4" for r in rows)
+        ranked = sorted(rows, key=lambda r: (r["status"] != "ok" or r["cover_rank"] != 0, 0.0 if has_rank else -_site_score(r)))
+        arr = [[str(r["url"]), int(r["width"] or 0), int(r["height"] or 0), i] for i, r in enumerate(ranked)]
+        return json.dumps(arr, ensure_ascii=False, separators=(",", ":")), 1
 
     arr = [_format_photo_entry(r, idx, include_hidden=include_hidden) for idx, r in enumerate(rows)]
     return json.dumps(arr, ensure_ascii=False, separators=(",", ":")), 1
