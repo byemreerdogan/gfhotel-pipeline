@@ -3,15 +3,21 @@ import asyncio, json, sys, aiohttp
 from urllib.parse import quote
 from common import *
 inp = json.load(open(sys.argv[1])); L = ['en', 'tr', 'de', 'fr', 'es', 'it', 'nl', 'pt', 'pl', 'sv', 'ru', 'ar', 'ja', 'zh']
-ents = inp['wiki']; rows = []; sem = asyncio.Semaphore(8)
+ents = inp['wiki']; rows = []; sem = asyncio.Semaphore(3); ST = {}
 async def j(s, u, **k):
-    for i in range(4):
+    for i in range(7):
+        wait = 3 * (i + 1)
         try:
-            async with sem, s.get(u, timeout=aiohttp.ClientTimeout(total=40), **k) as r:
-                if r.status == 200: return await r.json()
-                if r.status == 404: return None
-        except Exception: pass
-        await asyncio.sleep(2 * (i + 1))
+            async with sem:
+                async with s.get(u, timeout=aiohttp.ClientTimeout(total=40), **k) as r:
+                    await asyncio.sleep(.15)
+                    if r.status == 200: return await r.json()
+                    if r.status == 404: return None
+                    ST[r.status] = ST.get(r.status, 0) + 1
+                    if (r.headers.get('retry-after') or '').isdigit(): wait = max(wait, int(r.headers['retry-after']))
+        except Exception as x: ST[repr(x)[:60]] = ST.get(repr(x)[:60], 0) + 1
+        await asyncio.sleep(min(wait, 90))
+    ST['lost'] = ST.get('lost', 0) + 1
 async def one(s, e):
     d = await j(s, 'https://en.wikipedia.org/w/api.php', params={'action': 'query', 'titles': e, 'prop': 'langlinks|pageprops', 'lllimit': '500', 'redirects': '1', 'format': 'json', 'formatversion': '2'})
     if not d: return
@@ -25,5 +31,5 @@ async def one(s, e):
     await asyncio.gather(*(pv(l, ti) for l, ti in t.items())); rows.append(r)
 async def main():
     async with aiohttp.ClientSession(headers=H) as s: await asyncio.gather(*(one(s, e) for e in ents))
-    dump(rows, sys.argv[2])
+    dump(rows, sys.argv[2]); print(ST)
 asyncio.run(main())
