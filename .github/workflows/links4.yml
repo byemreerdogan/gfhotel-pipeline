@@ -2,6 +2,8 @@ name: resolve-links4
 # Her rezervasyon sitesi icin iki sorgu + kontrol (pipeline/links4.py); ham bulgu, sifreli -> data dali enrich/out/links4_*.age
 on:
   workflow_dispatch:
+    inputs:
+      set: { description: "links3 = whole list; other names: enrich/<name>_in.jsonl.gz.age", default: "links3" }
 permissions: { contents: write }
 env:
   AGE_RECIPIENT: age1g76m28pwsjp5xmsnnyj3hkvhxu3y2tr3v23ma3g82ztksx7try3sn273wp
@@ -17,7 +19,7 @@ jobs:
       - env: { INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}" }
         run: |
           echo "$INPUT_AGE_KEY" > /tmp/in.key
-          age -d -i /tmp/in.key enrich/links3_in.jsonl.gz.age > /tmp/in.jsonl.gz
+          age -d -i /tmp/in.key "enrich/${{ inputs.set }}_in.jsonl.gz.age" > /tmp/in.jsonl.gz
           python3 pipeline/links4.py /tmp/in.jsonl.gz /tmp/links4_${{ matrix.shard }}.jsonl ${{ matrix.shard }} 20
       - uses: ./.github/actions/commit-data
-        with: { file: "/tmp/links4_${{ matrix.shard }}.jsonl", dest: "enrich/out/links4_${{ matrix.shard }}.jsonl.gz.age" }
+        with: { file: "/tmp/links4_${{ matrix.shard }}.jsonl", dest: "enrich/out/links4${{ inputs.set != 'links3' && inputs.set || '' }}_${{ matrix.shard }}.jsonl.gz.age" }
