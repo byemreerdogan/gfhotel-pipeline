@@ -14,7 +14,7 @@ import sys
 import time
 
 from gfcore.deepseek import DeepSeekVisionClient
-from gfcore.photos import _download_cover_thumb, deepseek_key_from_env
+from gfcore.photos import _download_cover_thumb, deepseek_key_from_env, shows_hotel
 
 
 def main() -> None:
@@ -52,11 +52,15 @@ def main() -> None:
             it["s"], it["scat"] = v.get("verdict"), v.get("category")
             it["ds"] = int(it["s"] == "keep" and it["scat"] in bp.GOOD_VISION_CATS)
             it["by"] = "sheet"
-            if not it["ds"]:
+            if it["ds"] and not shows_hotel(cl, it, it["scat"], it["full_b64"]):
+                it["ds"], it["by"] = 0, "scene"
+            elif not it["ds"]:
                 v2, _ = cl.call_json(cc.C_SINGLE_SYS_PROMPT, [{"text": f"Audit this single cover photo for hotel={it['name']} ({it['city']}, {it['country_code']})."}, {"inlineData": {"mimeType": "image/jpeg", "data": it["full_b64"]}}], cc.C_SINGLE_SCHEMA)
                 it["p"], it["pcat"] = v2.get("verdict"), v2.get("category")
                 it["ds"] = int(it["p"] == "keep" and it["pcat"] in bp.GOOD_VISION_CATS)
                 it["by"] = "single"
+                if it["ds"] and not shows_hotel(cl, it, it["pcat"], it["full_b64"]):
+                    it["ds"], it["by"] = 0, "scene"
 
     with concurrent.futures.ThreadPoolExecutor(8) as ex:
         list(ex.map(sheet, [items[i : i + 9] for i in range(0, len(items), 9)]))

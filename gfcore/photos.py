@@ -421,6 +421,37 @@ def _first_alive_cover(it: dict[str, Any], pv_mod: Any, bp_mod: Any) -> dict[str
     return {"ok": False, "dead": dead, "at": 0}
 
 
+OUTDOOR = ("exterior", "pool_garden")
+SCENE_SYS = (
+    "You check one outdoor photo from a hotel's website. Say what it mainly shows. "
+    "hotel_property: any part of an accommodation or its grounds is visible, such as a building or house, entrance, courtyard, terrace, "
+    "balcony, garden, pool, sun loungers, tent, cabin, private beach set-up or outdoor restaurant. A person in it does not matter. "
+    "scenery: only nature or a view (beach, sea, mountains, park, road, sky, skiing, animals, flowers) with no part of an accommodation in it. "
+    "landmark_or_city: a famous sight, church, theatre, monument, bridge, skyline or public street, not the hotel. "
+    "drawing: an illustration, painting or computer drawing instead of a photo. "
+    "verdict is keep for hotel_property and reject for the others. If a building in the picture could well be the hotel, answer hotel_property."
+)
+SCENE_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "verdict": {"type": "STRING", "enum": ["keep", "reject"]},
+        "category": {"type": "STRING", "enum": ["hotel_property", "scenery", "landmark_or_city", "drawing"]},
+    },
+}
+
+
+def shows_hotel(client: Any, it: dict[str, Any], cat: str, b64: str, deadline: float | None = None) -> bool:
+    """DeepSeek calls a view or a city sight 'exterior' too easily: outdoor photos get one more question. Gemini does not need it."""
+    if cat not in OUTDOOR or not getattr(client, "scene_check", False):
+        return True
+    parts = [
+        {"text": f"Hotel: {it['name']} ({it['city']}, {it['country_code']})."},
+        {"inlineData": {"mimeType": "image/jpeg", "data": b64}},
+    ]
+    r, _ = client.call_json(SCENE_SYS, parts, SCENE_SCHEMA, deadline=deadline)
+    return str(r.get("category") or "hotel_property") == "hotel_property"
+
+
 def _judge_covers(
     grid_items: list[dict[str, Any]], client: Any, pv_mod: Any, bp_mod: Any, cc_mod: Any, deadline: float
 ) -> tuple[list[tuple[str, tuple[Any, ...]]], collections.Counter[str], int, str]:
@@ -449,7 +480,9 @@ def _judge_covers(
             p1_v = str(vr1.get("verdict") or "unsure")
             p1_cat = str(vr1.get("category") or "irrelevant")
 
-            if p1_v == "keep" and p1_cat in bp_mod.GOOD_VISION_CATS and not it["hard_bad"] and it["w"] >= 200:
+            p1_ok = p1_v == "keep" and p1_cat in bp_mod.GOOD_VISION_CATS and not it["hard_bad"] and it["w"] >= 200
+            scene_bad = p1_ok and not shows_hotel(client, it, p1_cat, it["full_b64"], deadline)
+            if p1_ok and not scene_bad:
                 ops.append((
                     "UPDATE photos SET status='ok', width=?, height=?, photo_class=?, cover_rank=0, checked_at=? WHERE id=?",
                     (it["w"], it["h"], p1_cat, _now_iso(), cov_pid),
@@ -466,12 +499,16 @@ def _judge_covers(
                 {"text": f"Audit this single cover photo for hotel={it['name']} ({it['city']}, {it['country_code']})."},
                 {"inlineData": {"mimeType": "image/jpeg", "data": it["full_b64"]}},
             ]
-            vr2, _ = client.call_json(cc_mod.C_SINGLE_SYS_PROMPT, p2_parts, cc_mod.C_SINGLE_SCHEMA, deadline=deadline)
-            calls += 1
+            if scene_bad:
+                vr2 = {"verdict": "reject", "category": "irrelevant"}
+            else:
+                vr2, _ = client.call_json(cc_mod.C_SINGLE_SYS_PROMPT, p2_parts, cc_mod.C_SINGLE_SCHEMA, deadline=deadline)
+                calls += 1
             p2_v = str(vr2.get("verdict") or "unsure") if isinstance(vr2, dict) else "unsure"
             p2_cat = str(vr2.get("category") or "irrelevant") if isinstance(vr2, dict) else "irrelevant"
 
-            if p2_v == "keep" and p2_cat in bp_mod.GOOD_VISION_CATS and not it["hard_bad"] and it["w"] >= 200:
+            p2_ok = p2_v == "keep" and p2_cat in bp_mod.GOOD_VISION_CATS and not it["hard_bad"] and it["w"] >= 200
+            if p2_ok and shows_hotel(client, it, p2_cat, it["full_b64"], deadline):
                 ops.append((
                     "UPDATE photos SET status='ok', width=?, height=?, photo_class=?, cover_rank=0, checked_at=? WHERE id=?",
                     (it["w"], it["h"], p2_cat, _now_iso(), cov_pid),
@@ -507,7 +544,7 @@ def _judge_covers(
                 calls += 1
                 fv = str(fvr.get("verdict") or "unsure") if isinstance(fvr, dict) else "unsure"
                 fc = str(fvr.get("category") or "irrelevant") if isinstance(fvr, dict) else "irrelevant"
-                if fv == "keep" and fc in bp_mod.GOOD_VISION_CATS:
+                if fv == "keep" and fc in bp_mod.GOOD_VISION_CATS and shows_hotel(client, it, fc, fdl["full_b64"], deadline):
                     ops.append((
                         "UPDATE photos SET status='ok', width=?, height=?, photo_class=?, cover_rank=0, checked_at=? WHERE id=?",
                         (fdl["w"], fdl["h"], fc, _now_iso(), fb_pid),

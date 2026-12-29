@@ -62,3 +62,14 @@ def test_money_stops_the_run():
 def test_peak_hours():
     assert is_peak(dt.datetime(2026, 12, 29, 7)) and not is_peak(dt.datetime(2026, 12, 29, 16))
     assert not is_peak(dt.datetime(2027, 1, 2, 7))
+
+
+def test_outdoor_photos_get_a_scene_question():
+    from gfcore.photos import shows_hotel
+
+    it = {"name": "H", "city": "C", "country_code": "FR"}
+    c, seen = _client([_r(200, '{"verdict":"reject","category":"scenery"}'), _r(200, '{"verdict":"keep","category":"hotel_property"}')])
+    assert not shows_hotel(c, it, "exterior", "QUJD")
+    assert shows_hotel(c, it, "pool_garden", "QUJD")
+    assert shows_hotel(c, it, "room", "QUJD") and len(seen) == 2
+    assert shows_hotel(object(), it, "exterior", "QUJD")

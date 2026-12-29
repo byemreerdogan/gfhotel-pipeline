@@ -24,6 +24,8 @@ def is_peak(now: dt.datetime) -> bool:
 class DeepSeekVisionClient:
     """Stops with cc_mod.DailyQuotaError (the caller saves its work) when the budget is spent or the balance is empty."""
 
+    scene_check = True
+
     def __init__(self, api_key: str, cc_mod: Any, *, budget_usd: float, post: Any = None, sleep_fn: Any = time.sleep) -> None:
         self.api_key = api_key
         self.cc_mod = cc_mod
