@@ -1,0 +1,38 @@
+name: second_look
+# DeepSeek reads stored page texts of hotels that are about to be taken down. Input and output are encrypted.
+on:
+  workflow_dispatch:
+    inputs:
+      budget_usd: { description: "spending limit (USD)", default: "0.30" }
+permissions:
+  contents: write
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq age zstd
+          pip install -q aiohttp selectolax pypdf requests pillow numpy zstandard
+      - env:
+          INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}"
+          DEEPSEEK_API_KEY: "${{ secrets.DEEPSEEK_API_KEY }}"
+          GEMINI_PAID_KEY: "${{ secrets.GEMINI_PAID_KEY }}"
+          BUDGET: "${{ inputs.budget_usd }}"
+        run: |
+          set -euo pipefail
+          umask 077
+          W=/tmp/sl; mkdir -p "$W"; trap 'rm -rf "$W" /tmp/dd' EXIT
+          printf '%s\n' "$INPUT_AGE_KEY" > "$W/in.key"
+          git clone -q --depth 1 -b data "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" /tmp/dd
+          age -d -i "$W/in.key" /tmp/dd/qa/second_look_in.jsonl.gz.age | gunzip > "$W/in.jsonl"
+          rm -f "$W/in.key"
+          python3 -m gfcore.second_look --in "$W/in.jsonl" --out "$W/out.jsonl" --budget-usd "$BUDGET"
+          gzip -c "$W/out.jsonl" | age -r age1g76m28pwsjp5xmsnnyj3hkvhxu3y2tr3v23ma3g82ztksx7try3sn273wp -r age1782zp6juna96rv3cluxt5m66mtmsgaghhstnf86786lecld7vqyq253m2a > /tmp/dd/qa/second_look_out.jsonl.gz.age
+          cd /tmp/dd
+          git config user.name "gf-bot" && git config user.email "gf-bot@users.noreply.github.com"
+          git add qa/second_look_out.jsonl.gz.age && git commit -qm "second look (encrypted)"
+          for i in 1 2 3; do git pull -q --rebase origin data && git push -q origin data && break; sleep 5; done

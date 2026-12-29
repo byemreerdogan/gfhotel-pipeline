@@ -73,3 +73,12 @@ def test_outdoor_photos_get_a_scene_question():
     assert shows_hotel(c, it, "pool_garden", "QUJD")
     assert shows_hotel(c, it, "room", "QUJD") and len(seen) == 2
     assert shows_hotel(object(), it, "exterior", "QUJD")
+
+
+def test_text_question():
+    from gfcore.second_look import ask
+
+    c, seen = _client([_r(200, '{"offers":"yes","whose":"this_hotel","n":1,"quote":"q","why":"w"}')])
+    h = {"name": "H", "city": "C", "cc": "IT", "website": "w", "old_quote": "o", "texts": [{"url": "u", "title": "t", "heading": "", "text": "pane senza glutine"}]}
+    assert ask(c, h)["offers"] == "yes"
+    assert "json" in seen[0]["messages"][0]["content"] and "[1] page: u" in seen[0]["messages"][1]["content"]

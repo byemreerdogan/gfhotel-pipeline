@@ -88,6 +88,20 @@ class DeepSeekVisionClient:
         self, sys_txt: str, user_parts: list[dict[str, Any]], schema: dict[str, Any], *, deadline: float | None = None
     ) -> tuple[Any, str]:
         body, many = self._body(sys_txt, user_parts, schema)
+        return self._send(body, many, deadline)
+
+    def ask_text(self, sys_txt: str, user_txt: str, *, max_tokens: int = 3000, deadline: float | None = None) -> dict[str, Any]:
+        """One question about a text, with thinking; the prompt itself must name json and show the shape."""
+        body = {
+            "model": MODEL,
+            "messages": [{"role": "system", "content": sys_txt}, {"role": "user", "content": user_txt}],
+            "thinking": {"type": "enabled"},
+            "max_tokens": max_tokens,
+            "response_format": {"type": "json_object"},
+        }
+        return self._send(body, False, deadline)[0]
+
+    def _send(self, body: dict[str, Any], many: bool, deadline: float | None) -> tuple[Any, str]:
         bad = 0
         for attempt in range(8):
             if self.stop or self.spent >= self.budget:
