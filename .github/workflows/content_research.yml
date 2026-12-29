@@ -1,0 +1,33 @@
+name: content-research
+# Icerik arastirmasi: rakip rehberlerin populerligi, Reddit ve arama talebi, 14 dilde Vikipedi ilgisi. Sonuclar sifreli -> data dali content/
+on:
+  workflow_dispatch:
+  push: { branches: [content-intel], paths: ["content/**", ".github/workflows/content_research.yml"] }
+permissions: { contents: write }
+env:
+  AGE_RECIPIENT: age1g76m28pwsjp5xmsnnyj3hkvhxu3y2tr3v23ma3g82ztksx7try3sn273wp
+  INPUT_RECIPIENT: age1782zp6juna96rv3cluxt5m66mtmsgaghhstnf86786lecld7vqyq253m2a
+  PYTHONUNBUFFERED: "1"
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 170
+    strategy:
+      fail-fast: false
+      matrix:
+        job: [ranks, reddit, wiki, suggest 0 3, suggest 1 3, suggest 2 3, crawl 0 6, crawl 1 6, crawl 2 6, crawl 3 6, crawl 4 6, crawl 5 6]
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get install -y -qq age p7zip-full && pip install -q requests aiohttp selectolax tldextract
+      - env: { INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}" }
+        run: |
+          echo "$INPUT_AGE_KEY" > /tmp/in.key
+          age -d -i /tmp/in.key content/in.json.gz.age | gunzip > /tmp/in.json; rm /tmp/in.key
+          set -- ${{ matrix.job }}
+          case $1 in
+            reddit) python3 content/reddit.py /tmp/out.jsonl ;;
+            *) python3 content/$1.py /tmp/in.json /tmp/out.jsonl $2 $3 ;;
+          esac
+          echo "NAME=$1$2" >> $GITHUB_ENV
+      - uses: ./.github/actions/commit-data
+        with: { file: "/tmp/out.jsonl", dest: "content/${{ env.NAME }}.jsonl.gz.age" }
