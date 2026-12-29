@@ -11,6 +11,7 @@ checked like a stored one. "unlock": true opens a decision that Claude or the ea
 {"verdict": "assoc", "assoc_url", "quote"} publishes a hotel whose coeliac association page a reader matched by eye.
 {"verdict": "restore"} undoes a removal that had no firm reason (G19): the hotel goes back as it was on the live site, with the
 date it was really last verified; "read_on" is the day its pages were read again; "quote"/"url"/"cc" replace a poor sentence that a reader saw on the hotel's own page.
+{"verdict": "cover", "hide": [photo urls], "kapak": "hash|#color" or ""} hides photos a reader refused and sets the ready-made cover.
 "no_kw": true accepts a sentence that names gluten without a usual phrase ("we separate your meals from food with gluten").
 One line {"finalize": true, "reasons": {id: text}} closes the list: every hotel that is still not published becomes
 "rejected" for good (locked, no daily scan or judge touches it again). The row stays, so its old page can redirect.
@@ -174,6 +175,27 @@ def restore_live(master_path: str, verdicts: list[dict[str, Any]]) -> dict[str, 
     return dict(stats)
 
 
+def set_covers(master_path: str, verdicts: list[dict[str, Any]]) -> dict[str, int]:
+    stats: collections.Counter[str] = collections.Counter()
+    conn = connect_master(master_path)
+    try:
+        now = _now_iso()
+        for v in (x for x in verdicts if x["verdict"] == "cover"):
+            hid = str(v["id"])
+            for u in v.get("hide") or []:
+                stats["photos_hidden"] += conn.execute(
+                    "UPDATE photos SET status='hide', photo_class='logo_text_graphic', checked_at=? WHERE hotel_id=? AND url=?", (now, hid, str(u))
+                ).rowcount
+            if "kapak" in v:
+                stats["covers"] += conn.execute(
+                    "UPDATE hotels SET kapak=?, dirty_mask=dirty_mask|?, updated_at=? WHERE id=?", (str(v["kapak"]), DIRTY_CORE, now, hid)
+                ).rowcount
+        conn.commit()
+    finally:
+        conn.close()
+    return dict(stats)
+
+
 def finalize_rest(master_path: str, verdicts: list[dict[str, Any]]) -> dict[str, int]:
     """Nobody stays in waiting: hold / review / candidate rows, and published rows under a hard hold lock, are rejected."""
     order = next((v for v in verdicts if v.get("finalize")), None)
@@ -295,7 +317,7 @@ def run(master_path: str, packets_zst: str, verdicts: list[dict[str, Any]], *, r
     recs: list[dict[str, Any]] = []
     for r in rows:
         v = want.get(str(r["id"]))
-        if not v or v["verdict"] in ("quote", "lift", "assoc", "restore") or (r["state"] in ("published", "hold") and not v.get("force")):
+        if not v or v["verdict"] in ("quote", "lift", "assoc", "restore", "cover") or (r["state"] in ("published", "hold") and not v.get("force")):
             continue
         if v["verdict"] == "hold":
             recs.append({"id": r["id"], "decision": "hold", "by": "manual_read", "reject_codes": ["manual_read"],
@@ -413,6 +435,7 @@ def _cli() -> None:
         print(json.dumps({"assoc": publish_assoc(a.master, verdicts, a.run_id)}), flush=True)
         print(json.dumps({"lift": lift_rescan_holds(a.master, verdicts)}), flush=True)
         print(json.dumps({"restore": restore_live(a.master, verdicts)}), flush=True)
+        print(json.dumps({"covers": set_covers(a.master, verdicts)}), flush=True)
         print(json.dumps({"quotes": swap_quotes(a.master, a.packets_zst, verdicts)}), flush=True)
         print(json.dumps({"badge": set_own_badge(a.master, verdicts)}), flush=True)
         print(json.dumps({"final": finalize_rest(a.master, orders)}), flush=True)
