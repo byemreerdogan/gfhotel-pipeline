@@ -15,6 +15,7 @@ import collections
 import datetime
 import json
 import os
+import re
 import shutil
 import sqlite3
 import sys
@@ -180,6 +181,27 @@ def _serialize_links(
     return json.dumps(out, ensure_ascii=False, separators=(",", ":"))
 
 
+_SCOPE_WORDS = (
+    ("breakfast", re.compile(r"\bbreakfasts?\b|\bin the morning\b|\bevery morning\b|\bbread rolls?\b", re.I)),
+    ("restaurant", re.compile(r"\brestaurants?\b|\bmenus?\b|\bkitchen\b|\bcuisine\b|\bdish(?:es)?\b|\bmeals?\b|\bdinner\b|\blunch\b|\bpizzas?\b|\bpasta\b|\bchefs?\b", re.I)),
+    ("on_request", re.compile(r"\b(?:on|upon|by) request\b|\bin advance\b|\b(?:advance|prior) notice\b|\blet us know\b|\b(?:when|time of) booking\b|\bbeforehand\b", re.I)),
+)
+
+
+def fill_scope(conn: sqlite3.Connection, hotel_id: str, quote: str, qt_json: Any) -> str:
+    """A hotel without a scope drops out of the breakfast / restaurant lists. Same sentence as on the live site: its old
+    scope stays. Another sentence: only what the sentence itself says."""
+    base = conn.execute(
+        "SELECT quote, scope_json FROM evidence WHERE hotel_id=? AND decision_by='baseline_import' ORDER BY id LIMIT 1", (hotel_id,)
+    ).fetchone()
+    if base and base["scope_json"] and quote and str(base["quote"] or "").split() == quote.split():
+        old = site_scope(base["scope_json"])
+        if old not in ("", "other", None):
+            return str(old)
+    en = (_safe_json_loads(qt_json, {}) or {}).get("en") if qt_json else ""
+    return ",".join(k for k, rx in _SCOPE_WORDS if rx.search(str(en or quote)))
+
+
 def site_scope(scope: Any) -> Any:
     """The site reads `scope` as "breakfast,restaurant"; judge results are stored as a JSON list."""
     s = str(scope or "")
@@ -199,7 +221,11 @@ def _hotel_row_dict(
     d = dict(r)
     dirty = int(d.get("dirty_mask") or 0)
 
-    if force_from_tables or (dirty & DIRTY_IMG):
+    # A cover checked after the import changes the order of the photos, so the old list may not be copied then.
+    checked = not include_hidden and conn.execute(
+        "SELECT 1 FROM photos WHERE hotel_id=? AND status='ok' AND (checked_at>? OR ?) LIMIT 1", (d["id"], str(d.get("imported_at") or ""), dirty)
+    ).fetchone()
+    if force_from_tables or (dirty & DIRTY_IMG) or checked:
         img_val, has_img = _serialize_img(conn, d["id"], d["raw_img_json"], include_hidden=include_hidden)
     else:
         img_val, has_img = d["raw_img_json"], d["has_img"]
@@ -241,7 +267,7 @@ def _hotel_row_dict(
         "lon": d["lon"],
         "website": d["website"],
         "badge": d["badge"],
-        "scope": site_scope(d["scope"]) if dirty & DIRTY_CORE else d["scope"],
+        "scope": (site_scope(d["scope"]) or fill_scope(conn, d["id"], str(d["quote"] or ""), qt_val)) if dirty & DIRTY_CORE else d["scope"],
         "cc": d["cc"],
         "certification": d["certification"],
         "quote": d["quote"],
