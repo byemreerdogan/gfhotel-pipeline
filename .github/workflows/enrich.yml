@@ -1,11 +1,14 @@
 name: enrich
 # Unified Stage 5 enrichment workflow (C1-C8, D1-D8, E1-E8, F1-F2, B13).
-# Daily crons (08:10 and 20:45 UTC) runs deterministic checks + evidence-gated 3x3 Vision + changed-only translations.
+# Daily crons (08:10, spares 09:37 and 12:37, and 20:45 UTC) run deterministic checks + evidence-gated 3x3 Vision + changed-only translations.
 # Public repo hygiene: master.sqlite stays age-encrypted on Release `master-db`; origin/data gets numeric JSON only.
 on:
   schedule:
     # The free Gemini quota renews at 08:00 UTC (summer 07:00); the evening run uses what the judge left over.
+    # GitHub starts scheduled runs hours late (28 Dec: 08:10 -> 18:55), so there are spare starts; without quota a run ends in minutes.
     - cron: "10 8 * * *"
+    - cron: "37 9 * * *"
+    - cron: "37 12 * * *"
     - cron: "45 20 * * *"
   workflow_dispatch:
     inputs:
