@@ -1,10 +1,10 @@
 """For every site: robots.txt, ads.txt, sitemaps -> all gluten-free travel articles; Pinterest save counts; article facts.
 usage: crawl.py in.json out.jsonl shard n"""
 import asyncio, gzip, json, re, sys, time
-from urllib.parse import urljoin, urlparse
+from urllib.parse import quote, urljoin, urlparse
 from urllib.robotparser import RobotFileParser
 import aiohttp
-from selectolax.parser import HTMLParser
+from selectolax.lexbor import LexborHTMLParser as HTMLParser
 from common import *
 
 inp = json.load(open(sys.argv[1])); out = sys.argv[2]; SH, N = int(sys.argv[3]), int(sys.argv[4])
@@ -39,7 +39,7 @@ async def pins(s, u):
     global pin_fail
     if pin_fail > 25: return None
     async with pin_sem:
-        st, b, _ = await get(s, 'https://widgets.pinterest.com/v1/urls/count.json?url=' + aiohttp.helpers.quote(u, safe=''), 20)
+        st, b, _ = await get(s, 'https://widgets.pinterest.com/v1/urls/count.json?url=' + quote(u, safe=''), 20)
         await asyncio.sleep(0.12)
     m = re.search(r'"count":\s*(\d+)', b or '')
     if st == 200 and m: pin_fail = 0; return int(m[1])
