@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-29T15:56:01Z",
+  "generated_at": "2026-12-29T15:59:20Z",
   "total_hotels": 14588,
   "by_state": {
     "published": 13146,
@@ -60,13 +60,12 @@
     },
     "translations": {
       "hide": 138,
-      "ok": 14449,
-      "pending": 1
+      "ok": 14450
     }
   },
-  "pending_any_hotels": 955,
-  "fully_checked_hotels": 13633,
-  "stage5_core_pending_hotels": 1,
+  "pending_any_hotels": 954,
+  "fully_checked_hotels": 13634,
+  "stage5_core_pending_hotels": 0,
   "live_open_reviews": 134,
   "photos_pending_hotels": 954,
   "live_drops": {
@@ -377,10 +376,28 @@
   },
   "pages_total": 153790,
   "decisions_total": 2370,
-  "translation_quote_keys": 16375,
+  "translation_quote_keys": 16376,
   "photos_total": 50620,
   "links_total": 42880,
   "recent_runs": [
+    {
+      "run_id": "enrich-52557925737-tr",
+      "job": "translate_pending",
+      "started_at": "2026-12-29T15:57:23Z",
+      "finished_at": "2026-12-29T15:59:19Z",
+      "expected": 1,
+      "processed": 1,
+      "status": "done"
+    },
+    {
+      "run_id": "enrich-52557925737-hash",
+      "job": "translate_hash_check",
+      "started_at": "2026-12-29T15:57:18Z",
+      "finished_at": "2026-12-29T15:57:19Z",
+      "expected": 14588,
+      "processed": 14588,
+      "status": "done"
+    },
     {
       "run_id": "manual-hash-52557536132-hash",
       "job": "translate_hash_check",
@@ -452,24 +469,6 @@
       "expected": 14588,
       "processed": 14588,
       "status": "done"
-    },
-    {
-      "run_id": "enrich-52533427723-places",
-      "job": "enrich_places",
-      "started_at": "2026-12-29T13:44:12Z",
-      "finished_at": "2026-12-29T13:44:12Z",
-      "expected": 14588,
-      "processed": 14588,
-      "status": "done"
-    },
-    {
-      "run_id": "enrich-52439567993-find",
-      "job": "photo_find",
-      "started_at": "2026-12-29T03:18:45Z",
-      "finished_at": "2026-12-29T03:21:37Z",
-      "expected": 82,
-      "processed": 3,
-      "status": "quota_wait"
     }
   ]
 }
