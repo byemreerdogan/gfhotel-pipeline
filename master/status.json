@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-30T01:47:34Z",
+  "generated_at": "2026-12-30T09:45:06Z",
   "total_hotels": 14588,
   "by_state": {
     "published": 13317,
@@ -351,6 +351,15 @@
   "links_total": 42932,
   "recent_runs": [
     {
+      "run_id": "manual-hash-52723874918-hash",
+      "job": "translate_hash_check",
+      "started_at": "2026-12-30T09:45:05Z",
+      "finished_at": "2026-12-30T09:45:06Z",
+      "expected": 14588,
+      "processed": 14588,
+      "status": "done"
+    },
+    {
       "run_id": "enrich-52656446966-vis",
       "job": "photos_vision",
       "started_at": "2026-12-30T01:45:55Z",
@@ -427,15 +436,6 @@
       "job": "translate_hash_check",
       "started_at": "2026-12-29T17:15:41Z",
       "finished_at": "2026-12-29T17:15:42Z",
-      "expected": 14588,
-      "processed": 14588,
-      "status": "done"
-    },
-    {
-      "run_id": "manual-hash-52571817297-hash",
-      "job": "translate_hash_check",
-      "started_at": "2026-12-29T17:11:52Z",
-      "finished_at": "2026-12-29T17:11:53Z",
       "expected": 14588,
       "processed": 14588,
       "status": "done"
