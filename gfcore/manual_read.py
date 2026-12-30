@@ -11,7 +11,8 @@ checked like a stored one. "unlock": true opens a decision that Claude or the ea
 {"verdict": "assoc", "assoc_url", "quote"} publishes a hotel whose coeliac association page a reader matched by eye.
 {"verdict": "restore"} undoes a removal that had no firm reason (G19): the hotel goes back as it was on the live site, with the
 date it was really last verified; "read_on" is the day its pages were read again; "quote"/"url"/"cc" replace a poor sentence that a reader saw on the hotel's own page.
-{"verdict": "cover", "hide": [photo urls], "kapak": "hash|#color" or ""} hides photos a reader refused and sets the ready-made cover.
+{"verdict": "cover", "hide": [photo urls], "kapak": "hash|#color" or "", "add": [{"url","width","height","rank"}]} hides photos a reader
+refused, adds photos that a reader (or the hotel itself) picked and sets the ready-made cover.
 "no_kw": true accepts a sentence that names gluten without a usual phrase ("we separate your meals from food with gluten").
 One line {"finalize": true, "reasons": {id: text}} closes the list: every hotel that is still not published becomes
 "rejected" for good (locked, no daily scan or judge touches it again). The row stays, so its old page can redirect.
@@ -27,7 +28,7 @@ from typing import Any
 from gfcore.adjudicate import _load_packets_zst, packets_or_prior
 from gfcore.extract import EvidencePacket
 from gfcore.judge import _apply_grounding, _pick_evidence_packet, _prefer_prior_quote
-from gfcore.master import DIRTY_CORE, DIRTY_QT, DIRTY_TC, _now_iso, _safe_json_loads, connect_master, merge_judge_results, quote_sha256
+from gfcore.master import DIRTY_CORE, DIRTY_IMG, DIRTY_QT, DIRTY_TC, _now_iso, _safe_json_loads, connect_master, merge_judge_results, quote_sha256
 from gfcore.rules import KW, _norm_ws, is_complete_quote, quote_is_messy, tidy_quote, verify_verbatim_quote
 
 
@@ -186,6 +187,17 @@ def set_covers(master_path: str, verdicts: list[dict[str, Any]]) -> dict[str, in
                 stats["photos_hidden"] += conn.execute(
                     "UPDATE photos SET status='hide', photo_class='logo_text_graphic', checked_at=? WHERE hotel_id=? AND url=?", (now, hid, str(u))
                 ).rowcount
+            for ph in v.get("add") or []:
+                if conn.execute("SELECT 1 FROM photos WHERE hotel_id=? AND url=?", (hid, str(ph["url"]))).fetchone():
+                    continue
+                rank = int(ph["rank"])
+                stats["photos_added"] += conn.execute(
+                    """INSERT INTO photos (hotel_id, url, source_page, width, height, photo_class, status, cover_rank, checked_at, raw_fmt, orig_idx)
+                       SELECT id, ?, ?, ?, ?, ?, 'ok', ?, ?, 'list4', ? FROM hotels WHERE id=?""",
+                    (str(ph["url"]), str(ph.get("source_page") or ""), int(ph["width"]), int(ph["height"]),
+                     str(ph.get("photo_class") or "food_closeup"), rank, now, rank, hid),
+                ).rowcount
+                conn.execute("UPDATE hotels SET dirty_mask=dirty_mask|?, updated_at=? WHERE id=?", (DIRTY_CORE | DIRTY_IMG, now, hid))
             if "kapak" in v:
                 stats["covers"] += conn.execute(
                     "UPDATE hotels SET kapak=?, dirty_mask=dirty_mask|?, updated_at=? WHERE id=?", (str(v["kapak"]), DIRTY_CORE, now, hid)
