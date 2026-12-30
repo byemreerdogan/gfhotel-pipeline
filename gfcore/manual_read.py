@@ -119,7 +119,7 @@ def set_own_badge(master_path: str, verdicts: list[dict[str, Any]]) -> dict[str,
 
 
 def _move(conn: Any, hid: str, p: dict[str, Any], now: str) -> bool:
-    old = str(conn.execute("SELECT slug FROM hotels WHERE id=?", (hid,)).fetchone()[0])
+    old, old_city = (str(x) for x in conn.execute("SELECT slug, city_slug FROM hotels WHERE id=?", (hid,)).fetchone())
     if conn.execute("SELECT 1 FROM hotels WHERE slug=? AND id<>?", (p["slug"], hid)).fetchone():
         return False
     conn.execute(
@@ -129,6 +129,8 @@ def _move(conn: Any, hid: str, p: dict[str, Any], now: str) -> bool:
     )
     if old != p["slug"]:
         conn.execute("INSERT OR REPLACE INTO aliases(kind, old, new) VALUES('hotel', ?, ?)", (old, p["slug"]))
+    if not conn.execute("SELECT 1 FROM hotels WHERE city_slug=?", (old_city,)).fetchone():  # nobody left there: its page follows the hotel
+        conn.execute("INSERT OR REPLACE INTO aliases(kind, old, new) VALUES('city', ?, ?)", (old_city, p["city_slug"]))
     if not conn.execute("SELECT 1 FROM places WHERE place_type IN ('city','city_hold') AND slug=?", (p["city_slug"],)).fetchone():
         conn.execute(
             """INSERT INTO places(place_type, key_id, slug, name, admin1, country_code, hotel_count, lat, lon, img, page)
@@ -146,6 +148,24 @@ def _move(conn: Any, hid: str, p: dict[str, Any], now: str) -> bool:
                VALUES(?, ?, 'ok', 'manual_read', 'place_corrected', ?)""", (hid, field, now),
         )
     return True
+
+
+def add_city_aliases(master_path: str, verdicts: list[dict[str, Any]]) -> int:
+    """{"verdict": "city_alias", "old", "new"}: the page of a town without hotels leads to another town."""
+    conn = connect_master(master_path)
+    n = 0
+    try:
+        for v in (x for x in verdicts if x.get("verdict") == "city_alias"):
+            if conn.execute("SELECT 1 FROM hotels WHERE city_slug=?", (v["old"],)).fetchone() or not conn.execute(
+                "SELECT 1 FROM hotels WHERE city_slug=? AND state='published'", (v["new"],)
+            ).fetchone():
+                continue
+            conn.execute("INSERT OR REPLACE INTO aliases(kind, old, new) VALUES('city', ?, ?)", (v["old"], v["new"]))
+            n += 1
+        conn.commit()
+    finally:
+        conn.close()
+    return n
 
 
 def restore_live(master_path: str, verdicts: list[dict[str, Any]]) -> dict[str, int]:
@@ -482,6 +502,7 @@ def _cli() -> None:
         print(json.dumps({"assoc": publish_assoc(a.master, verdicts, a.run_id)}), flush=True)
         print(json.dumps({"lift": lift_rescan_holds(a.master, verdicts)}), flush=True)
         print(json.dumps({"restore": restore_live(a.master, verdicts)}), flush=True)
+        print(json.dumps({"city_alias": add_city_aliases(a.master, verdicts)}), flush=True)
         print(json.dumps({"covers": set_covers(a.master, verdicts)}), flush=True)
         print(json.dumps({"quotes": swap_quotes(a.master, a.packets_zst, verdicts)}), flush=True)
         print(json.dumps({"badge": set_own_badge(a.master, verdicts)}), flush=True)

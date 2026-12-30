@@ -26,6 +26,7 @@ def test_hotel_moves_to_its_real_town(tmp_path):
     r = c.execute("SELECT slug, city_slug, country_code, state FROM hotels WHERE id='h'").fetchone()
     assert tuple(r) == ("alma-comporta", "comporta-pt", "PT", "published")
     assert c.execute("SELECT new FROM aliases WHERE old='alma-us'").fetchone()[0] == "alma-comporta"
+    assert c.execute("SELECT new FROM aliases WHERE kind='city' AND old='sterling-us'").fetchone()[0] == "comporta-pt"
     assert c.execute("SELECT COUNT(*) FROM places WHERE slug='comporta-pt'").fetchone()[0] == 1
 
 
