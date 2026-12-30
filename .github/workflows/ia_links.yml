@@ -1,0 +1,24 @@
+name: ia-links
+# Internet Archive lookups for hotel pages; input and output are age-encrypted.
+on:
+  workflow_dispatch: {}
+permissions: { contents: read }
+env:
+  OUT_RECIPIENT: age1g76m28pwsjp5xmsnnyj3hkvhxu3y2tr3v23ma3g82ztksx7try3sn273wp
+jobs:
+  ia:
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    strategy: { fail-fast: false, matrix: { shard: [0, 1, 2, 3, 4, 5] } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get install -y -qq age && pip install -q requests
+      - env: { INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}" }
+        run: |
+          echo "$INPUT_AGE_KEY" > /tmp/in.key
+          git fetch -q --depth 1 origin data && git show FETCH_HEAD:enrich/ia_in.jsonl.age > /tmp/in.age
+          age -d -i /tmp/in.key /tmp/in.age > /tmp/in.jsonl && rm /tmp/in.key
+          python3 pipeline/ia_links.py /tmp/in.jsonl /tmp/o.jsonl ${{ matrix.shard }} 6
+          mkdir -p /tmp/o && age -r "$OUT_RECIPIENT" -o /tmp/o/ia${{ matrix.shard }}.jsonl.age /tmp/o.jsonl
+      - uses: actions/upload-artifact@v4
+        with: { name: "ia-${{ matrix.shard }}", path: /tmp/o, retention-days: 3 }
