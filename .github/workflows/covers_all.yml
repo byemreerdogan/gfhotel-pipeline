@@ -1,0 +1,23 @@
+name: covers-all
+# Small covers for all hotels; input and output are age-encrypted (release "covers-enc").
+on:
+  workflow_dispatch: {}
+permissions: { contents: write }
+env:
+  INPUT_RECIPIENT: age1782zp6juna96rv3cluxt5m66mtmsgaghhstnf86786lecld7vqyq253m2a
+jobs:
+  covers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy: { fail-fast: false, matrix: { shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get install -y -qq age && pip install -q requests pillow
+      - env: { INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}", GH_TOKEN: "${{ github.token }}" }
+        run: |
+          echo "$INPUT_AGE_KEY" > /tmp/in.key
+          gh release download covers-enc -p in.jsonl.age -D /tmp
+          age -d -i /tmp/in.key /tmp/in.jsonl.age > /tmp/in.jsonl && rm /tmp/in.key
+          python3 pipeline/covers_all.py /tmp/in.jsonl /tmp/c${{ matrix.shard }} ${{ matrix.shard }} 12
+          for x in tar jsonl; do age -r "$INPUT_RECIPIENT" -o /tmp/c${{ matrix.shard }}.$x.age /tmp/c${{ matrix.shard }}.$x; done
+          for i in 1 2 3 4; do gh release upload covers-enc /tmp/c${{ matrix.shard }}.tar.age /tmp/c${{ matrix.shard }}.jsonl.age --clobber && break; sleep 10; done
