@@ -27,3 +27,20 @@ def test_hotel_moves_to_its_real_town(tmp_path):
     assert tuple(r) == ("alma-comporta", "comporta-pt", "PT", "published")
     assert c.execute("SELECT new FROM aliases WHERE old='alma-us'").fetchone()[0] == "alma-comporta"
     assert c.execute("SELECT COUNT(*) FROM places WHERE slug='comporta-pt'").fetchone()[0] == 1
+
+
+def test_reviewed_link_reaches_the_site(tmp_path):
+    import json
+
+    from gfcore.links import apply_link_reviews
+    from gfcore.release import _hotel_row_dict
+
+    m = str(tmp_path / "m.sqlite")
+    c = connect_master(m)
+    c.execute("INSERT INTO hotels (id,slug,name,country_code,raw_links_json,state,baseline_state,imported_at,updated_at) "
+              "VALUES ('h','s','H','IT','{}','published','published','2026-01-01','2026-01-01')")
+    c.commit(); c.close()
+    apply_link_reviews(m, [{"id": "h", "set": {"b": "https://www.booking.com/hotel/it/x.html"}}])
+    c = connect_master(m)
+    row = _hotel_row_dict(c, c.execute("SELECT * FROM hotels").fetchone())
+    assert json.loads(row["links"]) == {"b": "https://www.booking.com/hotel/it/x.html"}

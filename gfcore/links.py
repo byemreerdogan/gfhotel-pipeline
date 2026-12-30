@@ -368,6 +368,7 @@ def apply_link_reviews(master_path: str, rows: list[dict[str, Any]], *, source: 
                         "INSERT OR REPLACE INTO link_reviews VALUES(?,?,?,?,?,?)", (hid, prov, str(url), verdict, source, now)
                     )
                     n[f"{field}_{prov}"] += 1
+                    conn.execute("UPDATE hotels SET dirty_mask=dirty_mask|? WHERE id=?", (DIRTY_LINKS, hid))
         conn.commit()
         return dict(n)
     finally:

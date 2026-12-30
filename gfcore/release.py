@@ -211,6 +211,14 @@ def site_scope(scope: Any) -> Any:
     return ",".join(dict.fromkeys(str(x) for x in val)) if isinstance(val, list) else ""
 
 
+def _links_reviewed(conn: sqlite3.Connection, hotel_id: str) -> bool:
+    """A link that was reviewed after the import must reach the site: the imported list is stale then."""
+    try:
+        return conn.execute("SELECT 1 FROM link_reviews WHERE hotel_id=? LIMIT 1", (hotel_id,)).fetchone() is not None
+    except sqlite3.OperationalError:  # table not created yet
+        return False
+
+
 def cover_photo(img_json: Any) -> str:
     """The photo the site shows first; same rule as bestImgs() of the site."""
     arr = _safe_json_loads(img_json, []) if img_json else []
@@ -254,7 +262,7 @@ def _hotel_row_dict(
     else:
         img_val, has_img = d["raw_img_json"], d["has_img"]
 
-    if force_from_tables or (dirty & DIRTY_LINKS):
+    if force_from_tables or (dirty & DIRTY_LINKS) or (not include_hidden and _links_reviewed(conn, d["id"])):
         links_val = _serialize_links(
             conn, d["id"], d["raw_links_json"], d.get("links_flags_json"), include_hidden=include_hidden
         )
