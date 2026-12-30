@@ -1,10 +1,10 @@
 # Master Database Status (Numeric Only)
 
-- Updated: `2026-12-30T09:48:09Z`
+- Updated: `2026-12-30T13:07:47Z`
 - Total hotels: **14588** | Fully checked: **13713** | Any pending/retry: **875**
 - Stage 5 core pending/retry (excl. photos): **0** | Live open reviews (excl. photos): **134** | Photos pending (separate): **875**
-- Live drops: **425** / **13239** checked (**3.21%**) of 13239 baseline live
-- States: `{'published': 13317, 'rejected': 1271}`
+- Live drops: **421** / **13239** checked (**3.18%**) of 13239 baseline live
+- States: `{'published': 13321, 'rejected': 1267}`
 - Sites scanned: **13329** (`{'blocked': 512, 'dead': 40, 'no_gf': 440, 'partial': 360, 'read_ok': 11643, 'temporary': 334}`)
 - Pages: **153790** | Decisions locked: **2370** | Photos: **50969** | Links: **42932** | Translation quote keys: **16388**
 - Adjudications: `{'agreed_hold': 445, 'agreed_publish': 93, 'disagreement': 234, 'no_packets_review': 65, 'review_open': 721}`
@@ -14,7 +14,7 @@
 |---|---:|---:|---:|---:|---:|---:|---:|
 | `lodging` | 14058 | 0 | 163 | 0 | 0 | 367 | 0 |
 | `identity` | 13906 | 0 | 129 | 186 | 0 | 367 | 0 |
-| `evidence` | 13317 | 0 | 1271 | 0 | 0 | 0 | 0 |
+| `evidence` | 13321 | 0 | 1267 | 0 | 0 | 0 | 0 |
 | `location` | 14539 | 0 | 0 | 49 | 0 | 0 | 0 |
 | `website` | 13357 | 0 | 102 | 0 | 0 | 1129 | 0 |
 | `links` | 0 | 12150 | 2438 | 0 | 0 | 0 | 0 |
@@ -24,7 +24,7 @@
 ## Yayından Düşenler (Neden × Sayı)
 | Durum | Neden | Sayı | Uyarı |
 |---|---|---:|---|
-| `rejected` | `manual_read` | 182 | >50 (10 örnek oku) |
+| `rejected` | `manual_read` | 178 | >50 (10 örnek oku) |
 | `rejected` | `commitment+evidence_type+offers_gf_no` | 54 | >50 (10 örnek oku) |
 | `rejected` | `commitment+evidence_type+is_this_hotel_no` | 24 |  |
 | `rejected` | `commitment+evidence_type+is_lodging_no` | 19 |  |
@@ -70,6 +70,7 @@
 ## Recent Runs
 | Run | Job | Expected | Processed | Live Drop | Status |
 |---|---|---:|---:|---:|---|
+| `manual-hash-52756289764-hash` | `translate_hash_check` | 14588 | 14588 | - | `done` |
 | `manual-hash-52724252806-hash` | `translate_hash_check` | 14588 | 14588 | - | `done` |
 | `manual-hash-52723874918-hash` | `translate_hash_check` | 14588 | 14588 | - | `done` |
 | `enrich-52656446966-vis` | `photos_vision` | 39 | 18 | - | `quota_wait` |
@@ -79,4 +80,3 @@
 | `enrich-52656446966-assoc` | `enrich_assoc` | 736 | 736 | - | `done` |
 | `enrich-52656446966-links` | `enrich_links` | 14588 | 14588 | - | `done` |
 | `enrich-52656446966-places` | `enrich_places` | 14588 | 14588 | - | `done` |
-| `manual-hash-52574554881-hash` | `translate_hash_check` | 14588 | 14588 | - | `done` |

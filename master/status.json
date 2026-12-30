@@ -1,9 +1,9 @@
 {
-  "generated_at": "2026-12-30T09:48:09Z",
+  "generated_at": "2026-12-30T13:07:47Z",
   "total_hotels": 14588,
   "by_state": {
-    "published": 13317,
-    "rejected": 1271
+    "published": 13321,
+    "rejected": 1267
   },
   "by_baseline_state": {
     "hold": 1348,
@@ -19,8 +19,8 @@
       "published": 1
     },
     "published": {
-      "published": 12814,
-      "rejected": 425
+      "published": 12818,
+      "rejected": 421
     }
   },
   "checks": {
@@ -36,8 +36,8 @@
       "review": 186
     },
     "evidence": {
-      "hide": 1271,
-      "ok": 13317
+      "hide": 1267,
+      "ok": 13321
     },
     "location": {
       "ok": 14539,
@@ -71,14 +71,14 @@
   "live_drops": {
     "live_total": 13239,
     "live_checked": 13239,
-    "live_dropped_total": 425,
-    "live_drop_rate_pct": 3.21
+    "live_dropped_total": 421,
+    "live_drop_rate_pct": 3.18
   },
   "live_drops_by_reason": [
     {
       "state": "rejected",
       "reason": "manual_read",
-      "count": 182,
+      "count": 178,
       "over_50_alert": true
     },
     {
@@ -351,6 +351,15 @@
   "links_total": 42932,
   "recent_runs": [
     {
+      "run_id": "manual-hash-52756289764-hash",
+      "job": "translate_hash_check",
+      "started_at": "2026-12-30T13:07:45Z",
+      "finished_at": "2026-12-30T13:07:46Z",
+      "expected": 14588,
+      "processed": 14588,
+      "status": "done"
+    },
+    {
       "run_id": "manual-hash-52724252806-hash",
       "job": "translate_hash_check",
       "started_at": "2026-12-30T09:48:08Z",
@@ -427,15 +436,6 @@
       "job": "enrich_places",
       "started_at": "2026-12-30T01:41:01Z",
       "finished_at": "2026-12-30T01:41:01Z",
-      "expected": 14588,
-      "processed": 14588,
-      "status": "done"
-    },
-    {
-      "run_id": "manual-hash-52574554881-hash",
-      "job": "translate_hash_check",
-      "started_at": "2026-12-29T17:27:07Z",
-      "finished_at": "2026-12-29T17:27:08Z",
       "expected": 14588,
       "processed": 14588,
       "status": "done"
