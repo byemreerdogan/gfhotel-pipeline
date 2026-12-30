@@ -1,8 +1,8 @@
 name: covers-all
-# Small covers for all hotels; input and output are age-encrypted (release "covers-enc").
+# Small covers for all hotels; input and output are age-encrypted (data branch in, artifact out).
 on:
   workflow_dispatch: {}
-permissions: { contents: write }
+permissions: { contents: read }
 env:
   INPUT_RECIPIENT: age1782zp6juna96rv3cluxt5m66mtmsgaghhstnf86786lecld7vqyq253m2a
 jobs:
@@ -13,11 +13,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get install -y -qq age && pip install -q requests pillow
-      - env: { INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}", GH_TOKEN: "${{ github.token }}" }
+      - env: { INPUT_AGE_KEY: "${{ secrets.INPUT_AGE_KEY }}" }
         run: |
           echo "$INPUT_AGE_KEY" > /tmp/in.key
-          gh release download covers-enc -p in.jsonl.age -D /tmp
+          git fetch -q --depth 1 origin data && git show FETCH_HEAD:enrich/covers_in.jsonl.age > /tmp/in.jsonl.age
           age -d -i /tmp/in.key /tmp/in.jsonl.age > /tmp/in.jsonl && rm /tmp/in.key
           python3 pipeline/covers_all.py /tmp/in.jsonl /tmp/c${{ matrix.shard }} ${{ matrix.shard }} 12
-          for x in tar jsonl; do age -r "$INPUT_RECIPIENT" -o /tmp/c${{ matrix.shard }}.$x.age /tmp/c${{ matrix.shard }}.$x; done
-          for i in 1 2 3 4; do gh release upload covers-enc /tmp/c${{ matrix.shard }}.tar.age /tmp/c${{ matrix.shard }}.jsonl.age --clobber && break; sleep 10; done
+          mkdir -p /tmp/o && for x in tar jsonl; do age -r "$INPUT_RECIPIENT" -o /tmp/o/c${{ matrix.shard }}.$x.age /tmp/c${{ matrix.shard }}.$x; done
+      - uses: actions/upload-artifact@v4
+        with: { name: "covers-${{ matrix.shard }}", path: /tmp/o, retention-days: 3, compression-level: 0 }
