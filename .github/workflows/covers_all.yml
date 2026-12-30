@@ -4,7 +4,7 @@ on:
   workflow_dispatch: {}
 permissions: { contents: read }
 env:
-  INPUT_RECIPIENT: age1782zp6juna96rv3cluxt5m66mtmsgaghhstnf86786lecld7vqyq253m2a
+  OUT_RECIPIENT: age1g76m28pwsjp5xmsnnyj3hkvhxu3y2tr3v23ma3g82ztksx7try3sn273wp
 jobs:
   covers:
     runs-on: ubuntu-latest
@@ -19,6 +19,6 @@ jobs:
           git fetch -q --depth 1 origin data && git show FETCH_HEAD:enrich/covers_in.jsonl.age > /tmp/in.jsonl.age
           age -d -i /tmp/in.key /tmp/in.jsonl.age > /tmp/in.jsonl && rm /tmp/in.key
           python3 pipeline/covers_all.py /tmp/in.jsonl /tmp/c${{ matrix.shard }} ${{ matrix.shard }} 12
-          mkdir -p /tmp/o && for x in tar jsonl; do age -r "$INPUT_RECIPIENT" -o /tmp/o/c${{ matrix.shard }}.$x.age /tmp/c${{ matrix.shard }}.$x; done
+          mkdir -p /tmp/o && for x in tar jsonl; do age -r "$OUT_RECIPIENT" -o /tmp/o/c${{ matrix.shard }}.$x.age /tmp/c${{ matrix.shard }}.$x; done
       - uses: actions/upload-artifact@v4
         with: { name: "covers-${{ matrix.shard }}", path: /tmp/o, retention-days: 3, compression-level: 0 }
