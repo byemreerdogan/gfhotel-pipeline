@@ -211,6 +211,30 @@ def site_scope(scope: Any) -> Any:
     return ",".join(dict.fromkeys(str(x) for x in val)) if isinstance(val, list) else ""
 
 
+def cover_photo(img_json: Any) -> str:
+    """The photo the site shows first; same rule as bestImgs() of the site."""
+    arr = _safe_json_loads(img_json, []) if img_json else []
+    arr = [x for x in arr if isinstance(x, list) and len(x) >= 3] if isinstance(arr, list) else []
+    if not arr:
+        return ""
+    if all(len(x) > 3 and isinstance(x[3], (int, float)) for x in arr):
+        a = sorted(arr, key=lambda x: x[3])
+        if len(a) > 1 and not (a[0][1] or 0) >= 600:
+            a = [x for x in a if (x[1] or 0) >= 600][:1] + a
+        return str(a[0][0])
+    return str(max(arr, key=lambda x: (1.2 <= (x[1] or 0) / (x[2] or 1) <= 2.1, min((x[1] or 0) * (x[2] or 0), 3e6)))[0])
+
+
+def ready_cover(kapak: Any, img_json: Any) -> Any:
+    """A ready-made small cover ("hash|#color") belongs to one photo: it is dropped when another photo comes first."""
+    if "|" not in str(kapak or ""):
+        return kapak
+    h = 2166136261
+    for ch in cover_photo(img_json):
+        h = ((h ^ ord(ch)) * 16777619) & 0xFFFFFFFF
+    return kapak if str(kapak).split("|")[0].lower() == f"{h:08x}"[:6] else ""
+
+
 def _hotel_row_dict(
     conn: sqlite3.Connection,
     r: sqlite3.Row,
@@ -284,7 +308,7 @@ def _hotel_row_dict(
         "etype": etype,
         "tc": tc_val,
         "links": links_val,
-        "kapak": d["kapak"],
+        "kapak": d["kapak"] if include_hidden else ready_cover(d["kapak"], img_val),
         "hold_reason": d["hold_reason"],
         "held_at": d["held_at"],
     }

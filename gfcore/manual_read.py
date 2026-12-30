@@ -11,6 +11,8 @@ checked like a stored one. "unlock": true opens a decision that Claude or the ea
 {"verdict": "assoc", "assoc_url", "quote"} publishes a hotel whose coeliac association page a reader matched by eye.
 {"verdict": "restore"} undoes a removal that had no firm reason (G19): the hotel goes back as it was on the live site, with the
 date it was really last verified; "read_on" is the day its pages were read again; "quote"/"url"/"cc" replace a poor sentence that a reader saw on the hotel's own page.
+"place": {"slug","name","address","city","city_slug","country_code","lat","lon","city_lat","city_lon"} moves a hotel that had been filed under
+a wrong town; the old address of its page then leads to the new one.
 {"verdict": "cover", "hide": [photo urls], "kapak": "hash|#color" or "", "add": [{"url","width","height","rank"}]} hides photos a reader
 refused, adds photos that a reader (or the hotel itself) picked and sets the ready-made cover.
 "no_kw": true accepts a sentence that names gluten without a usual phrase ("we separate your meals from food with gluten").
@@ -116,6 +118,36 @@ def set_own_badge(master_path: str, verdicts: list[dict[str, Any]]) -> dict[str,
     return dict(stats)
 
 
+def _move(conn: Any, hid: str, p: dict[str, Any], now: str) -> bool:
+    old = str(conn.execute("SELECT slug FROM hotels WHERE id=?", (hid,)).fetchone()[0])
+    if conn.execute("SELECT 1 FROM hotels WHERE slug=? AND id<>?", (p["slug"], hid)).fetchone():
+        return False
+    conn.execute(
+        """UPDATE hotels SET slug=?, name=?, address=?, city=?, city_slug=?, admin1='', country_code=?, lat=?, lon=?,
+                  dirty_mask=dirty_mask|?, updated_at=? WHERE id=?""",
+        (p["slug"], p["name"], p["address"], p["city"], p["city_slug"], p["country_code"], p["lat"], p["lon"], DIRTY_CORE | DIRTY_IMG, now, hid),
+    )
+    if old != p["slug"]:
+        conn.execute("INSERT OR REPLACE INTO aliases(kind, old, new) VALUES('hotel', ?, ?)", (old, p["slug"]))
+    if not conn.execute("SELECT 1 FROM places WHERE place_type IN ('city','city_hold') AND slug=?", (p["city_slug"],)).fetchone():
+        conn.execute(
+            """INSERT INTO places(place_type, key_id, slug, name, admin1, country_code, hotel_count, lat, lon, img, page)
+               VALUES('city', ?, ?, ?, '', ?, 1, ?, ?, '', '')""",
+            (p["city_slug"], p["city_slug"], p["city"], p["country_code"], p.get("city_lat", p["lat"]), p.get("city_lon", p["lon"])),
+        )
+    if p.get("country") and not conn.execute("SELECT 1 FROM places WHERE place_type LIKE 'country%' AND code=?", (p["country_code"],)).fetchone():
+        conn.execute(
+            """INSERT INTO places(place_type, key_id, code, slug, name, hotel_count, city_count, img) VALUES('country', ?, ?, ?, ?, 1, 1, '')""",
+            (p["country_code"], p["country_code"], p["country"]["slug"], p["country"]["name"]),
+        )
+    for field in ("location", "identity"):
+        conn.execute(
+            """INSERT OR REPLACE INTO checks(hotel_id, field, status, rule_no, detail, checked_at)
+               VALUES(?, ?, 'ok', 'manual_read', 'place_corrected', ?)""", (hid, field, now),
+        )
+    return True
+
+
 def restore_live(master_path: str, verdicts: list[dict[str, Any]]) -> dict[str, int]:
     """Bring back hotels of the live site that were rejected without a firm reason. Never touches a decision of the user."""
     stats: collections.Counter[str] = collections.Counter()
@@ -139,6 +171,9 @@ def restore_live(master_path: str, verdicts: list[dict[str, Any]]) -> dict[str, 
             changed = bool(v.get("quote")) and quote != _norm_ws(str(row["quote"] or ""))
             url = str(v.get("url") or row["evidence_url"] or base["page_url"] or "")
             checked = str(v["read_on"]) if v.get("read_on") else str(base["checked_at"] or "")[:10]
+            if v.get("place") and not _move(conn, hid, v["place"], now):
+                stats["slug_taken"] += 1
+                continue
             conn.execute("DELETE FROM decisions WHERE hotel_id=? AND field IN ('state','evidence') AND actor LIKE '%claude%'", (hid,))
             conn.execute(
                 """INSERT INTO decisions(hotel_id, field, decision, actor, reason, decided_at, liftable)
