@@ -242,6 +242,7 @@ def set_covers(master_path: str, verdicts: list[dict[str, Any]]) -> dict[str, in
                 stats["photos_hidden"] += conn.execute(
                     "UPDATE photos SET status='hide', photo_class='logo_text_graphic', checked_at=? WHERE hotel_id=? AND url=?", (now, hid, str(u))
                 ).rowcount
+                conn.execute("UPDATE hotels SET dirty_mask=dirty_mask|?, updated_at=? WHERE id=?", (DIRTY_IMG, now, hid))
             for ph in v.get("add") or []:
                 if conn.execute("SELECT 1 FROM photos WHERE hotel_id=? AND url=?", (hid, str(ph["url"]))).fetchone():
                     continue

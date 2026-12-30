@@ -45,3 +45,19 @@ def test_reviewed_link_reaches_the_site(tmp_path):
     c = connect_master(m)
     row = _hotel_row_dict(c, c.execute("SELECT * FROM hotels").fetchone())
     assert json.loads(row["links"]) == {"b": "https://www.booking.com/hotel/it/x.html"}
+
+
+def test_hidden_photo_leaves_the_site(tmp_path):
+    from gfcore.manual_read import set_covers
+    from gfcore.release import _hotel_row_dict
+
+    m = str(tmp_path / "m.sqlite")
+    c = connect_master(m)
+    c.execute("INSERT INTO hotels (id,slug,name,raw_img_json,has_img,state,baseline_state,imported_at,updated_at) "
+              "VALUES ('h','s','H','[[\"https://a/1.jpg\",900,600]]',1,'published','published','2026-01-01','2026-01-01')")
+    c.execute("INSERT INTO photos (hotel_id,url,width,height,status) VALUES ('h','https://a/1.jpg',900,600,'pending')")
+    c.commit(); c.close()
+    set_covers(m, [{"id": "h", "verdict": "cover", "hide": ["https://a/1.jpg"], "kapak": ""}])
+    c = connect_master(m)
+    row = _hotel_row_dict(c, c.execute("SELECT * FROM hotels").fetchone())
+    assert (row["img"], row["has_img"], row["kapak"]) == ("[]", 0, "")
