@@ -1,6 +1,6 @@
 # Master Database Status (Numeric Only)
 
-- Updated: `2026-12-31T17:32:36Z`
+- Updated: `2026-12-31T20:14:22Z`
 - Total hotels: **14588** | Fully checked: **13736** | Any pending/retry: **852**
 - Stage 5 core pending/retry (excl. photos): **0** | Live open reviews (excl. photos): **134** | Photos pending (separate): **852**
 - Live drops: **421** / **13239** checked (**3.18%**) of 13239 baseline live
@@ -70,13 +70,13 @@
 ## Recent Runs
 | Run | Job | Expected | Processed | Live Drop | Status |
 |---|---|---:|---:|---:|---|
+| `enrich-53031057339-vis` | `photos_vision` | 40 | 40 | - | `done` |
+| `enrich-53031057339-hash` | `translate_hash_check` | 14588 | 14588 | - | `done` |
+| `enrich-53031057339-det` | `photos_deterministic` | 14588 | 14588 | - | `done` |
+| `enrich-53031057339-assoc` | `enrich_assoc` | 736 | 736 | - | `done` |
+| `enrich-53031057339-links` | `enrich_links` | 14588 | 14588 | - | `done` |
+| `enrich-53031057339-places` | `enrich_places` | 14588 | 14588 | - | `done` |
 | `enrich-53008507183-vis` | `photos_vision` | 40 | 40 | - | `done` |
 | `enrich-53008507183-hash` | `translate_hash_check` | 14588 | 14588 | - | `done` |
 | `enrich-53008507183-det` | `photos_deterministic` | 14588 | 14588 | - | `done` |
 | `enrich-53008507183-assoc` | `enrich_assoc` | 736 | 736 | - | `done` |
-| `enrich-53008507183-links` | `enrich_links` | 14588 | 14588 | - | `done` |
-| `enrich-53008507183-places` | `enrich_places` | 14588 | 14588 | - | `done` |
-| `enrich-52998322482-vis` | `photos_vision` | 40 | 40 | - | `done` |
-| `enrich-52998322482-hash` | `translate_hash_check` | 14588 | 14588 | - | `done` |
-| `enrich-52998322482-det` | `photos_deterministic` | 14588 | 14588 | - | `done` |
-| `enrich-52998322482-assoc` | `enrich_assoc` | 736 | 736 | - | `done` |
