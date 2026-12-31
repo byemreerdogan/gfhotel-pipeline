@@ -1,0 +1,31 @@
+name: rehber
+# Sifreli is paketini acar, icindeki tools/rehber/is.py'yi calistirir, sonucu isteyenin anahtariyla sifreler.
+# Gunlukler herkese aciktir: icerik, adres ve hata metni ekrana basilmaz.
+on: { push: { branches: [rehber], paths: ['gelen/**'] }, workflow_dispatch: {} }
+permissions: { contents: write, id-token: write }
+concurrency: { group: rehber }
+jobs:
+  is:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: (sudo apt-get install -y -q age || (sudo apt-get update -q && sudo apt-get install -y -q age)) >/dev/null 2>&1; pip install -q --break-system-packages trafilatura pypdf pillow
+      - name: Paketleri ac
+        env: { ANAHTAR: '${{ secrets.INPUT_AGE_KEY }}' }
+        run: |
+          for f in gelen/*.age; do i=$(basename "$f" .age); [ -f "giden/$i.age" ] && continue; mkdir -p "/tmp/is/$i"
+            age -d -i <(printf '%s\n' "$ANAHTAR") "$f" 2>/dev/null | tar xz -C "/tmp/is/$i" 2>/dev/null || { echo "paket acilmadi"; rm -rf "/tmp/is/$i"; }; done; ls /tmp/is 2>/dev/null | wc -l
+      - name: Calistir
+        env: { GEMINI_API_KEY: '${{ secrets.GEMINI_API_KEY }}' }
+        run: |
+          for d in /tmp/is/*/; do [ -f "$d/is" ] || continue; cd "$d"; read -r is slug < is; mkdir -p "kutu/$slug"
+            timeout 40m python3 tools/rehber/is.py "$is" "$slug" > "kutu/$slug/gunluk.txt" 2>&1; echo "is bitti: $?"
+            mkdir -p /tmp/son; tar cz -C "kutu/$slug" . | age -R alici > "/tmp/son/$(basename "$d").age"; done
+      - name: Sonucu gonder
+        run: |
+          [ -d /tmp/son ] || exit 0
+          for n in 1 2 3 4 5; do git fetch -q origin rehber && git reset -q --hard FETCH_HEAD
+            cp /tmp/son/*.age giden/; for f in /tmp/son/*.age; do rm -f "gelen/$(basename "$f")"; done
+            ls -t giden/*.age | tail -n +13 | xargs -r rm -f
+            git add -A; git -c user.name=gf-bot -c user.email=gf-bot@users.noreply.github.com commit -qm "sonuc"; git push -q origin HEAD:rehber && exit 0; sleep $((n*4)); done; exit 1
